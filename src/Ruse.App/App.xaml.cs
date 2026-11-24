@@ -42,6 +42,7 @@ public partial class App : Application
         "--record-test", "--web-test", "--chat-test", "--selftest", "--bench",
         "--vst3-bench-test", "--vst3-editor-test", "--vst3-isolated-test",
         "--vst3-route-test", "--vst3-scan-test", "--vst3-test", "--vst3-instrument-test",
+        "--vst3-offline-test",
         "--transcription-test", "--translation-e2e-test", "--cable-test",
         "--capture-match", "--output-match", "--render-match",
     };
@@ -338,6 +339,25 @@ public partial class App : Application
             catch (Exception ex)
             {
                 File.WriteAllText(e.Args[vst3InstrumentIndex + 3], "FAILED: " + ex);
+                Environment.Exit(3);
+            }
+        }
+
+        int vst3OfflineIndex = Array.FindIndex(
+            e.Args, a => a.Equals("--vst3-offline-test", StringComparison.OrdinalIgnoreCase));
+        if (vst3OfflineIndex >= 0 && vst3OfflineIndex + 3 < e.Args.Length)
+        {
+            try
+            {
+                string line = Vst3SelfTest.RunOfflineInstrument(
+                    e.Args[vst3OfflineIndex + 1],
+                    e.Args[vst3OfflineIndex + 2]);
+                File.WriteAllText(e.Args[vst3OfflineIndex + 3], line);
+                Environment.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(e.Args[vst3OfflineIndex + 3], "FAILED: " + ex);
                 Environment.Exit(3);
             }
         }

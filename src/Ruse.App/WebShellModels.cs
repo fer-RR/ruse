@@ -207,6 +207,9 @@ internal sealed class NodeDto
     public string? TranslatorTextSourceId { get; set; }
     public List<TtsTextSourceDto> TranslatorTextSources { get; set; } = new();
     public bool IsVst3 { get; set; }
+    public bool IsVst3Instrument { get; set; }
+    public bool Vst3TakeRecording { get; set; }
+    public bool Vst3MidiRecording { get; set; }
     public string? Vst3Identifier { get; set; }
     public string? Vst3Status { get; set; }
     public string? Vst3Vendor { get; set; }

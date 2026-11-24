@@ -178,6 +178,7 @@ public sealed class PresetTextNote
 
 public sealed class PresetModifier
 {
+    public string Id { get; set; } = "";
     public string Title { get; set; } = "Modifier";
     public string ControlId { get; set; } = "";
     public bool Enabled { get; set; } = true;

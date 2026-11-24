@@ -13,6 +13,8 @@ internal sealed partial class WebShellController
         (string NodeId, int ProcessorIndex, int ParameterIndex), byte> _timelineParameterChanges = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string NodeId, int ProcessorIndex, int ParameterIndex), AudioParameter> _timelineAutomationTargets = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SourceNode> _generatorSources = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ModifierNode> _modifierNodes = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IVst3Processor> _timelineInstruments = new();
     private readonly System.Threading.Channels.Channel<TimelineAutomationWrite> _timelineAutomationQueue =
         System.Threading.Channels.Channel.CreateBounded<TimelineAutomationWrite>(
             new System.Threading.Channels.BoundedChannelOptions(256)
@@ -31,6 +33,36 @@ internal sealed partial class WebShellController
     private long _timelineRecordingStartSample;
     private int _timelineRecordingLatencyFrames;
     private volatile bool _timelineRecordingActive;
+    private bool _timelineRecordingStarting;
+    private volatile AudioFileRecorder? _instrumentTakeRecorder;
+    private string? _instrumentTakePath;
+    private volatile string? _instrumentTakeNodeId;
+    private volatile ModifierNode? _instrumentTakeModifier;
+    private long _instrumentTakeStartSample;
+    private float _instrumentTakeGate = 1f;
+    private int _instrumentTakeLatencyFrames;
+    private volatile bool _instrumentTakeActive;
+    private volatile bool _midiRecordActive;
+    private volatile bool _midiBakeActive;
+    private volatile string? _midiRecordNodeId;
+    private long _midiRecordStartTick;
+    private long _midiRecordStartSample;
+    private float _midiRecordGate = 1f;
+    private int _midiRecordChannelFilter = -1;
+    private volatile string? _previewNodeId;
+    private float _previewGate = 1f;
+    private long _previewUntilTicks;
+    private bool _previewRoutingHintShown;
+    private readonly object _midiRecordLock = new();
+    private readonly List<TimelineMidiNote> _midiRecordNotes = new();
+    private readonly Dictionary<(int Channel, int Note), (long StartSample, int Velocity)> _midiRecordHeld = new();
+    private readonly List<TimelineMidiControllerEvent> _midiRecordControllers = new();
+    private readonly List<TimelineMidiPitchBendEvent> _midiRecordPitchBends = new();
+    private readonly Dictionary<(int Channel, int Controller), (int Value, long Tick)> _midiRecordLastController = new();
+    private readonly Dictionary<int, (int Value, long Tick)> _midiRecordLastPitchBend = new();
+    private const int MaxRecordedMidiNotes = 20000;
+    private const int MaxRecordedMidiEvents = 20000;
+    private const int MidiControllerThrottleMs = 8;
     private bool _timelineBounceActive;
     private int _offlinePrepareCount;
 
@@ -41,6 +73,7 @@ internal sealed partial class WebShellController
     private bool _timelineCountInActive;
     private bool _timelineCountInWasMetronome;
     private int _timelineCountInBeats = 4;
+    private bool _timelineCountInOnRecord;
     private CancellationTokenSource? _timelineCountInCancel;
 
     private readonly record struct TimelineAutomationWrite(
@@ -57,6 +90,8 @@ internal sealed partial class WebShellController
         _timeline.SetHistoryLimits(_timelineUndoSteps, _timelineUndoBytes);
         _timeline.ApplyAutomation = ApplyTimelineAutomation;
         _timeline.ApplyGeneratorGate = ApplyGeneratorGate;
+        _timeline.SendTimelineMidi = ApplyTimelineMidi;
+        _timeline.MidiPanic = ApplyTimelineMidiPanic;
         _graph.Timeline = _timeline;
         StartTimelineAutomationWorker();
     }
@@ -103,9 +138,60 @@ internal sealed partial class WebShellController
 
     private void ApplyGeneratorGate(string nodeId, float gain)
     {
+        // An instrument take needs the node open regardless of clip boundaries,
+        // so the performance is captured even if it starts outside a clip. Keep
+        // the track fader so the baked clip matches the monitored level.
+        if (_instrumentTakeActive &&
+            string.Equals(_instrumentTakeNodeId, nodeId, StringComparison.Ordinal))
+        {
+            gain = _instrumentTakeGate;
+        }
+
+        if (_midiRecordActive &&
+            string.Equals(_midiRecordNodeId, nodeId, StringComparison.Ordinal))
+        {
+            gain = _midiRecordGate;
+        }
+
+        if (Volatile.Read(ref _previewUntilTicks) > Environment.TickCount64 &&
+            string.Equals(_previewNodeId, nodeId, StringComparison.Ordinal))
+        {
+            gain = _previewGate;
+        }
+
         if (_generatorSources.TryGetValue(nodeId, out var source))
         {
             source.TimelineGate = Math.Clamp(gain, 0f, 1f);
+            return;
+        }
+
+        if (_modifierNodes.TryGetValue(nodeId, out var modifier))
+        {
+            modifier.TimelineGate = Math.Clamp(gain, 0f, 1f);
+        }
+    }
+
+    private void ApplyTimelineMidi(
+        string nodeId, TimelineService.TimelineMidiEvent[] events, int count)
+    {
+        if (!_timelineInstruments.TryGetValue(nodeId, out var instrument))
+        {
+            return;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            var message = events[i];
+            instrument.EnqueueMidi(
+                message.Status, message.Data1, message.Data2, message.SampleOffset);
+        }
+    }
+
+    private void ApplyTimelineMidiPanic()
+    {
+        foreach (var instrument in _timelineInstruments.Values)
+        {
+            SendAllNotesOff(instrument);
         }
     }
 
@@ -488,28 +574,48 @@ internal sealed partial class WebShellController
 
     private void AddTimelineGenerator(string nodeId, string trackId, long startSample)
     {
-        if (!_nodes.TryGetValue(nodeId, out var entry) || entry.Source is not { } source ||
-            (!source.IsMetronome && source.Kind is not (SourceKind.Tone or SourceKind.Synth)))
+        if (!_nodes.TryGetValue(nodeId, out var entry))
         {
-            SetStatus("Drag a tone, synth, or metronome node to the timeline.", isError: true);
+            SetStatus("Drop a generator or VST3 instrument node on the timeline.", isError: true);
             return;
         }
 
+        bool isInstrument = entry.Modifier?.Processors
+            .OfType<IVst3Processor>()
+            .Any(processor => processor.IsInstrument) == true;
+        bool isGeneratorSource = entry.Source is { } sourceNode &&
+            (sourceNode.IsMetronome || sourceNode.Kind is SourceKind.Tone or SourceKind.Synth);
+        if (!isInstrument && !isGeneratorSource)
+        {
+            SetStatus("Drag a tone, synth, metronome, or VST3 instrument node to the timeline.", isError: true);
+            return;
+        }
+
+        string title = entry.Source?.Title ?? entry.Title;
         EnsureTimeline();
         if (_timeline == null) return;
         var track = _timeline.Project.Tracks.FirstOrDefault(item => item.GeneratorNodeId == nodeId);
         if (track == null)
         {
-            track = _timeline.AddGeneratorTrack(nodeId, source.Title);
+            track = _timeline.AddGeneratorTrack(nodeId, title);
         }
 
-        if (!_timeline.AddGeneratorClip(track.Id, startSample, AudioEngineConfig.SampleRate * 4, source.Title, out string error))
+        if (!_timeline.AddGeneratorClip(track.Id, startSample, AudioEngineConfig.SampleRate * 4, title, out string error))
         {
             SetStatus(error, isError: true);
             return;
         }
 
-        source.TimelineGate = 0f;
+        if (entry.Source != null)
+        {
+            entry.Source.TimelineGate = 0f;
+        }
+
+        if (entry.Modifier != null)
+        {
+            entry.Modifier.TimelineGate = 0f;
+        }
+
         if (!_links.Any(link => link.From == nodeId && link.Enabled))
         {
             var output = _nodes.Values.FirstOrDefault(item =>
@@ -520,10 +626,16 @@ internal sealed partial class WebShellController
             }
         }
 
-        if (!source.IsRunning) source.Start();
+        if (entry.Source is { IsRunning: false } source && !isInstrument)
+        {
+            source.Start();
+        }
+
         PublishTimeline(true);
         PublishGraph();
-        SetStatus($"Added {source.Title} to the timeline. Drag the right edge or edit Length (ms) to set its duration.");
+        SetStatus(isInstrument
+            ? $"{title}: on the timeline. Press Record take, then play your MIDI controller."
+            : $"Added {title} to the timeline. Drag the right edge or edit Length (ms) to set its duration.");
     }
 
     private void TimelinePlay()
@@ -601,6 +713,11 @@ internal sealed partial class WebShellController
             return;
         }
 
+        CancelTimelineCountIn();
+        StopInstrumentTake();
+        StopMidiRecord();
+        ApplyTimelineMidiPanic();
+
         foreach (var track in _timeline.Project.Tracks.Where(track => !string.IsNullOrWhiteSpace(track.GeneratorNodeId)))
         {
             ApplyGeneratorGate(track.GeneratorNodeId!, 0f);
@@ -613,7 +730,10 @@ internal sealed partial class WebShellController
     private void TimelineStop()
     {
         CancelTimelineCountIn();
+        StopInstrumentTake();
+        StopMidiRecord();
         StopTimelineRecording();
+        ApplyTimelineMidiPanic();
         if (_timeline != null)
         {
             foreach (var track in _timeline.Project.Tracks.Where(track => !string.IsNullOrWhiteSpace(track.GeneratorNodeId)))
@@ -714,12 +834,45 @@ internal sealed partial class WebShellController
         PublishTimeline(false);
     }
 
+    private void SetTimelineCountInOnRecord(bool enabled)
+    {
+        _timelineCountInOnRecord = enabled;
+        PublishTimeline(false);
+    }
+
     private async void TimelineCountIn()
     {
-        EnsureTimeline();
         if (_timeline == null || _timeline.IsPlaying || _timelineCountInActive)
         {
             return;
+        }
+
+        try
+        {
+            if (await RunTimelineCountInAsync().ConfigureAwait(true))
+            {
+                TimelinePlay();
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed)
+            {
+                SetStatus("Count-in failed: " + ex.Message, isError: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Runs the metronome count-in and returns true when it finished without
+    /// being cancelled. Callers decide what to start afterwards.
+    /// </summary>
+    private async Task<bool> RunTimelineCountInAsync()
+    {
+        EnsureTimeline();
+        if (_timeline == null || _timelineCountInActive)
+        {
+            return false;
         }
 
         bool wasMetronome = _timelineMetronome;
@@ -728,7 +881,7 @@ internal sealed partial class WebShellController
             SetTimelineMetronome(true);
             if (!_timelineMetronome)
             {
-                return;
+                return false;
             }
         }
 
@@ -740,13 +893,15 @@ internal sealed partial class WebShellController
         int beats = Math.Clamp(_timelineCountInBeats, 1, 16);
         SetStatus($"Count-in: {beats} beats...");
         PublishTimeline(false);
+        bool completed = false;
         try
         {
-            await Task.Delay((int)Math.Round(beats * 60_000.0 / bpm), cancel.Token);
+            await Task.Delay((int)Math.Round(beats * 60_000.0 / bpm), cancel.Token)
+                .ConfigureAwait(true);
+            completed = true;
         }
         catch (OperationCanceledException)
         {
-            return;
         }
         finally
         {
@@ -758,23 +913,31 @@ internal sealed partial class WebShellController
             cancel.Dispose();
         }
 
-        if (!_timelineCountInActive)
+        if (!completed || !_timelineCountInActive)
         {
-            return;
+            _timelineCountInActive = false;
+            if (!wasMetronome)
+            {
+                StopTimelineMetronome();
+            }
+
+            PublishTimeline(false);
+            return false;
         }
 
         _timelineCountInActive = false;
         if (!_timelineMetronome)
         {
-            return;
+            return false;
         }
 
-        TimelinePlay();
         if (!wasMetronome)
         {
             StopTimelineMetronome();
-            PublishTimeline(false);
         }
+
+        PublishTimeline(false);
+        return true;
     }
 
     private void ToggleTimelineRecording()
@@ -784,9 +947,14 @@ internal sealed partial class WebShellController
             StopTimelineRecording();
             _timeline?.Stop();
         }
+        else if (_timelineRecordingStarting)
+        {
+            CancelTimelineCountIn();
+            SetStatus("Timeline recording cancelled.");
+        }
         else
         {
-            StartTimelineRecording();
+            _ = StartTimelineRecordingAsync();
         }
 
         PublishTimeline(false);
@@ -795,61 +963,125 @@ internal sealed partial class WebShellController
     private void TimelineSeek(long sample)
     {
         _timeline?.Seek(sample);
+        ApplyTimelineMidiPanic();
         PublishTimelinePlayhead();
     }
 
-    private void StartTimelineRecording()
+    private async Task StartTimelineRecordingAsync()
     {
-        EnsureTimeline();
-        if (_timeline == null || _timelineRecordingActive)
-        {
-            return;
-        }
-
-        var output = _nodes.Values.FirstOrDefault(item =>
-            item.Output is { IsFileRecorder: false, IsNetworkOutput: false });
-        if (output?.Output == null)
-        {
-            SetStatus("Add an output before recording into the timeline.", isError: true);
-            return;
-        }
-
-        if (!_graph.Outputs.Any(item => item.IsRunning))
-        {
-            StartRouting();
-        }
-
-        string path = NextRecordingPath(AudioFileFormat.Wav24);
-        if (!DiskSpace.Ensure(path, DiskSpace.RecordingReserveBytes, out string spaceError))
-        {
-            SetStatus("Not enough disk space to record the timeline: " + spaceError, isError: true);
-            return;
-        }
-
         try
         {
-            _timelineRecorder = new AudioFileRecorder(path, AudioFileFormat.Wav24, AudioEngineConfig.SampleRate, 2);
+            EnsureTimeline();
+            if (_timeline == null || _timelineRecordingActive || _timelineRecordingStarting)
+            {
+                return;
+            }
+
+            if (_instrumentTakeActive || _instrumentTakeStarting)
+            {
+                SetStatus("Stop the instrument take before recording the timeline mix.", isError: true);
+                return;
+            }
+
+            if (_midiRecordActive || _midiRecordStarting)
+            {
+                SetStatus("Stop the MIDI take before recording the timeline mix.", isError: true);
+                return;
+            }
+
+            if (_midiBakeActive)
+            {
+                SetStatus("Wait for the MIDI bake to finish before recording the timeline mix.", isError: true);
+                return;
+            }
+
+            var output = _nodes.Values.FirstOrDefault(item =>
+                item.Output is { IsFileRecorder: false, IsNetworkOutput: false });
+            if (output?.Output == null)
+            {
+                SetStatus("Add an output before recording into the timeline.", isError: true);
+                return;
+            }
+
+            if (!_graph.Outputs.Any(item => item.IsRunning))
+            {
+                StartRouting();
+            }
+
+            if (_timelineCountInOnRecord && !_timeline.IsPlaying)
+            {
+                _timelineRecordingStarting = true;
+                bool counted;
+                try
+                {
+                    counted = await RunTimelineCountInAsync().ConfigureAwait(true);
+                }
+                finally
+                {
+                    _timelineRecordingStarting = false;
+                }
+
+                if (!counted)
+                {
+                    if (!_disposed)
+                    {
+                        SetStatus("Timeline recording cancelled.");
+                    }
+
+                    return;
+                }
+
+                if (_disposed || _timeline == null || _timelineRecordingActive)
+                {
+                    return;
+                }
+
+                output = _nodes.Values.FirstOrDefault(item =>
+                    item.Output is { IsFileRecorder: false, IsNetworkOutput: false });
+                if (output?.Output == null)
+                {
+                    SetStatus("Add an output before recording into the timeline.", isError: true);
+                    return;
+                }
+            }
+
+            string path = NextRecordingPath(AudioFileFormat.Wav24);
+            if (!DiskSpace.Ensure(path, DiskSpace.RecordingReserveBytes, out string spaceError))
+            {
+                SetStatus("Not enough disk space to record the timeline: " + spaceError, isError: true);
+                return;
+            }
+
+            try
+            {
+                _timelineRecorder = new AudioFileRecorder(
+                    path, AudioFileFormat.Wav24, AudioEngineConfig.SampleRate, 2);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Could not start timeline recording: " + ex.Message, isError: true);
+                return;
+            }
+
+            _timelineRecordingPath = path;
+            _timelineRecordingOutput = output.Output;
+            _timelineRecordingConverter = null;
+            _timelineRecordingConverted = new List<float>();
+            _timelineRecordingStartSample = _timeline.PlayheadSample;
+            _timelineRecordingLatencyFrames = Math.Clamp(
+                (int)Math.Round(output.Output.EstimatedLatencyMs * AudioEngineConfig.SampleRate / 1000.0),
+                0,
+                AudioEngineConfig.SampleRate / 10);
+            _timelineRecordingActive = true;
+            _timelineRecordingOutput.MixObserver = OnTimelineRecordMix;
+            TimelinePlay();
+            SetStatus("Recording output into a new timeline track...");
+            PublishTimeline(false);
         }
         catch (Exception ex)
         {
             SetStatus("Could not start timeline recording: " + ex.Message, isError: true);
-            return;
         }
-
-        _timelineRecordingPath = path;
-        _timelineRecordingOutput = output.Output;
-        _timelineRecordingConverter = null;
-        _timelineRecordingConverted = new List<float>();
-        _timelineRecordingStartSample = _timeline.PlayheadSample;
-        _timelineRecordingLatencyFrames = Math.Clamp(
-            (int)Math.Round(output.Output.EstimatedLatencyMs * AudioEngineConfig.SampleRate / 1000.0),
-            0,
-            AudioEngineConfig.SampleRate / 10);
-        _timelineRecordingActive = true;
-        _timelineRecordingOutput.MixObserver = OnTimelineRecordMix;
-        TimelinePlay();
-        SetStatus("Recording output into a new timeline track...");
-        PublishTimeline(false);
     }
 
     private void OnTimelineRecordMix(float[] mix, int channels)
@@ -1015,6 +1247,18 @@ internal sealed partial class WebShellController
             return;
         }
 
+        if (_midiBakeActive)
+        {
+            SetStatus("Wait for the MIDI bake to finish before bouncing.", isError: true);
+            return;
+        }
+
+        if (_instrumentTakeActive || _midiRecordActive)
+        {
+            SetStatus("Stop the current recording before bouncing.", isError: true);
+            return;
+        }
+
         if (_timeline.TotalLengthSamples() <= 0)
         {
             SetStatus("The timeline has no audio to bounce.", isError: true);
@@ -1123,9 +1367,13 @@ internal sealed partial class WebShellController
 
         if (ok)
         {
+            string midiWarning = TimelineHasMidiClips()
+                ? " MIDI clips were not rendered; bake them first."
+                : "";
             string message = $"{(rangeOnly ? "Timeline range" : "Timeline")} bounced to {path}." +
                 (bounce.SkippedVst3 ? " VST3 effects were skipped in the offline bounce." : "") +
-                (bounce.SkippedProcessor ? " Some effects could not be cloned and were skipped." : "");
+                (bounce.SkippedProcessor ? " Some effects could not be cloned and were skipped." : "") +
+                midiWarning;
             SetStatus(message);
             ShowToast(message);
         }
@@ -1148,6 +1396,12 @@ internal sealed partial class WebShellController
         if (_timelineRecordingActive)
         {
             SetStatus("Stop timeline recording before freezing.", isError: true);
+            return;
+        }
+
+        if (_instrumentTakeActive || _midiRecordActive || _midiBakeActive)
+        {
+            SetStatus("Stop the current recording or MIDI bake before freezing.", isError: true);
             return;
         }
 
@@ -1250,10 +1504,14 @@ internal sealed partial class WebShellController
         EndTimelineBounce();
         string frozen = $"Timeline frozen to {Path.GetFileName(path)}. Original tracks are preserved but muted by solo." +
             (bounce.SkippedVst3 ? " VST3 effects were skipped in the offline freeze." : "") +
-            (bounce.SkippedProcessor ? " Some effects could not be cloned and were skipped." : "");
+            (bounce.SkippedProcessor ? " Some effects could not be cloned and were skipped." : "") +
+            (TimelineHasMidiClips() ? " MIDI clips were not rendered; bake them first." : "");
         SetStatus(frozen);
         ShowToast(frozen);
     }
+
+    private bool TimelineHasMidiClips() =>
+        _timeline?.Project.Tracks.Any(track => track.Clips.Any(clip => clip.IsMidi)) == true;
 
     private float TimelineMetronomeTempo()
     {
@@ -1578,6 +1836,7 @@ internal sealed partial class WebShellController
     private void TimelineSetLoop(long? startSample, long? endSample)
     {
         _timeline?.SetLoop(startSample, endSample);
+        ApplyTimelineMidiPanic();
         PublishTimeline(false);
     }
 
@@ -1597,6 +1856,7 @@ internal sealed partial class WebShellController
                 recording = false,
                 metronome = false,
                 countInBeats = _timelineCountInBeats,
+                countInOnRecord = _timelineCountInOnRecord,
             });
             return;
         }

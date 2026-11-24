@@ -453,6 +453,9 @@ internal sealed partial class WebShellController : IDisposable
             case "timeline-update-clip": UpdateTimelineClip(message); break;
             case "timeline-stretch-clip": StretchTimelineClip(message); break;
             case "timeline-split-clip": SplitTimelineClip(String(message, "trackId"), String(message, "clipId"), (long)Number(message, "sample", 0)); break;
+            case "timeline-set-midi-notes": SetTimelineMidiNotes(message); break;
+            case "timeline-add-midi-clip": AddTimelineMidiClip(String(message, "id")); break;
+            case "timeline-bake-midi": _ = BakeMidiClipAsync(String(message, "trackId"), String(message, "clipId")); break;
             case "timeline-duplicate-clip": DuplicateTimelineClip(String(message, "trackId"), String(message, "clipId")); break;
             case "timeline-crossfade-clip": CrossfadeTimelineClip(String(message, "trackId"), String(message, "clipId")); break;
             case "timeline-automation-add": AddTimelineAutomationLane(message); break;
@@ -463,6 +466,7 @@ internal sealed partial class WebShellController : IDisposable
             case "timeline-metronome": SetTimelineMetronome(Bool(message, "value")); break;
             case "timeline-count-in": TimelineCountIn(); break;
             case "timeline-count-in-beats": SetTimelineCountInBeats((int)Number(message, "value", 4)); break;
+            case "timeline-count-in-on-record": SetTimelineCountInOnRecord(Bool(message, "value")); break;
             case "timeline-play": TimelinePlay(); break;
             case "timeline-pause": TimelinePause(); break;
             case "timeline-stop": TimelineStop(); break;
@@ -607,6 +611,13 @@ internal sealed partial class WebShellController : IDisposable
             case "network-chat-port": SetNetworkChatPort(String(message, "id"), (int)Number(message, "value", ChatService.DefaultPort)); break;
             case "vst3-editor": SetVst3Editor(String(message, "id"), Bool(message, "open")); break;
             case "vst3-midi": SetVst3Midi(String(message, "id"), Bool(message, "enabled")); break;
+            case "vst3-record-take": ToggleInstrumentTake(String(message, "id")); break;
+            case "vst3-record-midi": ToggleMidiRecord(String(message, "id")); break;
+            case "vst3-preview-note": PreviewInstrumentNote(
+                String(message, "id"),
+                (int)Number(message, "note", 60),
+                (int)Number(message, "velocity", 100),
+                (int)Number(message, "durationMs", 250)); break;
             case "vst3-midi-channel": SetVst3MidiChannel(String(message, "id"), (int)Number(message, "channel", -1)); break;
             case "vst3-transport": SetVst3Transport(String(message, "id"), Bool(message, "enabled")); break;
             case "vst3-preset-save": _ = RunVst3PresetActionAsync(() => SaveVst3PresetAsync(String(message, "id"))); break;
@@ -2072,6 +2083,8 @@ internal sealed partial class WebShellController : IDisposable
         PanicMidiTargets();
         _midi.Dispose();
         AbortTimelineRecording();
+        AbortInstrumentTake();
+        AbortMidiRecord();
         SetAudioPriorityBoost(false);
         _ = StopControlServerAsync();
         DisposeInactiveOutputs();

@@ -3,7 +3,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
 import type { NodeProps } from '@xyflow/react';
 import {
-  AppWindow, Activity, AudioLines, Check, ChevronDown, ChevronUp, ClipboardPaste, Combine, Copy, FileAudio, FileText, FolderOpen, GripVertical, Languages, Layers3, Mic, MonitorSpeaker,
+  AppWindow, Activity, AudioLines, Check, ChevronDown, ChevronUp, Circle, ClipboardPaste, Combine, Copy, FileAudio, FileText, FolderOpen, GripVertical, Languages, Layers3, Mic, MonitorSpeaker, Music,
   Play, Power, Puzzle, Radio, Save, Settings, SkipForward, SlidersHorizontal, Square, Timer, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { send } from '../bridge';
@@ -844,6 +844,30 @@ function Vst3Controls({ node }: { node: RuseFlowNode['data'] }) {
         >
           <FolderOpen size={12} />
         </button>
+        {node.isVst3Instrument && (
+          <button
+            className={`icon-button compact take-button ${node.vst3TakeRecording ? 'active' : ''}`}
+            disabled={!node.vst3TakeRecording && status !== 'Ready'}
+            title={node.vst3TakeRecording ? t('Stop take') : t('Record take')}
+            aria-label={node.vst3TakeRecording ? t('Stop take') : t('Record take')}
+            aria-pressed={node.vst3TakeRecording === true}
+            onClick={() => send('vst3-record-take', { id: node.id })}
+          >
+            {node.vst3TakeRecording ? <Square size={12} /> : <Circle size={12} />}
+          </button>
+        )}
+        {node.isVst3Instrument && (
+          <button
+            className={`icon-button compact midi-record-button ${node.vst3MidiRecording ? 'active' : ''}`}
+            disabled={!node.vst3MidiRecording && status !== 'Ready'}
+            title={node.vst3MidiRecording ? t('Stop MIDI') : t('Record MIDI')}
+            aria-label={node.vst3MidiRecording ? t('Stop MIDI') : t('Record MIDI')}
+            aria-pressed={node.vst3MidiRecording === true}
+            onClick={() => send('vst3-record-midi', { id: node.id })}
+          >
+            {node.vst3MidiRecording ? <Square size={12} /> : <Music size={12} />}
+          </button>
+        )}
         <button className="icon-button compact" title={`${t('Help')}: ${t('VST3 plugins')}`} aria-label={`${t('Help')}: ${t('VST3 plugins')}`} onClick={() => window.dispatchEvent(new CustomEvent('ruse-open-explainer', { detail: 'vst3' }))}>?</button>
       </div>
       {node.vst3MidiEnabled && (
@@ -1324,7 +1348,7 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
             SRC 48k → {formatRate(telemetry.outputSampleRate)}
           </span>
         ) : null}
-        {data.isMetronome || data.isToneGenerator || data.isSynthGenerator || (data.isFilePlayer && data.filePath) ? (
+        {data.isMetronome || data.isToneGenerator || data.isSynthGenerator || data.isVst3Instrument || (data.isFilePlayer && data.filePath) ? (
           <span
             className="node-timeline-drag nodrag"
             draggable

@@ -74,6 +74,9 @@ download them.
   and regions.
 - Multi-select editing, normalize, reverse, consolidate and offline bounce or
   freeze.
+- Drop a VST3 instrument on the timeline, record a take or a MIDI performance
+  with an optional count-in, edit notes and controller lanes in the piano roll,
+  and bake it into an audio clip.
 
 ### Speech, when you want it
 
@@ -211,7 +214,7 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 
 - [Backlog](docs/BACKLOG.md)
 - [Control API](docs/CONTROL-API.md)
-- [Release notes](docs/RELEASE-0.9.22.md)
+- [Release notes](docs/RELEASE-0.9.23.md)
 - [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 ## Contributing

@@ -236,6 +236,9 @@ export interface NodeModel {
   translatorTextSources?: Array<{ id: string; title: string; kind: string }>;
   translatorModels?: TranslatorModelInfo[];
   isVst3?: boolean;
+  isVst3Instrument?: boolean;
+  vst3TakeRecording?: boolean;
+  vst3MidiRecording?: boolean;
   vst3Identifier?: string;
   vst3Status?: string;
   vst3Vendor?: string;

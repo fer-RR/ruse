@@ -1539,12 +1539,14 @@ internal sealed partial class WebShellController
             Modifier = modifier,
         };
         _nodes.Add(entry.Id, entry);
+        _modifierNodes[entry.Id] = modifier;
         entry.ControlId = MakeUniqueControlId(entry, controlId);
 
         if (modifier.Processors.OfType<IVst3Processor>().FirstOrDefault() is { } vst)
         {
             vst.Changed += () => _window.Dispatcher.BeginInvoke(new Action(() => OnVst3Changed(entry.Id)));
             vst.Start();
+            _timelineInstruments[entry.Id] = vst;
         }
 
         return entry;
@@ -1944,6 +1946,11 @@ internal sealed partial class WebShellController
             if (entry.Modifier.Processors.OfType<IVst3Processor>().FirstOrDefault() is { } vst)
             {
                 dto.IsVst3 = true;
+                dto.IsVst3Instrument = vst.IsInstrument;
+                dto.Vst3TakeRecording = _instrumentTakeActive &&
+                    string.Equals(_instrumentTakeNodeId, entry.Id, StringComparison.Ordinal);
+                dto.Vst3MidiRecording = _midiRecordActive &&
+                    string.Equals(_midiRecordNodeId, entry.Id, StringComparison.Ordinal);
                 dto.Vst3Identifier = vst.Identifier;
                 dto.Vst3Status = vst.Status;
                 dto.Vst3Vendor = vst.Vendor;
@@ -3184,6 +3191,16 @@ internal sealed partial class WebShellController
 
         _nodes.Remove(id);
         _generatorSources.TryRemove(id, out _);
+        _modifierNodes.TryRemove(id, out _);
+        _timelineInstruments.TryRemove(id, out _);
+        if (string.Equals(_instrumentTakeNodeId, id, StringComparison.Ordinal))
+        {
+            AbortInstrumentTake();
+        }
+        if (string.Equals(_midiRecordNodeId, id, StringComparison.Ordinal))
+        {
+            AbortMidiRecord();
+        }
         ReleaseFrozenProxyPath(entry.Source?.FilePath);
         _nodeClipHoldUntil.Remove(id);
         _spectrogramCursors.Remove(id);
@@ -3248,7 +3265,10 @@ internal sealed partial class WebShellController
 
     private void ClearGraph()
     {
+        CancelTimelineCountIn();
         AbortTimelineRecording();
+        AbortInstrumentTake();
+        AbortMidiRecord();
         _timeline?.Dispose();
         _timeline = null;
         _graph.AutoRun = false;
@@ -3272,6 +3292,8 @@ internal sealed partial class WebShellController
         _graph = new AudioGraph { AutoRun = false };
         _nodes.Clear();
         _generatorSources.Clear();
+        _modifierNodes.Clear();
+        _timelineInstruments.Clear();
         _links.Clear();
         InvalidateLinkIndex();
         _frames.Clear();

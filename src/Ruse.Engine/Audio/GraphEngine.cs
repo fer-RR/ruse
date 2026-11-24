@@ -1151,6 +1151,29 @@ internal sealed class GraphEngine : IDisposable
             for (int i = 0; i < Nodes.Count; i++)
             {
                 Nodes[i].Process();
+
+                var modifier = Nodes[i].Modifier;
+                var block = Nodes[i].Block;
+                float timelineGate = modifier.TimelineGate;
+                if (timelineGate != 1f)
+                {
+                    for (int s = 0; s < block.Length; s++)
+                    {
+                        block[s] *= timelineGate;
+                    }
+                }
+
+                var observer = modifier.MixObserver;
+                if (observer != null)
+                {
+                    try
+                    {
+                        observer(block, Channels);
+                    }
+                    catch
+                    {
+                    }
+                }
             }
 
             bool groupSoloOutput = MixerGroupBus.AnyOutputSolo;

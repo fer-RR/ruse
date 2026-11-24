@@ -76,8 +76,43 @@ public sealed class TimelineClip
     public int FadeOutSamples { get; set; }
     public bool Loop { get; set; }
 
+    /// <summary>True for an instrument clip whose notes are scheduled as MIDI.</summary>
+    public bool IsMidi { get; set; }
+
+    public List<TimelineMidiNote> MidiNotes { get; set; } = new();
+
+    public List<TimelineMidiControllerEvent> MidiControllers { get; set; } = new();
+
+    public List<TimelineMidiPitchBendEvent> MidiPitchBends { get; set; } = new();
+
     public float[] Peaks { get; set; } = Array.Empty<float>();
 
     [JsonIgnore]
     public float[]? Audio { get; set; }
+}
+
+public sealed class TimelineMidiNote
+{
+    public long StartSample { get; set; }
+    public long LengthSamples { get; set; }
+    public int Channel { get; set; }
+    public int Note { get; set; }
+    public int Velocity { get; set; } = 100;
+}
+
+public sealed class TimelineMidiControllerEvent
+{
+    public long StartSample { get; set; }
+    public int Channel { get; set; }
+    public int Controller { get; set; }
+    public int Value { get; set; }
+}
+
+public sealed class TimelineMidiPitchBendEvent
+{
+    public long StartSample { get; set; }
+    public int Channel { get; set; }
+
+    /// <summary>14-bit pitch value; 8192 is center.</summary>
+    public int Value { get; set; } = 8192;
 }

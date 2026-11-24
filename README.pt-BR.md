@@ -79,6 +79,9 @@ download.
   automação, marcadores e regiões.
 - Edição com seleção múltipla, normalizar, inverter, consolidar e bounce ou
   congelamento offline.
+- Solte um instrumento VST3 na linha do tempo, grave um take ou uma performance
+  MIDI com contagem opcional, edite notas e faixas de controle no piano roll e
+  transforme em um clipe de áudio.
 
 ### Voz, quando quiser
 
@@ -219,7 +222,7 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 
 - [Backlog](docs/BACKLOG.md)
 - [API de controle](docs/CONTROL-API.md)
-- [Notas da versão](docs/RELEASE-0.9.22.md)
+- [Notas da versão](docs/RELEASE-0.9.23.md)
 - [Avisos de terceiros](THIRD-PARTY-NOTICES.md)
 
 ## Contribuindo

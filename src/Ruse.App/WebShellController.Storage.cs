@@ -119,7 +119,8 @@ internal sealed partial class WebShellController
             return true;
         }
 
-        if (_timelineRecordingActive || _timelineBounceActive || _freezingSources.Count > 0)
+        if (_timelineRecordingActive || _timelineBounceActive || _freezingSources.Count > 0 ||
+            _instrumentTakeActive || _midiRecordActive || _midiBakeActive)
         {
             return true;
         }

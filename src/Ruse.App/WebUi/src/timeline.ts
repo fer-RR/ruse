@@ -12,6 +12,27 @@ export interface TimelineAutomationLaneModel {
   points: TimelineAutomationPoint[];
 }
 
+export interface TimelineMidiNoteModel {
+  startSample: number;
+  lengthSamples: number;
+  channel: number;
+  note: number;
+  velocity: number;
+}
+
+export interface TimelineMidiControllerModel {
+  startSample: number;
+  channel: number;
+  controller: number;
+  value: number;
+}
+
+export interface TimelineMidiPitchBendModel {
+  startSample: number;
+  channel: number;
+  value: number;
+}
+
 export interface TimelineClipModel {
   id: string;
   name: string;
@@ -24,6 +45,10 @@ export interface TimelineClipModel {
   fadeInSamples: number;
   fadeOutSamples: number;
   loop: boolean;
+  isMidi: boolean;
+  midiNotes: TimelineMidiNoteModel[];
+  midiControllers: TimelineMidiControllerModel[];
+  midiPitchBends: TimelineMidiPitchBendModel[];
   peaks: number[];
 }
 
@@ -69,6 +94,7 @@ export interface TimelineState {
   recording?: boolean;
   metronome?: boolean;
   countInBeats?: number;
+  countInOnRecord?: boolean;
   bouncing?: boolean;
   bounceProgress?: number;
 }

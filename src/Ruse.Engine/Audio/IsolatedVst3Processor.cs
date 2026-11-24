@@ -17,6 +17,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     private const int Channels = 2;
     private const int ControlTimeoutMs = 1500;
 
+    public const int MaxMidiEventsPerBlock = Vst3SharedAudio.MaxMidiEvents;
+
     private readonly string _identifier;
     private readonly string? _initialState;
     private readonly IReadOnlyDictionary<string, float>? _pendingParameters;
@@ -96,6 +98,9 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     public bool HasEditor => _info?.HasEditor == true;
     public bool IsEditorOpen => _info?.IsEditorOpen == true;
     public int LatencySamples => IsReady ? (_info?.LatencySamples ?? 0) + AudioEngineConfig.BlockFrames : 0;
+
+    /// <summary>Plugin-reported latency without the live pipeline's block delay.</summary>
+    public int OfflineLatencySamples => IsReady ? _info?.LatencySamples ?? 0 : 0;
     public IReadOnlyList<AudioParameter> Parameters => _parameters;
 
     public void EnqueueMidi(byte status, byte data1, byte data2, int sampleOffset = 0) =>
@@ -508,7 +513,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             int frames = pending.Frames;
             long epoch = pending.Epoch;
             pending.MidiCount = _midi.Read(pending.Midi);
-            bool processed = HostProcess(pending.Samples, frames, pending.Midi, pending.MidiCount);
+            bool processed = HostProcess(
+                pending.Samples, frames, pending.Midi.AsSpan(0, pending.MidiCount));
 
             if (processed && !_audioStop && epoch == Volatile.Read(ref _audioEpoch))
             {
@@ -573,7 +579,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         public long Epoch;
     }
 
-    private bool HostProcess(float[] samples, int frames, Vst3MidiEvent[] midi, int midiCount)
+    private bool HostProcess(
+        float[] samples, int frames, ReadOnlySpan<Vst3MidiEvent> midi)
     {
         lock (_audioLock)
         {
@@ -586,7 +593,7 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             try
             {
                 Interlocked.Exchange(ref _audioCallStarted, Environment.TickCount64);
-                if (!shared.Process(samples, frames, midi.AsSpan(0, midiCount)))
+                if (!shared.Process(samples, frames, midi))
                 {
                     Fail("The isolated VST3 host did not return an audio block.");
                     return false;
@@ -604,6 +611,26 @@ public sealed class IsolatedVst3Processor : IVst3Processor
                 Interlocked.Exchange(ref _audioCallStarted, 0);
             }
         }
+    }
+
+    /// <summary>
+    /// Renders one block synchronously. Used by offline MIDI bake; callers must
+    /// not use this while the normal audio worker is being fed blocks.
+    /// </summary>
+    public bool ProcessOffline(
+        float[] samples, int frames, ReadOnlySpan<Vst3MidiEvent> midi)
+    {
+        if (frames <= 0 || frames > MaxFrames || samples.Length < frames * Channels)
+        {
+            return false;
+        }
+
+        if (!IsReady || _disposed)
+        {
+            return false;
+        }
+
+        return HostProcess(samples, frames, midi);
     }
 
     public void Reset()

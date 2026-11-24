@@ -46,6 +46,10 @@ const track: TimelineTrackModel = {
     fadeInSamples: 0,
     fadeOutSamples: 0,
     loop: false,
+    isMidi: false,
+    midiNotes: [],
+    midiControllers: [],
+    midiPitchBends: [],
     peaks: [0.5],
   }],
 };

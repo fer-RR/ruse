@@ -310,6 +310,12 @@ internal sealed partial class WebShellController
 
     private async void FreezeSourceEffects(string id)
     {
+        if (_instrumentTakeActive || _midiRecordActive || _midiBakeActive)
+        {
+            SetStatus("Stop the current recording or MIDI bake before freezing.", isError: true);
+            return;
+        }
+
         if (!_freezingSources.Add(id))
         {
             SetStatus("Freeze is already running for this source.", isError: true);

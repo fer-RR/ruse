@@ -7,9 +7,9 @@ public static class MidiRouting
         filter < 0 || filter == channel;
 
     /// <summary>
-    /// Sends All Sound Off, All Notes Off and Sustain Off on every channel.
-    /// Safe to call when a filter, device or transport changes so a dropped
-    /// note-off cannot leave the plugin sounding.
+    /// Sends All Sound Off, All Notes Off, Sustain Off and a pitch-bend reset
+    /// on every channel. Safe to call when a filter, device or transport changes
+    /// so a dropped note-off cannot leave the plugin sounding or bent.
     /// </summary>
     public static void EnqueueAllNotesOff(Action<byte, byte, byte> enqueue)
     {
@@ -19,6 +19,7 @@ public static class MidiRouting
             enqueue(status, 120, 0);
             enqueue(status, 123, 0);
             enqueue(status, 64, 0);
+            enqueue((byte)(0xE0 | channel), 0, 64);
         }
     }
 }

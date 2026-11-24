@@ -240,30 +240,60 @@ export function drawTimeline(canvas: HTMLCanvasElement, params: TimelineCanvasPa
           ctx.stroke();
         }
 
-        const fadeInWidth = (view.fadeInSamples / sampleRate) * pixelsPerSecond;
-        const fadeOutWidth = (view.fadeOutSamples / sampleRate) * pixelsPerSecond;
-        if (fadeInWidth > 0) {
-          ctx.strokeStyle = palette.fade;
+        if (clip.isMidi && clip.midiNotes?.length && view.lengthSamples > 0 && w >= 8) {
+          ctx.save();
           ctx.beginPath();
-          ctx.moveTo(x, clipY + clipH);
-          ctx.lineTo(x + Math.min(w, fadeInWidth), clipY);
-          ctx.stroke();
-        }
-        if (fadeOutWidth > 0) {
-          ctx.strokeStyle = palette.fade;
-          ctx.beginPath();
-          ctx.moveTo(x + w - Math.min(w, fadeOutWidth), clipY);
-          ctx.lineTo(x + w, clipY + clipH);
-          ctx.stroke();
+          ctx.rect(x, clipY, w, clipH);
+          ctx.clip();
+          let minNote = 127;
+          let maxNote = 0;
+          for (const note of clip.midiNotes) {
+            minNote = Math.min(minNote, note.note);
+            maxNote = Math.max(maxNote, note.note);
+          }
+
+          const span = Math.max(1, maxNote - minNote);
+          const noteHeight = Math.max(1.5, Math.min(3, (clipH - 4) / span));
+          const noteArea = Math.max(1, clipH - noteHeight - 4);
+          const stride = Math.max(1, Math.ceil(clip.midiNotes.length / 400));
+          ctx.fillStyle = palette.waveform;
+          for (let index = 0; index < clip.midiNotes.length; index += stride) {
+            const note = clip.midiNotes[index];
+            const relStart = clip.startSample - view.startSample + note.startSample;
+            const noteX = x + (relStart / view.lengthSamples) * w;
+            const noteW = Math.max(1, (note.lengthSamples / view.lengthSamples) * w);
+            const noteY = clipY + 2 + (1 - (note.note - minNote) / span) * noteArea;
+            ctx.fillRect(noteX, noteY, noteW, noteHeight);
+          }
+          ctx.restore();
         }
 
-        ctx.fillStyle = palette.fade;
-        ctx.beginPath();
-        ctx.arc(x + 7, clipY + 6, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(x + w - 7, clipY + 6, 3.5, 0, Math.PI * 2);
-        ctx.fill();
+        const fadeInWidth = (view.fadeInSamples / sampleRate) * pixelsPerSecond;
+        const fadeOutWidth = (view.fadeOutSamples / sampleRate) * pixelsPerSecond;
+        if (!clip.isMidi) {
+          if (fadeInWidth > 0) {
+            ctx.strokeStyle = palette.fade;
+            ctx.beginPath();
+            ctx.moveTo(x, clipY + clipH);
+            ctx.lineTo(x + Math.min(w, fadeInWidth), clipY);
+            ctx.stroke();
+          }
+          if (fadeOutWidth > 0) {
+            ctx.strokeStyle = palette.fade;
+            ctx.beginPath();
+            ctx.moveTo(x + w - Math.min(w, fadeOutWidth), clipY);
+            ctx.lineTo(x + w, clipY + clipH);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = palette.fade;
+          ctx.beginPath();
+          ctx.arc(x + 7, clipY + 6, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(x + w - 7, clipY + 6, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         ctx.fillStyle = palette.clipText;
         ctx.font = '9px Consolas, monospace';

@@ -15,6 +15,7 @@ public sealed partial class TimelineService : IDisposable
     public const float MaxClipPitchSemitones = 24f;
 
     private const int MaxClipSamples = 48_000 * 60 * 10;
+    private const int MaxMidiNotesPerClip = 20_000;
 
     private readonly object _gate = new();
     private readonly Dictionary<string, TrackPlayback> _tracks = new();
@@ -61,6 +62,17 @@ public sealed partial class TimelineService : IDisposable
     public Action<string, int, int, float>? ApplyAutomation { get; set; }
     public Action<string, float>? ApplyGeneratorGate { get; set; }
 
+    public readonly record struct TimelineMidiEvent(byte Status, byte Data1, byte Data2, int SampleOffset);
+    public delegate void TimelineMidiSink(string nodeId, TimelineMidiEvent[] events, int count);
+
+    /// <summary>Receives scheduled MIDI-clip events for the current block.</summary>
+    public TimelineMidiSink? SendTimelineMidi { get; set; }
+
+    /// <summary>Sends all-notes-off, for example when a loop wraps or playback stops.</summary>
+    public Action? MidiPanic { get; set; }
+
+    private readonly TimelineMidiEvent[] _midiScratch = new TimelineMidiEvent[512];
+
     /// <summary>
     /// Optional offline processors used by BounceToWave. The renderer receives
     /// one track at a time, then the summed master block. Instances must be
@@ -86,6 +98,24 @@ public sealed partial class TimelineService : IDisposable
             {
                 clip.Id = string.IsNullOrWhiteSpace(clip.Id) ? Guid.NewGuid().ToString("N") : clip.Id;
                 clip.Peaks ??= Array.Empty<float>();
+                clip.MidiNotes ??= new();
+                clip.MidiNotes.RemoveAll(note => note == null);
+                clip.MidiControllers ??= new();
+                clip.MidiControllers.RemoveAll(item => item == null);
+                clip.MidiPitchBends ??= new();
+                clip.MidiPitchBends.RemoveAll(item => item == null);
+                if (clip.IsMidi || clip.MidiNotes.Count > 0 ||
+                    clip.MidiControllers.Count > 0 || clip.MidiPitchBends.Count > 0)
+                {
+                    clip.IsMidi = true;
+                    clip.LengthSamples = Math.Clamp(clip.LengthSamples, 1, MaxClipSamples);
+                    clip.MidiNotes = SanitizeMidiNotes(clip.MidiNotes, clip.LengthSamples);
+                    clip.MidiControllers = SanitizeMidiControllers(
+                        clip.MidiControllers, clip.LengthSamples);
+                    clip.MidiPitchBends = SanitizeMidiPitchBends(
+                        clip.MidiPitchBends, clip.LengthSamples);
+                    clip.SourceOffsetSamples = 0;
+                }
             }
 
             foreach (var lane in track.Automation)
@@ -1010,6 +1040,7 @@ public sealed partial class TimelineService : IDisposable
             }
 
             Remember();
+            long oldStart = clip.StartSample;
             if (startSample.HasValue) clip.StartSample = Math.Max(0, startSample.Value);
             if (sourceOffsetSamples.HasValue)
             {
@@ -1025,6 +1056,11 @@ public sealed partial class TimelineService : IDisposable
                     : Math.Clamp(lengthSamples.Value, 1, available);
             }
 
+            if (clip.IsMidi)
+            {
+                clip.LengthSamples = Math.Min(clip.LengthSamples, MaxClipSamples);
+            }
+
             if (gain.HasValue) clip.Gain = Math.Clamp(gain.Value, 0f, 4f);
             if (pitchSemitones.HasValue)
             {
@@ -1036,8 +1072,68 @@ public sealed partial class TimelineService : IDisposable
             if (fadeOutSamples.HasValue) clip.FadeOutSamples = Math.Max(0, fadeOutSamples.Value);
             clip.FadeInSamples = (int)Math.Min(clip.FadeInSamples, clip.LengthSamples);
             clip.FadeOutSamples = (int)Math.Min(clip.FadeOutSamples, clip.LengthSamples);
+            if (clip.IsMidi)
+            {
+                long startDelta = clip.StartSample - oldStart;
+                if (startDelta == 0)
+                {
+                    clip.MidiNotes = SanitizeMidiNotes(clip.MidiNotes, clip.LengthSamples);
+                    clip.MidiControllers = SanitizeMidiControllers(
+                        clip.MidiControllers, clip.LengthSamples);
+                    clip.MidiPitchBends = SanitizeMidiPitchBends(
+                        clip.MidiPitchBends, clip.LengthSamples);
+                }
+                else
+                {
+                    clip.MidiNotes = TrimMidiNotes(
+                        clip.MidiNotes, startDelta, clip.LengthSamples);
+                    clip.MidiControllers = TrimMidiControllers(
+                        clip.MidiControllers ?? new List<TimelineMidiControllerEvent>(),
+                        startDelta, clip.LengthSamples);
+                    clip.MidiPitchBends = TrimMidiPitchBends(
+                        clip.MidiPitchBends ?? new List<TimelineMidiPitchBendEvent>(),
+                        startDelta, clip.LengthSamples);
+                }
+
+                clip.SourceOffsetSamples = 0;
+            }
+
+            playback.RefreshClips();
             return true;
         }
+    }
+
+    private static List<TimelineMidiNote> TrimMidiNotes(
+        IReadOnlyList<TimelineMidiNote> notes, long startDelta, long clipLength)
+    {
+        var result = new List<TimelineMidiNote>(notes.Count);
+        foreach (var note in notes)
+        {
+            long newStart = note.StartSample - startDelta;
+            long newEnd = note.StartSample + note.LengthSamples - startDelta;
+            if (newEnd <= 0)
+            {
+                continue;
+            }
+
+            newStart = Math.Max(0, newStart);
+            newEnd = Math.Min(newEnd, clipLength);
+            if (newEnd <= newStart)
+            {
+                continue;
+            }
+
+            result.Add(new TimelineMidiNote
+            {
+                StartSample = newStart,
+                LengthSamples = newEnd - newStart,
+                Channel = Math.Clamp(note.Channel, 0, 15),
+                Note = Math.Clamp(note.Note, 0, 127),
+                Velocity = Math.Clamp(note.Velocity, 1, 127),
+            });
+        }
+
+        return result.OrderBy(note => note.StartSample).ToList();
     }
 
     public TimelineAutomationLane AddAutomationLane(string trackId, string nodeId, int processorIndex, int parameterIndex, float value)
@@ -1157,17 +1253,94 @@ public sealed partial class TimelineService : IDisposable
 
             Remember();
             long rightLength = clip.LengthSamples - leftLength;
+            bool midi = clip.IsMidi;
+            var leftNotes = new List<TimelineMidiNote>();
+            var rightNotes = new List<TimelineMidiNote>();
+            var leftControllers = new List<TimelineMidiControllerEvent>();
+            var rightControllers = new List<TimelineMidiControllerEvent>();
+            var leftPitchBends = new List<TimelineMidiPitchBendEvent>();
+            var rightPitchBends = new List<TimelineMidiPitchBendEvent>();
+            if (midi)
+            {
+                foreach (var note in clip.MidiNotes)
+                {
+                    long noteEnd = note.StartSample + note.LengthSamples;
+                    if (note.StartSample < leftLength)
+                    {
+                        long end = Math.Min(noteEnd, leftLength);
+                        if (end > note.StartSample)
+                        {
+                            leftNotes.Add(new TimelineMidiNote
+                            {
+                                StartSample = note.StartSample,
+                                LengthSamples = end - note.StartSample,
+                                Channel = note.Channel,
+                                Note = note.Note,
+                                Velocity = note.Velocity,
+                            });
+                        }
+                    }
+
+                    if (noteEnd > leftLength)
+                    {
+                        long start = Math.Max(note.StartSample, leftLength) - leftLength;
+                        long end = noteEnd - leftLength;
+                        if (end > start)
+                        {
+                            rightNotes.Add(new TimelineMidiNote
+                            {
+                                StartSample = start,
+                                LengthSamples = end - start,
+                                Channel = note.Channel,
+                                Note = note.Note,
+                                Velocity = note.Velocity,
+                            });
+                        }
+                    }
+                }
+
+                foreach (var controller in clip.MidiControllers ?? new List<TimelineMidiControllerEvent>())
+                {
+                    if (controller.StartSample < leftLength)
+                    {
+                        leftControllers.Add(CloneController(controller, controller.StartSample));
+                    }
+                    else
+                    {
+                        rightControllers.Add(CloneController(
+                            controller, controller.StartSample - leftLength));
+                    }
+                }
+
+                foreach (var bend in clip.MidiPitchBends ?? new List<TimelineMidiPitchBendEvent>())
+                {
+                    if (bend.StartSample < leftLength)
+                    {
+                        leftPitchBends.Add(ClonePitchBend(bend, bend.StartSample));
+                    }
+                    else
+                    {
+                        rightPitchBends.Add(ClonePitchBend(
+                            bend, bend.StartSample - leftLength));
+                    }
+                }
+            }
+
             var right = new TimelineClip
             {
                 Name = clip.Name,
                 SourcePath = clip.SourcePath,
                 StartSample = sample,
                 LengthSamples = rightLength,
-                SourceOffsetSamples = clip.SourceOffsetSamples + leftLength,
+                SourceOffsetSamples = midi ? 0 : clip.SourceOffsetSamples + leftLength,
                 Gain = clip.Gain,
                 PitchSemitones = clip.PitchSemitones,
                 FadeInSamples = 0,
                 FadeOutSamples = (int)Math.Min(clip.FadeOutSamples, rightLength),
+                IsMidi = midi,
+                MidiNotes = rightNotes,
+                MidiControllers = rightControllers,
+                MidiPitchBends = rightPitchBends,
                 Peaks = clip.Peaks,
                 Audio = clip.Audio,
             };
@@ -1175,6 +1348,14 @@ public sealed partial class TimelineService : IDisposable
             clip.LengthSamples = leftLength;
             clip.FadeInSamples = (int)Math.Min(clip.FadeInSamples, leftLength);
             clip.FadeOutSamples = 0;
+            if (midi)
+            {
+                clip.MidiNotes = leftNotes;
+                clip.MidiControllers = leftControllers;
+                clip.MidiPitchBends = leftPitchBends;
+                clip.SourceOffsetSamples = 0;
+            }
+
             playback.Track.Clips.Add(right);
             playback.RefreshClips();
             playback.RefreshAutomation();
@@ -1210,6 +1391,12 @@ public sealed partial class TimelineService : IDisposable
                 PitchSemitones = clip.PitchSemitones,
                 FadeInSamples = clip.FadeInSamples,
                 FadeOutSamples = clip.FadeOutSamples,
+                IsMidi = clip.IsMidi,
+                MidiNotes = CloneMidiNotes(clip.MidiNotes),
+                MidiControllers = CloneMidiControllers(
+                    clip.MidiControllers ?? new List<TimelineMidiControllerEvent>()),
+                MidiPitchBends = CloneMidiPitchBends(
+                    clip.MidiPitchBends ?? new List<TimelineMidiPitchBendEvent>()),
                 Peaks = clip.Peaks,
                 Audio = clip.Audio,
             });
@@ -1709,6 +1896,12 @@ public sealed partial class TimelineService : IDisposable
             }
 
             bytes += (long)track.Clips.Count * 320;
+            foreach (var clip in track.Clips)
+            {
+                bytes += (long)clip.MidiNotes.Count * 48;
+                bytes += (long)(clip.MidiControllers?.Count ?? 0) * 32;
+                bytes += (long)(clip.MidiPitchBends?.Count ?? 0) * 32;
+            }
         }
 
         return bytes;
@@ -1771,6 +1964,12 @@ public sealed partial class TimelineService : IDisposable
                 FadeInSamples = clip.FadeInSamples,
                 FadeOutSamples = clip.FadeOutSamples,
                 Loop = clip.Loop,
+                IsMidi = clip.IsMidi,
+                MidiNotes = CloneMidiNotes(clip.MidiNotes),
+                MidiControllers = CloneMidiControllers(
+                    clip.MidiControllers ?? new List<TimelineMidiControllerEvent>()),
+                MidiPitchBends = CloneMidiPitchBends(
+                    clip.MidiPitchBends ?? new List<TimelineMidiPitchBendEvent>()),
                 Peaks = includePeaks ? clip.Peaks : Array.Empty<float>(),
                 Audio = clip.Audio,
             }).ToList(),
@@ -1947,6 +2146,12 @@ public sealed partial class TimelineService : IDisposable
                 FadeInSamples = source.FadeInSamples,
                 FadeOutSamples = source.FadeOutSamples,
                 Loop = source.Loop,
+                IsMidi = source.IsMidi,
+                MidiNotes = CloneMidiNotes(source.MidiNotes),
+                MidiControllers = CloneMidiControllers(
+                    source.MidiControllers ?? new List<TimelineMidiControllerEvent>()),
+                MidiPitchBends = CloneMidiPitchBends(
+                    source.MidiPitchBends ?? new List<TimelineMidiPitchBendEvent>()),
                 Peaks = source.Peaks,
                 Audio = source.Audio,
             }).ToList();
@@ -1986,6 +2191,12 @@ public sealed partial class TimelineService : IDisposable
                     FadeInSamples = source.FadeInSamples,
                     FadeOutSamples = source.FadeOutSamples,
                     Loop = source.Loop,
+                    IsMidi = source.IsMidi,
+                    MidiNotes = CloneMidiNotes(source.MidiNotes),
+                    MidiControllers = CloneMidiControllers(
+                        source.MidiControllers ?? new List<TimelineMidiControllerEvent>()),
+                    MidiPitchBends = CloneMidiPitchBends(
+                        source.MidiPitchBends ?? new List<TimelineMidiPitchBendEvent>()),
                     Peaks = source.Peaks,
                     Audio = source.Audio,
                 }));
@@ -2045,6 +2256,12 @@ public sealed partial class TimelineService : IDisposable
                     FadeInSamples = source.FadeInSamples,
                     FadeOutSamples = source.FadeOutSamples,
                     Loop = source.Loop,
+                    IsMidi = source.IsMidi,
+                    MidiNotes = CloneMidiNotes(source.MidiNotes),
+                    MidiControllers = CloneMidiControllers(
+                        source.MidiControllers ?? new List<TimelineMidiControllerEvent>()),
+                    MidiPitchBends = CloneMidiPitchBends(
+                        source.MidiPitchBends ?? new List<TimelineMidiPitchBendEvent>()),
                     Peaks = source.Peaks,
                     Audio = source.Audio,
                 }));
@@ -2155,6 +2372,12 @@ public sealed partial class TimelineService : IDisposable
             }
         }
 
+        // A loop jump can strand held notes, so release them before replaying.
+        if (playing && loopEnd > loopStart && next < position)
+        {
+            MidiPanic?.Invoke();
+        }
+
         foreach (var track in tracks)
         {
             EnsureBlock(track, frames);
@@ -2183,11 +2406,20 @@ public sealed partial class TimelineService : IDisposable
                     }
 
                     FillTrack(track, cursor, chunk, offset, targetGain);
+                    if (audible && track.Track.GeneratorNodeId != null)
+                    {
+                        ScheduleMidi(track, cursor, chunk, offset);
+                    }
+
                     cursor += chunk;
                     offset += chunk;
                     if (loopEnd > loopStart && cursor >= loopEnd)
                     {
                         cursor = loopStart;
+                        if (track.Track.GeneratorNodeId != null)
+                        {
+                            MidiPanic?.Invoke();
+                        }
                     }
                 }
 
@@ -2196,22 +2428,8 @@ public sealed partial class TimelineService : IDisposable
             track.Source?.PublishTimelineBlock(track.Block);
             if (track.Track.GeneratorNodeId is { } generatorNodeId)
             {
-                bool generatorActive = playing && audible && targetGain > 0.0001f;
-                if (generatorActive)
-                {
-                    generatorActive = false;
-                    for (int clipIndex = 0; clipIndex < track.Clips.Length; clipIndex++)
-                    {
-                        var clip = track.Clips[clipIndex];
-                        if (position >= clip.StartSample &&
-                            position < clip.StartSample + clip.LengthSamples)
-                        {
-                            generatorActive = true;
-                            break;
-                        }
-                    }
-                }
-
+                bool generatorActive = playing && audible && targetGain > 0.0001f &&
+                    TrackHasClipAt(track, position, frames, loopStart, loopEnd);
                 ApplyGeneratorGate?.Invoke(generatorNodeId, generatorActive ? track.Track.Gain : 0f);
             }
         }
@@ -2483,14 +2701,77 @@ public sealed partial class TimelineService : IDisposable
 
             var clips = Track.Clips.ToArray();
             var playback = new ClipPlayback[clips.Length];
+            var midiEvents = new TimelineMidiEvent[clips.Length][];
             for (int i = 0; i < clips.Length; i++)
             {
                 playback[i] = existing.TryGetValue(clips[i].Id, out var state)
                     ? state
                     : new ClipPlayback();
+                midiEvents[i] = BuildMidiEvents(clips[i]);
             }
 
-            _clipSnapshot = new ClipSnapshot(clips, playback);
+            _clipSnapshot = new ClipSnapshot(clips, playback, midiEvents);
+        }
+
+        private static TimelineMidiEvent[] BuildMidiEvents(TimelineClip clip)
+        {
+            var controllers = clip.MidiControllers ?? new List<TimelineMidiControllerEvent>();
+            var pitchBends = clip.MidiPitchBends ?? new List<TimelineMidiPitchBendEvent>();
+            if (!clip.IsMidi ||
+                (clip.MidiNotes.Count == 0 && controllers.Count == 0 && pitchBends.Count == 0))
+            {
+                return Array.Empty<TimelineMidiEvent>();
+            }
+
+            var events = new TimelineMidiEvent[
+                (clip.MidiNotes.Count * 2) + controllers.Count + pitchBends.Count];
+            int count = 0;
+            foreach (var note in clip.MidiNotes)
+            {
+                if (note.LengthSamples <= 0)
+                {
+                    continue;
+                }
+
+                byte channel = (byte)Math.Clamp(note.Channel, 0, 15);
+                byte noteNumber = (byte)Math.Clamp(note.Note, 0, 127);
+                int start = (int)Math.Clamp(note.StartSample, 0, int.MaxValue);
+                int end = (int)Math.Clamp(
+                    note.StartSample + note.LengthSamples, 0, int.MaxValue);
+                events[count++] = new TimelineMidiEvent(
+                    (byte)(0x90 | channel), noteNumber,
+                    (byte)Math.Clamp(note.Velocity, 1, 127), start);
+                events[count++] = new TimelineMidiEvent(
+                    (byte)(0x80 | channel), noteNumber, 0, end);
+            }
+
+            foreach (var controller in controllers)
+            {
+                events[count++] = new TimelineMidiEvent(
+                    (byte)(0xB0 | (byte)Math.Clamp(controller.Channel, 0, 15)),
+                    (byte)Math.Clamp(controller.Controller, 0, 127),
+                    (byte)Math.Clamp(controller.Value, 0, 127),
+                    (int)Math.Clamp(controller.StartSample, 0, int.MaxValue));
+            }
+
+            foreach (var bend in pitchBends)
+            {
+                int value = Math.Clamp(bend.Value, 0, 16383);
+                events[count++] = new TimelineMidiEvent(
+                    (byte)(0xE0 | (byte)Math.Clamp(bend.Channel, 0, 15)),
+                    (byte)(value & 0x7F),
+                    (byte)((value >> 7) & 0x7F),
+                    (int)Math.Clamp(bend.StartSample, 0, int.MaxValue));
+            }
+
+            if (count != events.Length)
+            {
+                Array.Resize(ref events, count);
+            }
+
+            Array.Sort(events, static (left, right) =>
+                left.SampleOffset.CompareTo(right.SampleOffset));
+            return events;
         }
 
         public void ResetClipPlayback()
@@ -2542,10 +2823,12 @@ public sealed partial class TimelineService : IDisposable
 
     private sealed record AutomationBinding(TimelineAutomationLane Lane, TimelineClip? ClipPitch);
 
-    private sealed record ClipSnapshot(TimelineClip[] Clips, ClipPlayback[] Playback)
+    private sealed record ClipSnapshot(
+        TimelineClip[] Clips, ClipPlayback[] Playback, TimelineMidiEvent[][] MidiEvents)
     {
         public static readonly ClipSnapshot Empty =
-            new(Array.Empty<TimelineClip>(), Array.Empty<ClipPlayback>());
+            new(Array.Empty<TimelineClip>(), Array.Empty<ClipPlayback>(),
+                Array.Empty<TimelineMidiEvent[]>());
     }
 
 }

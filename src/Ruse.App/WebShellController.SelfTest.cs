@@ -805,14 +805,15 @@ internal sealed partial class WebShellController
         var panicEvents = new List<(byte Status, byte Data1, byte Data2)>();
         MidiRouting.EnqueueAllNotesOff((status, data1, data2) =>
             panicEvents.Add((status, data1, data2)));
-        bool panicOk = panicEvents.Count == 48;
+        bool panicOk = panicEvents.Count == 64;
         for (int channel = 0; channel < 16 && panicOk; channel++)
         {
             byte status = (byte)(0xB0 | channel);
             panicOk =
                 panicEvents.Contains((status, (byte)120, (byte)0)) &&
                 panicEvents.Contains((status, (byte)123, (byte)0)) &&
-                panicEvents.Contains((status, (byte)64, (byte)0));
+                panicEvents.Contains((status, (byte)64, (byte)0)) &&
+                panicEvents.Contains(((byte)(0xE0 | channel), (byte)0, (byte)64));
         }
 
         Check("MIDI channel and panic", channelFilterOk && panicOk);
@@ -866,11 +867,17 @@ internal sealed partial class WebShellController
             MidiEvent.FromRawMessage(RawMidi(0x90, 60, 0)));
         var parsedCc = MidiInputManager.ParseChannelEvent(
             MidiEvent.FromRawMessage(RawMidi(0xB2, 7, 99)));
+        var parsedBend = MidiInputManager.ParseChannelEvent(
+            MidiEvent.FromRawMessage(RawMidi(0xE0, 0, 64)));
+        var parsedBendMax = MidiInputManager.ParseChannelEvent(
+            MidiEvent.FromRawMessage(RawMidi(0xE0, 0x7F, 0x7F)));
         Check("MIDI note-off parsing",
             parsedOn is { Kind: MidiInputKind.Note, Number: 60, Value: 100, Channel: 0 } &&
             parsedOff is { Kind: MidiInputKind.Note, Number: 60, Value: 0, Channel: 0 } &&
             parsedZeroVelocity is { Kind: MidiInputKind.Note, Number: 60, Value: 0, Channel: 0 } &&
-            parsedCc is { Kind: MidiInputKind.ControlChange, Number: 7, Value: 99, Channel: 2 });
+            parsedCc is { Kind: MidiInputKind.ControlChange, Number: 7, Value: 99, Channel: 2 } &&
+            parsedBend is { Kind: MidiInputKind.PitchBend, Number: 0, Value: 8192, Channel: 0 } &&
+            parsedBendMax is { Kind: MidiInputKind.PitchBend, Value: 16383 });
 
         using (var testMidi = new MidiInputManager())
         {
@@ -1311,6 +1318,7 @@ internal sealed partial class WebShellController
 
         string gateGuardSourceId = "";
         string gateGuardMetronomeId = "";
+        string gateGuardModifierId = "";
         try
         {
             var gateGuardSource = RegisterSource(
@@ -1329,11 +1337,60 @@ internal sealed partial class WebShellController
             ApplyGeneratorGate(gateGuardMetronomeId, 0.25f);
             Check("generator gate applies to metronome nodes",
                 Math.Abs(gateGuardMetronome.Source.TimelineGate - 0.25f) < 1e-6f);
+
+            var gateGuardModifierNode = new ModifierNode("Gate guard instrument");
+            gateGuardModifierNode.Add(new GainProcessor());
+            var gateGuardModifier = RegisterModifier(gateGuardModifierNode, 40, 1750);
+            gateGuardModifierId = gateGuardModifier.Id;
+            ApplyGeneratorGate(gateGuardModifierId, 0.4f);
+            Check("generator gate applies to modifier nodes",
+                Math.Abs(gateGuardModifierNode.TimelineGate - 0.4f) < 1e-6f);
         }
         finally
         {
             if (_nodes.ContainsKey(gateGuardSourceId)) RemoveEntryInternal(gateGuardSourceId);
             if (_nodes.ContainsKey(gateGuardMetronomeId)) RemoveEntryInternal(gateGuardMetronomeId);
+            if (_nodes.ContainsKey(gateGuardModifierId)) RemoveEntryInternal(gateGuardModifierId);
+        }
+
+        {
+            var gateGraph = new AudioGraph { AutoRun = false };
+            var gateSource = new SourceNode("Instrument gate test", SourceKind.Application, 4343);
+            var gateNode = new ModifierNode("Instrument gate");
+            gateNode.Add(new GainProcessor());
+            var gateOutput = OutputNode.CreateForTest(static (_, _) => { });
+            gateOutput.EnableGraphEngine();
+            gateGraph.AddSource(gateSource);
+            gateGraph.AddModifier(gateNode);
+            gateGraph.AddOutputNode(gateOutput);
+            gateGraph.ConnectSourceToModifier(gateSource, gateNode);
+            gateGraph.ConnectModifierToOutput(gateNode, gateOutput);
+
+            float observed = -1f;
+            gateNode.MixObserver = (block, channels) =>
+            {
+                if (channels == 2 && block.Length > 0) observed = block[0];
+            };
+
+            var gateBlock = new float[240 * 2];
+            Array.Fill(gateBlock, 0.5f);
+            gateGraph.RenderOfflineBlock();
+            gateNode.TimelineGate = 0.5f;
+            for (int block = 0; block < 3; block++)
+            {
+                gateSource.WriteTestSamples(gateBlock);
+                gateGraph.RenderOfflineBlock();
+            }
+            bool gated = Math.Abs(observed - 0.25f) < 1e-4f;
+
+            gateNode.TimelineGate = 0f;
+            gateSource.WriteTestSamples(gateBlock);
+            gateGraph.RenderOfflineBlock();
+            bool muted = Math.Abs(observed) < 1e-6f;
+
+            Check("instrument gate and capture", gated && muted);
+            gateNode.MixObserver = null;
+            gateGraph.Dispose();
         }
 
         var generatorLoop = new SourceNode("Generator loop test", SourceKind.Tone);
@@ -1453,6 +1510,160 @@ internal sealed partial class WebShellController
                 gateTimeline.RenderBlock(480);
                 Check("timeline generator gate", gateAdded && gateGain > 0f);
                 gateTimeline.Dispose();
+
+                var midiTimeline = new TimelineService();
+                var midiTrack = midiTimeline.AddGeneratorTrack("midi-node", "Instrument");
+                var midiNotes = new List<TimelineMidiNote>
+                {
+                    new() { StartSample = 0, LengthSamples = 8000, Channel = 0, Note = 60, Velocity = 100 },
+                    new() { StartSample = 12000, LengthSamples = 6000, Channel = 2, Note = 64, Velocity = 90 },
+                };
+                var midiControllers = new List<TimelineMidiControllerEvent>
+                {
+                    new() { StartSample = 0, Channel = 0, Controller = 1, Value = 64 },
+                    new() { StartSample = 500, Channel = 40, Controller = 200, Value = 300 },
+                    new() { StartSample = 7000, Channel = 0, Controller = 11, Value = 100 },
+                    new() { StartSample = -5, Channel = 0, Controller = 1, Value = 1 },
+                };
+                var midiBends = new List<TimelineMidiPitchBendEvent>
+                {
+                    new() { StartSample = 100, Channel = 0, Value = 8192 },
+                    new() { StartSample = 600, Channel = 40, Value = 99999 },
+                    new() { StartSample = 8000, Channel = 0, Value = 12000 },
+                };
+                bool midiAdded = midiTimeline.AddMidiClip(
+                    midiTrack.Id, 0, 48000, "Test MIDI", midiNotes,
+                    midiControllers, midiBends, out _);
+                var midiClip = midiTimeline.Project.Tracks[0].Clips[0];
+                bool midiShape = midiClip.IsMidi && midiClip.MidiNotes.Count == 2 &&
+                    midiClip.MidiControllers.Count == 3 && midiClip.MidiPitchBends.Count == 3 &&
+                    midiClip.MidiControllers[1].Channel == 15 &&
+                    midiClip.MidiControllers[1].Controller == 127 &&
+                    midiClip.MidiControllers[1].Value == 127 &&
+                    midiClip.MidiPitchBends[1].Value == 16383 &&
+                    midiClip.Audio == null;
+                string midiJson = JsonSerializer.Serialize(midiTimeline.SnapshotProject(false), _json);
+                var midiProjectRestored = JsonSerializer.Deserialize<TimelineProject>(midiJson, _json);
+                bool midiJsonOk = midiProjectRestored?.Tracks[0].Clips[0].IsMidi == true &&
+                    midiProjectRestored!.Tracks[0].Clips[0].MidiNotes.Count == 2 &&
+                    midiProjectRestored.Tracks[0].Clips[0].MidiNotes[1].Note == 64 &&
+                    midiProjectRestored.Tracks[0].Clips[0].MidiControllers.Count == 3 &&
+                    midiProjectRestored.Tracks[0].Clips[0].MidiPitchBends.Count == 3;
+                bool midiSanitized = midiTimeline.SetMidiNotes(
+                    midiTrack.Id, midiClip.Id,
+                    new List<TimelineMidiNote>
+                    {
+                        new() { StartSample = -5, LengthSamples = 100, Note = 60, Velocity = 100 },
+                        new() { StartSample = 1000, LengthSamples = 999999, Channel = 40, Note = 200, Velocity = 300 },
+                    }, out _);
+                var sanitizedNotes = midiTimeline.Project.Tracks[0].Clips[0].MidiNotes;
+                bool midiClean = midiSanitized && sanitizedNotes.Count == 1 &&
+                    sanitizedNotes[0].Note == 127 && sanitizedNotes[0].Velocity == 127 &&
+                    sanitizedNotes[0].Channel == 15 && sanitizedNotes[0].LengthSamples == 47000;
+                Check("MIDI clip persistence", midiAdded && midiShape && midiJsonOk && midiClean);
+
+                bool midiSplit = midiTimeline.SplitClip(midiTrack.Id, midiClip.Id, 6000);
+                var midiClips = midiTimeline.Project.Tracks[0].Clips;
+                bool midiSplitOk = midiSplit && midiClips.Count == 2 &&
+                    midiClips[0].MidiNotes.Count == 1 &&
+                    midiClips[0].MidiNotes[0].LengthSamples == 5000 &&
+                    midiClips[0].MidiControllers.Count == 2 &&
+                    midiClips[0].MidiPitchBends.Count == 2 &&
+                    midiClips[1].MidiNotes.Count == 1 &&
+                    midiClips[1].MidiNotes[0].StartSample == 0 &&
+                    midiClips[1].MidiNotes[0].LengthSamples == 42000 &&
+                    midiClips[1].MidiControllers.Count == 1 &&
+                    midiClips[1].MidiPitchBends.Count == 1;
+                bool midiDuplicate = midiTimeline.DuplicateClip(midiTrack.Id, midiClips[0].Id);
+                var midiDupClip = midiTimeline.Project.Tracks[0].Clips.Last();
+                bool midiDupOk = midiDuplicate && midiDupClip.IsMidi &&
+                    midiDupClip.MidiNotes.Count == 1 &&
+                    midiDupClip.MidiNotes[0].LengthSamples == 5000 &&
+                    midiDupClip.MidiControllers.Count == 2 &&
+                    midiDupClip.MidiPitchBends.Count == 2;
+                Check("MIDI clip split and duplicate", midiSplitOk && midiDupOk);
+
+                bool midiTrim = midiTimeline.UpdateClip(
+                    midiTrack.Id, midiClips[0].Id, 1000, 5000, 1000, null, null, null);
+                var midiTrimmed = midiTimeline.Project.Tracks[0].Clips.First(
+                    item => item.Id == midiClips[0].Id);
+                bool midiTrimOk = midiTrim && midiTrimmed.MidiNotes.Count == 1 &&
+                    midiTrimmed.MidiNotes[0].StartSample == 0 &&
+                    midiTrimmed.MidiNotes[0].LengthSamples == 5000 &&
+                    midiTrimmed.MidiControllers.Count == 0 &&
+                    midiTrimmed.MidiPitchBends.Count == 0;
+
+                bool midiCopy = midiTimeline.SnapshotClips(
+                    new[] { (TrackId: midiTrack.Id, ClipId: midiClips[1].Id) });
+                bool midiPaste = midiTimeline.PasteClipboard(
+                    new[] { (TrackId: midiTrack.Id, StartSample: 120000L) });
+                var midiPasted = midiTimeline.Project.Tracks[0].Clips.FirstOrDefault(
+                    item => item.StartSample == 120000 && item.IsMidi);
+                bool midiCopyOk = midiCopy && midiPaste && midiPasted != null &&
+                    midiPasted.MidiNotes.Count == 1 &&
+                    midiPasted.MidiControllers.Count == 1 &&
+                    midiPasted.MidiPitchBends.Count == 1;
+                Check("MIDI clip trim and copy", midiTrimOk && midiCopyOk);
+
+                var midiSchedule = new TimelineService();
+                var scheduleTrack = midiSchedule.AddGeneratorTrack("schedule-node", "Instrument");
+                midiSchedule.AddMidiClip(
+                    scheduleTrack.Id, 0, 48000, "Scheduled",
+                    new List<TimelineMidiNote>
+                    {
+                        new() { StartSample = 0, LengthSamples = 160, Channel = 0, Note = 60, Velocity = 100 },
+                    },
+                    new List<TimelineMidiControllerEvent>
+                    {
+                        new() { StartSample = 0, Channel = 0, Controller = 1, Value = 64 },
+                    },
+                    new List<TimelineMidiPitchBendEvent>
+                    {
+                        new() { StartSample = 100, Channel = 0, Value = 8192 },
+                    }, out _);
+                var scheduled = new List<TimelineService.TimelineMidiEvent>();
+                string scheduledNode = "";
+                midiSchedule.SendTimelineMidi = (nodeId, events, count) =>
+                {
+                    scheduledNode = nodeId;
+                    for (int i = 0; i < count; i++) scheduled.Add(events[i]);
+                };
+                midiSchedule.Play();
+                midiSchedule.RenderBlock(480);
+                bool scheduleOk = scheduledNode == "schedule-node" &&
+                    scheduled.Any(item => item.Status == 0x90 && item.Data1 == 60 && item.SampleOffset == 0) &&
+                    scheduled.Any(item => item.Status == 0x80 && item.Data1 == 60 && item.SampleOffset == 160) &&
+                    scheduled.Any(item => item.Status == 0xB0 && item.Data1 == 1 &&
+                        item.Data2 == 64 && item.SampleOffset == 0) &&
+                    scheduled.Any(item => item.Status == 0xE0 && item.Data1 == 0 &&
+                        item.Data2 == 64 && item.SampleOffset == 100);
+                scheduled.Clear();
+                midiSchedule.SetTrackMuted(scheduleTrack.Id, true);
+                midiSchedule.Seek(0);
+                midiSchedule.RenderBlock(480);
+                bool scheduleMuted = scheduled.Count == 0;
+                int midiPanics = 0;
+                midiSchedule.MidiPanic += () => midiPanics++;
+                midiSchedule.SetTrackMuted(scheduleTrack.Id, false);
+                midiSchedule.SetLoop(0, 480);
+                midiSchedule.Seek(0);
+                midiSchedule.RenderBlock(480);
+                Check("MIDI clip scheduling", scheduleOk && scheduleMuted && midiPanics > 0);
+
+                var previewGateNode = new ModifierNode("Preview gate");
+                previewGateNode.Add(new GainProcessor());
+                var previewGateEntry = RegisterModifier(previewGateNode, 0, 0);
+                _previewNodeId = previewGateEntry.Id;
+                _previewGate = 0.6f;
+                Volatile.Write(ref _previewUntilTicks, Environment.TickCount64 + 1000);
+                ApplyGeneratorGate(previewGateEntry.Id, 0f);
+                bool previewGateOk = Math.Abs(previewGateNode.TimelineGate - 0.6f) < 1e-6f;
+                Volatile.Write(ref _previewUntilTicks, 0);
+                _previewNodeId = null;
+                RemoveEntryInternal(previewGateEntry.Id);
+                Check("MIDI preview gate", previewGateOk);
+                midiSchedule.Dispose();
+                midiTimeline.Dispose();
 
 
                 splitTimeline.Dispose();
@@ -2023,6 +2234,73 @@ internal sealed partial class WebShellController
         Check("invalid preset does not clear graph",
             !invalidApplied && _nodes.Count == nodeCountBeforeInvalid &&
             _nodes.ContainsKey(guardSource.Id));
+
+        var midiGeneratorPreset = new Preset
+        {
+            Modifiers =
+            {
+                new PresetModifier
+                {
+                    Id = "preset-midi-generator",
+                    Title = "Preset instrument",
+                    Processors = { new PresetProcessor { TypeId = GainProcessor.Id } },
+                },
+            },
+            Timeline = new TimelineProject
+            {
+                Tracks =
+                {
+                    new TimelineTrack
+                    {
+                        Name = "Preset MIDI",
+                        GeneratorNodeId = "preset-midi-generator",
+                        Clips =
+                        {
+                            new TimelineClip
+                            {
+                                Name = "MIDI clip",
+                                IsMidi = true,
+                                LengthSamples = 4800,
+                                MidiNotes =
+                                {
+                                    new TimelineMidiNote
+                                    {
+                                        StartSample = 0,
+                                        LengthSamples = 240,
+                                        Note = 60,
+                                        Velocity = 100,
+                                    },
+                                },
+                            },
+                        },
+                        Automation =
+                        {
+                            new TimelineAutomationLane
+                            {
+                                TargetNodeId = "preset-midi-generator",
+                                ProcessorIndex = 0,
+                                ParameterIndex = 0,
+                                Points = { new TimelineAutomationPoint { Sample = 0, Value = 0.5f } },
+                            },
+                        },
+                    },
+                },
+            },
+        };
+        ApplyPreset(midiGeneratorPreset, autoRun: false);
+        var presetMidiTrack = _timeline?.Project.Tracks
+            .FirstOrDefault(track => track.Name == "Preset MIDI");
+        bool presetMidiRemap = presetMidiTrack != null &&
+            !string.Equals(presetMidiTrack.GeneratorNodeId, "preset-midi-generator",
+                StringComparison.Ordinal) &&
+            _nodes.TryGetValue(presetMidiTrack.GeneratorNodeId ?? "", out var presetInstrument) &&
+            presetInstrument.Modifier != null &&
+            presetMidiTrack.Clips.Count == 1 && presetMidiTrack.Clips[0].IsMidi &&
+            presetMidiTrack.Clips[0].MidiNotes.Count == 1 &&
+            presetMidiTrack.Automation.Count == 1 &&
+            string.Equals(presetMidiTrack.Automation[0].TargetNodeId,
+                presetMidiTrack.GeneratorNodeId, StringComparison.Ordinal);
+        Check("preset remaps MIDI generator track", presetMidiRemap);
 
         using (var badNetwork = OutputNode.CreateForNetwork("invalid.invalid", 4040))
         {

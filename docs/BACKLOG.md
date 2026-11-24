@@ -263,6 +263,34 @@ speech lifecycle, then UI/performance. Audit bullets below remain the full list.
 - The first editor open now activates the native editor window above WebView2.
 - Invalid VST3 data bundles without a runnable binary are filtered from the
   catalog. Automatic `ResolveAsync` startup probing remains removed.
+- VST3 instruments can be dropped on the timeline as instrument tracks. A
+  `Record take` action captures the live output through that node and bakes it
+  into an audio clip, then bypasses the live instrument.
+- Phase 2 MIDI is in: record MIDI from the controller into an editable clip,
+  draw/edit notes in a piano-roll dialog (snap, quantize, multi-select, duplicate,
+  velocity, audition, undo/redo, unsaved-changes guard), schedule notes during
+  playback per loop-aware chunk, and bake a MIDI clip offline through the
+  isolated VST3 host into an audio clip.
+  MIDI clips persist in sessions/presets and follow split/duplicate/copy/trim.
+  Preset reload remaps instrument generator tracks and automation targets to the
+  recreated modifier nodes. Offline bake compensates the plugin-reported latency.
+  MIDI scheduling uses a per-clip sorted event index, the piano roll has labelled
+  notes and a live status, and the MIDI timelines live in focused partial files.
+- Count-in before record is in: a timeline toggle (with the existing beat count)
+  makes audio and MIDI takes run a metronome count-in first, with cancellation
+  on Stop/Pause/clear.
+- CC/pitch-bend MVP is in: CC and 14-bit pitch bend are recorded (8 ms/value
+  thinning), scheduled, persisted, split/trimmed with notes, and baked offline.
+  The piano roll edits one controller lane at a time: pitch bend, CC1 mod,
+  CC7 volume, CC11 expression or CC64 sustain. Sustain behavior comes from the
+  plugin; pitch bend is not a MIDI-learn source yet.
+- Deferred MIDI follow-ups:
+  - Single-step undo for a bake needs a coordinated graph+timeline transaction
+    (the bake track owns a graph source node).
+  - Per-node MIDI input routing (select which device/channel feeds which
+    instrument) is a product decision; today all MIDI-enabled nodes receive input
+    and recording follows the node's channel filter.
+  - Multi-lane editing and controller-item selection in the piano roll.
 - Optional 32-bit bridge. VST2 stays unsupported. CLAP is a future option.
 - VST3 MIDI input is in: raw notes/CC reach MIDI-enabled VST3 nodes, node
   gain/mute can be learned, and MIDI clock/tempo plus start/stop/continue drive

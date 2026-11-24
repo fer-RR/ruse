@@ -27,6 +27,24 @@ public sealed class ModifierNode : IDisposable
 
     private volatile bool _enabled = true;
 
+    /// <summary>
+    /// Gain applied while this node is used as a timeline generator/instrument
+    /// track. Timeline clips drive it from 0 to the track gain.
+    /// </summary>
+    public float TimelineGate { get; set; } = 1f;
+
+    private volatile Action<float[], int>? _mixObserver;
+
+    /// <summary>
+    /// Optional realtime tap invoked with this node's processed block on the
+    /// render thread. Used to record an instrument take into the timeline.
+    /// </summary>
+    public Action<float[], int>? MixObserver
+    {
+        get => _mixObserver;
+        set => _mixObserver = value;
+    }
+
     private volatile bool _faulted;
     private long _faultCount;
 

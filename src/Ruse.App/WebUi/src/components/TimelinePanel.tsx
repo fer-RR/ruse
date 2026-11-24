@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, ClipboardPaste, Copy, Eye, Flag, Pause, Play, Plus, Redo2, Scissors, Square, Trash2, Undo2, X } from 'lucide-react';
 import type {
   TimelineAutomationLaneModel,
   TimelineAutomationTarget,
   TimelineClipModel,
+  TimelineMidiControllerModel,
+  TimelineMidiNoteModel,
+  TimelineMidiPitchBendModel,
   TimelineState,
 } from '../timeline';
 import { useI18n } from '../i18n';
+import { send } from '../bridge';
 import { readTimelinePalette } from '../timelinePalette';
 import { formatGainDb, nextVolumeValue } from '../gain';
 import { withShortcut } from '../shortcuts';
@@ -15,6 +19,8 @@ import TimelineContextMenu from './TimelineContextMenu';
 import TimelineLabelOverlay, { type TimelineStickyLabel } from './TimelineLabelOverlay';
 import { TrackGainSlider, TrackMeter } from './TimelineTrackControls';
 import WelcomeTimelineAnimation from './WelcomeTimelineAnimation';
+
+const MidiEditorDialog = lazy(() => import('./MidiEditorDialog'));
 
 const BASE_PIXELS_PER_SECOND = 80;
 const MAX_CANVAS_WIDTH = 16000;
@@ -63,6 +69,8 @@ export default function TimelinePanel({
   onAddClipPath,
   onAddClipPaths,
   onAddGenerator,
+  onSetMidiNotes,
+  onBakeMidi,
   onMoveClip,
   onMoveClipToTrack,
   onUpdateClip,
@@ -89,6 +97,7 @@ export default function TimelinePanel({
   onCountIn,
   onCancelBounce,
   onSetCountIn,
+  onSetCountInOnRecord,
   onFreeze,
   onTrackUpdate,
   onAddAutomation,
@@ -116,6 +125,14 @@ export default function TimelinePanel({
   onAddClipPath: (trackId: string, path: string, startSample: number) => void;
   onAddClipPaths: (trackId: string, paths: string[], startSample: number) => void;
   onAddGenerator: (trackId: string, nodeId: string, startSample: number) => void;
+  onSetMidiNotes: (
+    trackId: string,
+    clipId: string,
+    notes: TimelineMidiNoteModel[],
+    controllers: TimelineMidiControllerModel[],
+    bends: TimelineMidiPitchBendModel[],
+  ) => void;
+  onBakeMidi: (trackId: string, clipId: string) => void;
   onMoveClip: (trackId: string, clipId: string, startSample: number) => void;
   onMoveClipToTrack: (fromTrackId: string, toTrackId: string, clipId: string, startSample: number) => void;
   onUpdateClip: (trackId: string, clipId: string, update: TimelineClipUpdate) => void;
@@ -142,6 +159,7 @@ export default function TimelinePanel({
   onCountIn: () => void;
   onCancelBounce: () => void;
   onSetCountIn: (value: number) => void;
+  onSetCountInOnRecord: (value: boolean) => void;
   onFreeze: () => void;
   onTrackUpdate: (trackId: string, gain: number, muted: boolean, solo: boolean) => void;
   onAddAutomation: (trackId: string, target: TimelineAutomationTarget) => void;
@@ -200,6 +218,7 @@ export default function TimelinePanel({
   const [automationDrag, setAutomationDrag] = useState<TimelineAutomationDrag | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(null);
   const [clipMenu, setClipMenu] = useState<{ x: number; y: number; trackId: string; clipId: string } | null>(null);
+  const [midiEditor, setMidiEditor] = useState<{ trackId: string; clipId: string } | null>(null);
   const [timelineMenu, setTimelineMenu] = useState<{ x: number; y: number; sample: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const timelineResizeCleanup = useRef<(() => void) | null>(null);
@@ -734,10 +753,10 @@ export default function TimelinePanel({
     const clipX = (view.startSample / sampleRate) * pixelsPerSecond;
     const clipW = Math.max(2, (view.lengthSamples / sampleRate) * pixelsPerSecond);
     const inFadeStrip = y >= row.y + 20 && y <= row.y + 34;
-    if (inFadeStrip && Math.abs(x - (clipX + 7)) <= 8 && Math.abs(sample - view.startSample) / sampleRate * pixelsPerSecond <= 20) {
+    if (!clip.isMidi && inFadeStrip && Math.abs(x - (clipX + 7)) <= 8 && Math.abs(sample - view.startSample) / sampleRate * pixelsPerSecond <= 20) {
       return { clip, view, kind: 'fade-in' as DragKind };
     }
-    if (inFadeStrip && Math.abs(x - (clipX + clipW - 7)) <= 8 && Math.abs((view.startSample + view.lengthSamples) - sample) / sampleRate * pixelsPerSecond <= 20) {
+    if (!clip.isMidi && inFadeStrip && Math.abs(x - (clipX + clipW - 7)) <= 8 && Math.abs((view.startSample + view.lengthSamples) - sample) / sampleRate * pixelsPerSecond <= 20) {
       return { clip, view, kind: 'fade-out' as DragKind };
     }
     if (x <= clipX + 5) return { clip, view, kind: 'resize-left' as DragKind };
@@ -891,6 +910,14 @@ export default function TimelinePanel({
             <select className="timeline-count-in-beats" value={state.countInBeats ?? 4} onChange={event => onSetCountIn(Number(event.target.value))} aria-label={t('Count-in beats')} title={t('Count-in beats')}>
               {[2, 3, 4, 6].map(value => <option key={value} value={value}>{value}</option>)}
             </select>
+            <label className="timeline-count-in-on-record" title={t('Count-in before recording')}>
+              <input
+                type="checkbox"
+                checked={state.countInOnRecord === true}
+                onChange={event => onSetCountInOnRecord(event.target.checked)}
+              />
+              <span>{t('Before record')}</span>
+            </label>
           </div>
           <button className="icon-button compact timeline-close" onClick={onClose} title={t('Close timeline')} aria-label={t('Close timeline')}><X size={13} /></button>
         </div>
@@ -942,7 +969,7 @@ export default function TimelinePanel({
           </label>
           <button className="icon-button compact" onClick={() => onAddMarker(state.playheadSample)} title={t('Add marker at playhead')} aria-label={t('Marker')}><Flag size={13} /></button>
           <button className="icon-button compact" disabled={!loopActive} onClick={() => onAddMarker(Math.min(displayLoopStart, displayLoopEnd), Math.max(displayLoopStart, displayLoopEnd))} title={loopActive ? t('Add region from loop range') : t('Set a loop range first')} aria-label={t('Region')}><Square size={13} /></button>
-          {selectedClipModel && (
+          {selectedClipModel && !selectedClipModel.clip.isMidi && (
             <label className="timeline-clip-gain">
               <span>{t('Clip gain')}</span>
               <span className="volume-slider">
@@ -971,7 +998,9 @@ export default function TimelinePanel({
           {selectedClipModel && <>
             <button className="tool-button" disabled={!canSplitSelected} title={t('Split')} onClick={() => onSplitClip(selectedClipModel.track.id, selectedClipModel.clip.id, state.playheadSample)}>{t('Split')}</button>
             <button className="tool-button" onClick={() => onDuplicateClip(selectedClipModel.track.id, selectedClipModel.clip.id)}>{t('Duplicate')}</button>
-            <button className="tool-button" disabled={!canCrossfadeSelected} onClick={() => onCrossfadeClip(selectedClipModel.track.id, selectedClipModel.clip.id)}>{t('Crossfade')}</button>
+            {selectedClipModel.clip.isMidi && <button className="tool-button" onClick={() => setMidiEditor({ trackId: selectedClipModel.track.id, clipId: selectedClipModel.clip.id })}>{t('Edit notes')}</button>}
+            {!selectedClipModel.clip.isMidi && <button className="tool-button" disabled={!canCrossfadeSelected} onClick={() => onCrossfadeClip(selectedClipModel.track.id, selectedClipModel.clip.id)}>{t('Crossfade')}</button>}
+            {selectedClipModel.clip.isMidi && <span className="timeline-midi-count">{selectedClipModel.clip.midiNotes.length} {t('notes')}</span>}
             <label className="timeline-clip-length">
               <span>{t('Length')}</span>
               <input
@@ -1438,6 +1467,14 @@ export default function TimelinePanel({
             onPointerCancel={() => { setLoopDrag(null); setSeeking(false); endPan(); cancelAutomationDrag(); cancelDrag(); }}
             onDoubleClick={event => {
               const hit = locate(event.clientX, event.clientY);
+              if (hit && hit.row.kind === 'track') {
+                const clip = clipHit(hit.row, hit.x, hit.y, hit.sample);
+                if (clip?.clip.isMidi) {
+                  setMidiEditor({ trackId: hit.row.track.id, clipId: clip.clip.id });
+                  return;
+                }
+              }
+
               if (!hit || hit.row.kind !== 'automation' || !hit.row.lane) return;
               const lane = hit.row.lane;
               const pointIndex = pointAt(lane, hit.row, hit.x, hit.y);
@@ -1543,6 +1580,21 @@ export default function TimelinePanel({
           onClose={() => setClipMenu(null)}
           menuRef={menuRef}
           items={[
+            ...(menuClipModel.clip.isMidi ? [
+              {
+                id: 'edit-midi',
+                label: t('Edit notes'),
+                onClick: () => setMidiEditor({
+                  trackId: menuClipModel.track.id,
+                  clipId: menuClipModel.clip.id,
+                }),
+              },
+              {
+                id: 'bake-midi',
+                label: t('Bake MIDI to audio'),
+                onClick: () => onBakeMidi(menuClipModel.track.id, menuClipModel.clip.id),
+              },
+            ] : []),
             {
               id: 'split',
               label: t('Split'),
@@ -1704,6 +1756,30 @@ export default function TimelinePanel({
           onClose={() => setPendingRemoval(null)}
         />
       )}
+      {midiEditor && (() => {
+        const track = tracks.find(item => item.id === midiEditor.trackId);
+        const clip = track?.clips.find(item => item.id === midiEditor.clipId);
+        if (!track || !clip || !clip.isMidi) return null;
+        return (
+          <Suspense fallback={null}>
+            <MidiEditorDialog
+              trackName={track.name}
+              clip={clip}
+              sampleRate={sampleRate}
+              tempo={state.project.tempo}
+              onSave={(notes, controllers, bends) => onSetMidiNotes(track.id, clip.id, notes, controllers, bends)}
+              onBake={() => { onBakeMidi(track.id, clip.id); setMidiEditor(null); }}
+              onPreview={(note, velocity) => {
+                const nodeId = track.generatorNodeId;
+                if (nodeId) {
+                  send('vst3-preview-note', { id: nodeId, note, velocity, durationMs: 250 });
+                }
+              }}
+              onClose={() => setMidiEditor(null)}
+            />
+          </Suspense>
+        );
+      })()}
     </section>
   );
 }

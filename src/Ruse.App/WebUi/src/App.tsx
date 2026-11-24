@@ -2089,6 +2089,8 @@ export default function App() {
               onAddClipPath={(trackId, path, startSample) => send('timeline-add-clip-path', { trackId, path, startSample })}
               onAddClipPaths={(trackId, paths, startSample) => send('timeline-add-clip-paths', { trackId, paths, startSample })}
               onAddGenerator={(trackId, nodeId, startSample) => send('timeline-add-generator', { trackId, nodeId, startSample })}
+              onSetMidiNotes={(trackId, clipId, notes, controllers, bends) => send('timeline-set-midi-notes', { trackId, clipId, notes, controllers, pitchBends: bends })}
+              onBakeMidi={(trackId, clipId) => send('timeline-bake-midi', { trackId, clipId })}
               onMoveClip={(trackId, clipId, startSample) => send('timeline-move-clip', { trackId, clipId, startSample })}
               onMoveClipToTrack={(fromTrackId, toTrackId, clipId, startSample) => send('timeline-move-clip-track', { fromTrackId, toTrackId, clipId, startSample })}
               onUpdateClip={(trackId, clipId, update) => send('timeline-update-clip', { trackId, clipId, ...update })}
@@ -2115,6 +2117,7 @@ export default function App() {
               onToggleMetronome={() => send('timeline-metronome', { value: !timeline.metronome })}
               onCountIn={() => send('timeline-count-in')}
               onSetCountIn={value => send('timeline-count-in-beats', { value })}
+              onSetCountInOnRecord={value => send('timeline-count-in-on-record', { value })}
               onFreeze={() => send('timeline-freeze')}
               onTrackUpdate={(trackId, gain, muted, solo) => send('timeline-track-update', { trackId, gain, muted, solo })}
               onAddAutomation={(trackId, target) => send('timeline-automation-add', {
@@ -2258,6 +2261,7 @@ export default function App() {
           {canvasMenu.kind === 'node' && menuNode && <>
             <button role="menuitem" tabIndex={-1} onClick={() => { setRenamePrompt({ id: menuNode.id, title: menuNode.data.title }); setCanvasMenu(null); } }><Pencil size={14} /> <span className="menu-label">{t('Rename')}</span></button>
             <button role="menuitem" tabIndex={-1} onClick={() => { send('duplicate', { id: menuNode.id }); setCanvasMenu(null); } }><Copy size={14} /> <span className="menu-label">{t('Duplicate')}</span> <kbd>{SHORTCUTS.duplicate}</kbd></button>
+            {menuNode.data.isVst3Instrument && <button role="menuitem" tabIndex={-1} onClick={() => { send('timeline-add-midi-clip', { id: menuNode.id }); setCanvasMenu(null); } }><Plus size={14} /> <span className="menu-label">{t('New MIDI clip')}</span></button>}
             {menuNode.data.faulted && <button role="menuitem" tabIndex={-1} onClick={() => { send('retry-effects', { id: menuNode.id }); setCanvasMenu(null); } }><RefreshCw size={14} /> <span className="menu-label">{t('Retry effects')}</span></button>}
             {menuNode.data.canFreezeEffects && <button role="menuitem" tabIndex={-1} onClick={() => { send('freeze-effects', { id: menuNode.id }); setCanvasMenu(null); } }><Snowflake size={14} /> <span className="menu-label">{t('Freeze effects')}</span></button>}
             <button role="menuitem" tabIndex={-1} onClick={() => { send('mute', { id: menuNode.id, value: !menuNode.data.muted }); setCanvasMenu(null); } }>{menuNode.data.muted ? <Volume2 size={14} /> : <VolumeX size={14} />} <span className="menu-label">{menuNode.data.muted ? t('Unmute node') : t('Mute node')}</span> <kbd>{SHORTCUTS.muteSelected}</kbd></button>

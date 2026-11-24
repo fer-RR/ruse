@@ -193,6 +193,86 @@ internal static class Vst3SelfTest
         }
     }
 
+    public static string RunOfflineInstrument(
+        string identifier, string outputPath, int timeoutSeconds = 60)
+    {
+        try
+        {
+            using var processor = new IsolatedVst3Processor(identifier, allowInstrument: true);
+            DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+            while (!processor.IsReady && processor.Error == null && DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(50);
+            }
+
+            if (!processor.IsReady)
+            {
+                return $"FAILED: {processor.Error ?? "timed out waiting for the instrument"}";
+            }
+
+            string? directory = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            const int frames = 240;
+            var block = new float[frames * 2];
+            var midi = new Vst3MidiEvent[4];
+            double peak = 0;
+            double sum = 0;
+            long measured = 0;
+            processor.SetTempo(120);
+            processor.SetTransportState(true);
+            processor.ResetTransportPosition();
+            using (var writer = new WaveFileWriter(outputPath, new WaveFormat(48000, 24, 2)))
+            {
+                for (int current = 0; current < 600; current++)
+                {
+                    Array.Clear(block);
+                    int count = 0;
+                    if (current == 10)
+                    {
+                        midi[count++] = new Vst3MidiEvent(0x90, 60, 100, 0);
+                    }
+                    else if (current == 110)
+                    {
+                        midi[count++] = new Vst3MidiEvent(0x80, 60, 0, 0);
+                    }
+
+                    if (!processor.ProcessOffline(block, frames, midi.AsSpan(0, count)))
+                    {
+                        return "FAILED: ProcessOffline returned false";
+                    }
+
+                    writer.WriteSamples(block, 0, block.Length);
+                    if (current < 20)
+                    {
+                        continue;
+                    }
+
+                    for (int i = 0; i < block.Length; i++)
+                    {
+                        double value = block[i];
+                        peak = Math.Max(peak, Math.Abs(value));
+                        sum += value * value;
+                        measured++;
+                    }
+                }
+            }
+
+            double rms = measured > 0 ? Math.Sqrt(sum / measured) : 0;
+            return $"name={processor.PluginName}; instrument={processor.IsInstrument}; " +
+                   $"latency={processor.LatencySamples} frames; peak={peak:0.0000}; " +
+                   $"rms={rms:0.0000}; file={outputPath}";
+        }
+        catch (Exception ex)
+        {
+            return "FAILED: " + ex.GetBaseException().Message;
+        }
+    }
+
+
     public static string Benchmark(string identifier, int blocks = 2000, int warmup = 200,
         int timeoutSeconds = 60)
     {

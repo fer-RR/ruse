@@ -6,9 +6,11 @@ public enum MidiInputKind
 {
     Note,
     ControlChange,
+    PitchBend,
 }
 
-public readonly record struct MidiInputEvent(int Channel, MidiInputKind Kind, int Number, int Value);
+public readonly record struct MidiInputEvent(
+    int Channel, MidiInputKind Kind, int Number, int Value, long TimestampMs = 0);
 
 public enum MidiTransportKind
 {
@@ -264,7 +266,7 @@ public sealed class MidiInputManager : IDisposable
         {
             try
             {
-                MessageReceived?.Invoke(value);
+                MessageReceived?.Invoke(value with { TimestampMs = Environment.TickCount64 });
             }
             catch
             {
@@ -291,6 +293,12 @@ public sealed class MidiInputManager : IDisposable
                     MidiInputKind.ControlChange,
                     (int)cc.Controller,
                     cc.ControllerValue),
+            PitchWheelChangeEvent bend =>
+                new MidiInputEvent(
+                    Math.Clamp(bend.Channel - 1, 0, 15),
+                    MidiInputKind.PitchBend,
+                    0,
+                    Math.Clamp(bend.Pitch, 0, 16383)),
             _ => null,
         };
 

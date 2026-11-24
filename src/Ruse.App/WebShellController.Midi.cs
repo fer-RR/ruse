@@ -20,7 +20,12 @@ internal sealed partial class WebShellController
         public float Min { get; init; }
         public float Max { get; init; } = 1f;
 
-        public string Label => $"CH{Channel + 1} {(Kind == MidiInputKind.Note ? "NOTE" : "CC")} {Number}";
+        public string Label => Kind switch
+        {
+            MidiInputKind.Note => $"CH{Channel + 1} NOTE {Number}",
+            MidiInputKind.ControlChange => $"CH{Channel + 1} CC {Number}",
+            _ => $"CH{Channel + 1} BEND",
+        };
     }
 
     private sealed record MidiLearnTarget(
@@ -271,6 +276,7 @@ internal sealed partial class WebShellController
             return;
         }
 
+        CaptureMidiRecord(message);
         RouteMidiToVst3(message);
 
         _midiUiQueue.Enqueue(message);
@@ -332,6 +338,26 @@ internal sealed partial class WebShellController
         }
 
         byte channel = (byte)Math.Clamp(message.Channel, 0, 15);
+        if (message.Kind == MidiInputKind.PitchBend)
+        {
+            int bend = Math.Clamp(message.Value, 0, 16383);
+            byte pitchStatus = (byte)(0xE0 | channel);
+            byte lsb = (byte)(bend & 0x7F);
+            byte msb = (byte)((bend >> 7) & 0x7F);
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var target = targets[i];
+                if (!MidiRouting.AcceptsChannel(target.Channel, message.Channel))
+                {
+                    continue;
+                }
+
+                target.Processor.EnqueueMidi(pitchStatus, lsb, msb);
+            }
+
+            return;
+        }
+
         byte number = (byte)Math.Clamp(message.Number, 0, 127);
         byte value = (byte)Math.Clamp(message.Value, 0, 127);
         byte status = message.Kind == MidiInputKind.Note
@@ -574,6 +600,13 @@ internal sealed partial class WebShellController
 
     private void ApplyMidiMessage(MidiInputEvent message)
     {
+        if (message.Kind == MidiInputKind.PitchBend)
+        {
+            // Pitch bend is routed to plugins and recorded, but is not a
+            // learnable parameter source yet.
+            return;
+        }
+
         if (_midiLearnTarget is { } target)
         {
             if (message.Kind == MidiInputKind.Note && message.Value == 0)

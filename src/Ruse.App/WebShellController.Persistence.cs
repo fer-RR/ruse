@@ -203,6 +203,7 @@ internal sealed partial class WebShellController
                 modifierIndex[entry.Id] = preset.Modifiers.Count;
                 preset.Modifiers.Add(new PresetModifier
                 {
+                    Id = entry.Id,
                     Title = entry.Title,
                     ControlId = entry.ControlId,
                     Enabled = entry.Modifier.Enabled,
@@ -440,6 +441,44 @@ internal sealed partial class WebShellController
                 : $"The saved output device '{title}' is not available.");
     }
 
+    private static void RemapPresetTimelineNodeIds(
+        TimelineProject project, IReadOnlyDictionary<string, string> modifierIds)
+    {
+        if (modifierIds.Count == 0 || project.Tracks == null)
+        {
+            return;
+        }
+
+        foreach (var track in project.Tracks)
+        {
+            if (track == null)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(track.GeneratorNodeId) &&
+                modifierIds.TryGetValue(track.GeneratorNodeId, out var generator))
+            {
+                track.GeneratorNodeId = generator;
+            }
+
+            if (track.Automation == null)
+            {
+                continue;
+            }
+
+            foreach (var lane in track.Automation)
+            {
+                if (lane != null &&
+                    !string.IsNullOrWhiteSpace(lane.TargetNodeId) &&
+                    modifierIds.TryGetValue(lane.TargetNodeId, out var target))
+                {
+                    lane.TargetNodeId = target;
+                }
+            }
+        }
+    }
+
     private bool ApplyPreset(Preset preset, bool autoRun, bool insert = false, double offsetX = 0, double offsetY = 0, bool trustRecorderPaths = false)
     {
         var validation = PresetValidator.Validate(preset);
@@ -486,6 +525,7 @@ internal sealed partial class WebShellController
         var sources = new List<NodeEntry?>();
         var outputs = new List<NodeEntry?>();
         var modifiers = new List<NodeEntry?>();
+        var restoredModifierIds = new Dictionary<string, string>(StringComparer.Ordinal);
         int disarmedRecorders = 0;
 
         foreach (var saved in preset.Sources)
@@ -766,6 +806,10 @@ internal sealed partial class WebShellController
 
             SyncEntryGroup(modifierEntry);
             modifiers.Add(modifierEntry);
+            if (!string.IsNullOrWhiteSpace(saved.Id))
+            {
+                restoredModifierIds[saved.Id] = modifierEntry.Id;
+            }
         }
 
         for (int index = 0; index < preset.Sources.Count; index++)
@@ -913,6 +957,7 @@ internal sealed partial class WebShellController
         if (!insert && preset.Timeline != null)
         {
             EnsureTimeline();
+            RemapPresetTimelineNodeIds(preset.Timeline, restoredModifierIds);
             _timeline!.LoadProject(preset.Timeline);
             PruneGeneratedTimelineFiles();
             var claimedSources = new HashSet<string>(StringComparer.Ordinal);
