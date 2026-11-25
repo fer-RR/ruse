@@ -8,6 +8,16 @@ namespace Ruse.App;
 
 internal sealed partial class WebShellController
 {
+    private CancellationTokenSource? _ttsPrewarm;
+
+    private void PrewarmTtsModel(string modelId)
+    {
+        _ttsPrewarm?.Cancel();
+        var cancel = new CancellationTokenSource();
+        _ttsPrewarm = cancel;
+        _ = StreamingTtsProviders.PrewarmAsync(modelId, cancel.Token);
+    }
+
     private bool TryGetTts(string id, out NodeEntry entry)
     {
         if (_nodes.TryGetValue(id, out entry!) && entry.Source is { Kind: SourceKind.Tts })
@@ -26,12 +36,21 @@ internal sealed partial class WebShellController
         {
             entry.TtsModel = resolved;
             entry.TtsStatus = TtsModels.IsInstalled(resolved) ? "Ready" : "No model installed";
+            SyncTtsVoice(entry);
+            if (TtsModels.IsInstalled(resolved))
+            {
+                PrewarmTtsModel(resolved);
+            }
             PublishGraph();
             return;
         }
 
         _settings.TtsModel = resolved;
         _settings.Save();
+        if (TtsModels.IsInstalled(resolved))
+        {
+            PrewarmTtsModel(resolved);
+        }
         PublishSettings();
     }
 
@@ -135,6 +154,8 @@ internal sealed partial class WebShellController
                 entry.TtsStatus = "No model installed";
             }
 
+            _ttsPrewarm?.Cancel();
+            await TtsHostSession.ResetAsync().ConfigureAwait(true);
             await TtsModels.DeleteAsync(modelId).ConfigureAwait(true);
             if (string.Equals(_settings.TtsModel, modelId, StringComparison.OrdinalIgnoreCase))
             {
@@ -229,6 +250,85 @@ internal sealed partial class WebShellController
         }
         entry.TtsVoice = Math.Max(0, voice);
         PublishGraph();
+    }
+
+    private void SetTtsLanguage(string id, string language)
+    {
+        if (!TryGetTts(id, out var entry))
+        {
+            return;
+        }
+
+        entry.TtsLanguage = SpeechLanguage.Normalize(language);
+        SyncTtsVoice(entry);
+        PublishGraph();
+    }
+
+    private void SyncTtsVoice(NodeEntry entry)
+    {
+        string modelId = entry.TtsModel ?? _settings.TtsModel;
+        TtsModel? model = TtsModels.Find(modelId);
+        if (model == null)
+        {
+            return;
+        }
+
+        if (entry.TtsLanguage != SpeechLanguage.Auto &&
+            !SpeechLanguage.IsSupported(model.Family, entry.TtsLanguage))
+        {
+            entry.TtsLanguage = SpeechLanguage.Auto;
+        }
+
+        entry.TtsVoice = Math.Clamp(entry.TtsVoice, 0, Math.Max(0, model.Voices.Length - 1));
+        string language = ResolveTtsLanguage(entry, entry.TtsText ?? "");
+        if (SpeechLanguage.IsSupported(model.Family, language))
+        {
+            entry.TtsVoice = ResolveTtsVoice(model, entry.TtsVoice, language);
+        }
+    }
+
+    private string ResolveTtsLanguage(NodeEntry entry, string text)
+    {
+        string configured = SpeechLanguage.Normalize(entry.TtsLanguage);
+        if (configured != SpeechLanguage.Auto)
+        {
+            return configured;
+        }
+
+        string source = string.IsNullOrWhiteSpace(entry.TtsText) ? text : entry.TtsText;
+        return SpeechLanguage.Detect(
+            source,
+            SpeechLanguage.Normalize(_settings.UiLanguage));
+    }
+
+    private static int ResolveTtsVoice(TtsModel model, int voice, string language)
+    {
+        if (model.Family != "kokoro-sharp")
+        {
+            return voice;
+        }
+
+        string[] names = TtsModels.KokoroStreamingVoices;
+        int index = Math.Clamp(voice, 0, names.Length - 1);
+        string prefix = language switch
+        {
+            "en" => "a",
+            "pt" => "p",
+            "es" => "e",
+            "fr" => "f",
+            "it" => "i",
+            "ja" => "j",
+            "zh" => "z",
+            "hi" => "h",
+            _ => "",
+        };
+        if (prefix.Length == 0 || names[index].StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return index;
+        }
+
+        int match = Array.FindIndex(names, name => name.StartsWith(prefix, StringComparison.Ordinal));
+        return match >= 0 ? match : index;
     }
     
     private void ChooseTtsTextFile(string id)
@@ -336,7 +436,8 @@ internal sealed partial class WebShellController
         SetStatus("Jumped to the latest text.");
     }
 
-    private async Task SpeakStreamingTtsAsync(NodeEntry entry, string modelId, string text, float? speedOverride)
+    private async Task SpeakStreamingTtsAsync(
+        NodeEntry entry, string modelId, string text, float? speedOverride, int voice)
     {
         if (entry.Source == null) return;
         var cancel = new CancellationTokenSource();
@@ -352,7 +453,7 @@ internal sealed partial class WebShellController
         {
             await using var provider = StreamingTtsProviders.Create(modelId);
             float speed = Math.Clamp(speedOverride ?? entry.TtsSpeed, 0.5f, 2f);
-            var clauses = SpeechText.Clauses(text);
+            var clauses = SpeechText.TtsClauses(text);
             if (clauses.Count == 0) clauses.Add(text.Trim());
             foreach (string clause in clauses)
             {
@@ -360,7 +461,7 @@ internal sealed partial class WebShellController
                 await provider.StreamAsync(
                     clause,
                     speed,
-                    entry.TtsVoice,
+                    voice,
                     (samples, frames) =>
                     {
                         if (cancel.IsCancellationRequested ||
@@ -449,13 +550,32 @@ internal sealed partial class WebShellController
             return;
         }
 
-        if (TtsModels.Find(modelId)?.Family is "kokoro-sharp" or "piper")
+        TtsModel? model = TtsModels.Find(modelId);
+        string language = ResolveTtsLanguage(entry, text);
+        if (model != null && !SpeechLanguage.IsSupported(model.Family, language))
         {
-            await SpeakStreamingTtsAsync(entry, modelId, text, speedOverride);
+            string message = $"{model.Name} cannot speak {language}. Choose Supertonic 3 or a matching Kokoro voice.";
+            entry.TtsStatus = "Language not supported";
+            SetStatus(message, isError: true);
+            PublishGraph();
             return;
         }
 
-        var clauses = SpeechText.Clauses(text);
+        int voice = model == null
+            ? entry.TtsVoice
+            : ResolveTtsVoice(model, entry.TtsVoice, language);
+        if (voice != entry.TtsVoice)
+        {
+            entry.TtsVoice = voice;
+        }
+
+        if (model?.Family is "kokoro-sharp" or "piper")
+        {
+            await SpeakStreamingTtsAsync(entry, modelId, text, speedOverride, voice);
+            return;
+        }
+
+        var clauses = SpeechText.TtsClauses(text);
         if (clauses.Count == 0)
         {
             clauses.Add(text.Trim());
@@ -474,7 +594,7 @@ internal sealed partial class WebShellController
         {
             bool started = false;
             await foreach (string path in TtsSynthesis.SynthesizeClausesAsync(
-                modelId, clauses, speed, entry.TtsVoice, cancel.Token))
+                modelId, clauses, speed, voice, language, cancel.Token))
             {
                 if (cancel.IsCancellationRequested ||
                     _disposed ||
@@ -498,10 +618,10 @@ internal sealed partial class WebShellController
                 }
                 else
                 {
-                    // Keep one sentence buffered: the host may synthesize ahead,
-                    // but playback only receives the next file once the previous
-                    // one is consumed.
-                    while (current.Source.TtsQueuedFiles > 0)
+                    // Keep a small synthesis runway so playback does not fall
+                    // silent between clauses when generation is slower than
+                    // real time. Bounded to two files to cap memory.
+                    while (current.Source.TtsQueuedFiles >= 2)
                     {
                         cancel.Token.ThrowIfCancellationRequested();
                         await Task.Delay(20, cancel.Token);

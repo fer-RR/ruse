@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Text.Json;
+using System.Threading.Channels;
+using Ruse.App.Diagnostics;
 
 namespace Ruse.App;
 
@@ -9,28 +9,30 @@ internal sealed class TtsRequest
 {
     public string Family { get; set; } = "";
     public string ModelDir { get; set; } = "";
+    public string Language { get; set; } = "en";
     public string Text { get; set; } = "";
     public float Speed { get; set; } = 1f;
     public int Voice { get; set; }
+    public int Threads { get; set; }
+    public bool Warmup { get; set; }
     public string OutputPath { get; set; } = "";
     public List<string> Texts { get; set; } = new();
     public List<string> OutputPaths { get; set; } = new();
 }
 
 /// <summary>
-/// Runs the isolated sherpa-onnx host. Keeping synthesis in a child process
-/// avoids loading a second ONNX Runtime into the app and keeps model loading
-/// off the UI thread.
+/// Runs synthesis in an isolated, persistent sherpa-onnx host. Keeping the
+/// model in a child process avoids a second ONNX Runtime in the app, and reuse
+/// avoids a process and model load for every sentence or clause.
 /// </summary>
 internal static class TtsSynthesis
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = false };
-
     public static async Task<string> SynthesizeAsync(
         string modelId,
         string text,
         float speed,
         int voice,
+        string language,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -38,28 +40,9 @@ internal static class TtsSynthesis
             throw new InvalidOperationException("There is no text to speak.");
         }
 
-        var model = TtsModels.Find(modelId) ?? throw new InvalidOperationException("Choose a text-to-speech model first.");
-        if (!TtsModels.IsInstalled(model.Id))
-        {
-            throw new InvalidOperationException("Install a text-to-speech model in Settings > Speech & translation first.");
-        }
-
-        string host = Path.Combine(AppContext.BaseDirectory, "tts-host", "Ruse.TtsHost.exe");
-        if (!File.Exists(host))
-        {
-            host = Path.Combine(AppContext.BaseDirectory, "Ruse.TtsHost.exe");
-        }
-
-        if (!File.Exists(host))
-        {
-            throw new FileNotFoundException("The text-to-speech host is missing from this build.", host);
-        }
-
-        string folder = Path.Combine(Path.GetTempPath(), "Ruse", "tts");
-        Directory.CreateDirectory(folder);
-        string id = Guid.NewGuid().ToString("N");
-        string requestPath = Path.Combine(folder, id + ".json");
-        string outputPath = Path.Combine(folder, id + ".wav");
+        var model = RequireModel(modelId);
+        string outputPath = NewOutputPath(".wav");
+        long started = Environment.TickCount64;
         var request = new TtsRequest
         {
             Family = model.Family,
@@ -67,78 +50,53 @@ internal static class TtsSynthesis
             Text = text.Trim(),
             Speed = Math.Clamp(speed <= 0 ? 1f : speed, 0.5f, 2f),
             Voice = Math.Max(0, voice),
-            OutputPath = outputPath,
-        };
-        await File.WriteAllTextAsync(requestPath, JsonSerializer.Serialize(request, JsonOptions), cancellationToken)
-            .ConfigureAwait(false);
-
-        var info = new ProcessStartInfo
-        {
-            FileName = host,
-            Arguments = "--request " + Quote(requestPath),
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = Path.GetDirectoryName(host)!,
+            Threads = SpeechLatencySettings.SpeechThreads,
+            Language = NormalizeLanguage(language),
+            Texts = new List<string> { text.Trim() },
+            OutputPaths = new List<string> { outputPath },
         };
 
-        using var process = new Process { StartInfo = info };
         try
         {
-            if (!process.Start())
+            int produced = await TtsHostSession.SendAsync(request, null, cancellationToken).ConfigureAwait(false);
+            if (produced < 1 || !File.Exists(outputPath))
             {
-                throw new InvalidOperationException("The text-to-speech host did not start.");
+                throw new InvalidOperationException("The text-to-speech model could not generate audio.");
             }
 
-            var stderr = process.StandardError.ReadToEndAsync(cancellationToken);
-            var stdout = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromMinutes(3));
-            try
-            {
-                await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                TryKill(process);
-                throw;
-            }
-
-            string error = (await stderr.ConfigureAwait(false)).Trim();
-            _ = await stdout.ConfigureAwait(false);
-            if (process.ExitCode != 0 || !File.Exists(outputPath))
-            {
-                throw new InvalidOperationException(
-                    string.IsNullOrWhiteSpace(error)
-                        ? "The text-to-speech model could not generate audio."
-                        : error);
-            }
-
+            AppLog.Info($"TTS {text.Length} chars in {Environment.TickCount64 - started} ms.");
             return outputPath;
         }
-        finally
+        catch
         {
-            try
-            {
-                File.Delete(requestPath);
-            }
-            catch
-            {
-            }
+            TryDelete(outputPath);
+            throw;
         }
     }
 
+    public static async Task WarmAsync(string modelId, CancellationToken cancellationToken)
+    {
+        var model = RequireModel(modelId);
+        var request = new TtsRequest
+        {
+            Family = model.Family,
+            ModelDir = TtsModels.GetInstalledPath(model.Id),
+            Threads = SpeechLatencySettings.SpeechThreads,
+            Warmup = true,
+        };
+        await TtsHostSession.SendAsync(request, null, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
-    /// Synthesizes several clauses through one host process, yielding each WAV
-    /// as soon as the host writes it. Loading the model once per text avoids a
-    /// process and model load per clause.
+    /// Synthesizes several clauses through the persistent host, yielding each
+    /// WAV as soon as the host writes it.
     /// </summary>
     public static async IAsyncEnumerable<string> SynthesizeClausesAsync(
         string modelId,
         IReadOnlyList<string> texts,
         float speed,
         int voice,
+        string language,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var cleaned = texts
@@ -150,134 +108,136 @@ internal static class TtsSynthesis
             throw new InvalidOperationException("There is no text to speak.");
         }
 
-        var model = TtsModels.Find(modelId) ?? throw new InvalidOperationException("Choose a text-to-speech model first.");
-        if (!TtsModels.IsInstalled(model.Id))
-        {
-            throw new InvalidOperationException("Install a text-to-speech model in Settings > Speech & translation first.");
-        }
-
-        string host = Path.Combine(AppContext.BaseDirectory, "tts-host", "Ruse.TtsHost.exe");
-        if (!File.Exists(host))
-        {
-            host = Path.Combine(AppContext.BaseDirectory, "Ruse.TtsHost.exe");
-        }
-
-        if (!File.Exists(host))
-        {
-            throw new FileNotFoundException("The text-to-speech host is missing from this build.", host);
-        }
-
-        string folder = Path.Combine(Path.GetTempPath(), "Ruse", "tts");
-        Directory.CreateDirectory(folder);
-        string id = Guid.NewGuid().ToString("N");
-        string requestPath = Path.Combine(folder, id + ".json");
+        var model = RequireModel(modelId);
         var outputPaths = Enumerable.Range(0, cleaned.Count)
-            .Select(index => Path.Combine(folder, id + "-" + index + ".wav"))
+            .Select(_ => NewOutputPath(".wav"))
             .ToList();
+        long started = Environment.TickCount64;
+        bool firstLogged = false;
         var request = new TtsRequest
         {
             Family = model.Family,
             ModelDir = TtsModels.GetInstalledPath(model.Id),
             Speed = Math.Clamp(speed <= 0 ? 1f : speed, 0.5f, 2f),
             Voice = Math.Max(0, voice),
+            Threads = SpeechLatencySettings.SpeechThreads,
+            Language = NormalizeLanguage(language),
             Texts = cleaned,
             OutputPaths = outputPaths,
         };
-        await File.WriteAllTextAsync(requestPath, JsonSerializer.Serialize(request, JsonOptions), cancellationToken)
-            .ConfigureAwait(false);
 
-        var info = new ProcessStartInfo
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var delivered = new HashSet<int>();
+        var outputIndex = outputPaths
+            .Select((path, index) => (path, index))
+            .ToDictionary(item => item.path, item => item.index, StringComparer.Ordinal);
+        var channel = Channel.CreateUnbounded<string>(new UnboundedChannelOptions
         {
-            FileName = host,
-            Arguments = "--request " + Quote(requestPath),
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = Path.GetDirectoryName(host)!,
-        };
+            SingleReader = true,
+            SingleWriter = false,
+        });
+        var run = TtsHostSession.SendAsync(
+            request,
+            (_, path) => channel.Writer.TryWrite(path),
+            linked.Token);
+        _ = run.ContinueWith(
+            task =>
+            {
+                if (task.IsFaulted)
+                {
+                    channel.Writer.TryComplete(task.Exception?.GetBaseException());
+                }
+                else
+                {
+                    channel.Writer.TryComplete();
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
-        using var process = new Process { StartInfo = info };
-        int produced = 0;
         try
         {
-            if (!process.Start())
+            await foreach (string path in channel.Reader.ReadAllAsync(linked.Token).ConfigureAwait(false))
             {
-                throw new InvalidOperationException("The text-to-speech host did not start.");
-            }
-
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromMinutes(5));
-            using var watchdog = timeout.Token.Register(() => TryKill(process));
-            var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
-            while (true)
-            {
-                string? line = await process.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false);
-                if (line == null)
+                if (!firstLogged)
                 {
-                    break;
+                    firstLogged = true;
+                    AppLog.Info($"TTS first clause in {Environment.TickCount64 - started} ms.");
                 }
 
-                if (line.StartsWith("OK ", StringComparison.Ordinal) &&
-                    int.TryParse(line.AsSpan(3), out int index) &&
-                    index >= produced && index < outputPaths.Count &&
-                    File.Exists(outputPaths[index]))
+                if (outputIndex.TryGetValue(path, out int index))
                 {
-                    produced = index + 1;
-                    yield return outputPaths[index];
+                    lock (delivered)
+                    {
+                        delivered.Add(index);
+                    }
                 }
+
+                yield return path;
             }
 
-            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-            string error = (await stderr.ConfigureAwait(false)).Trim();
-            if (process.ExitCode != 0)
-            {
-                throw new InvalidOperationException(
-                    string.IsNullOrWhiteSpace(error)
-                        ? "The text-to-speech model could not generate audio."
-                        : error);
-            }
-
-            if (produced != outputPaths.Count)
+            int count = await run.ConfigureAwait(false);
+            if (count != outputPaths.Count)
             {
                 throw new InvalidOperationException("The text-to-speech host did not generate every clause.");
             }
+
+            AppLog.Info($"TTS {cleaned.Count} clauses in {Environment.TickCount64 - started} ms.");
         }
         finally
         {
-            TryKill(process);
+            linked.Cancel();
             try
             {
-                File.Delete(requestPath);
+                await run.ConfigureAwait(false);
             }
             catch
             {
             }
 
-            for (int index = produced; index < outputPaths.Count; index++)
+            channel.Writer.TryComplete();
+            lock (delivered)
             {
-                try
+                for (int index = 0; index < outputPaths.Count; index++)
                 {
-                    if (File.Exists(outputPaths[index]))
+                    if (!delivered.Contains(index))
                     {
-                        File.Delete(outputPaths[index]);
+                        TryDelete(outputPaths[index]);
                     }
-                }
-                catch
-                {
                 }
             }
         }
     }
 
-    private static string Quote(string value) =>
-        "\"" + value.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";    private static void TryKill(Process process)
+    private static TtsModel RequireModel(string modelId)
+    {
+        var model = TtsModels.Find(modelId) ?? throw new InvalidOperationException("Choose a text-to-speech model first.");
+        if (!TtsModels.IsInstalled(model.Id))
+        {
+            throw new InvalidOperationException("Install a text-to-speech model in Settings > Speech & translation first.");
+        }
+
+        return model;
+    }
+
+    private static string NormalizeLanguage(string language) =>
+        SpeechLanguage.Normalize(language) == SpeechLanguage.Auto ? "en" : SpeechLanguage.Normalize(language);
+
+    private static string NewOutputPath(string extension)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "Ruse", "tts");
+        Directory.CreateDirectory(folder);
+        return Path.Combine(folder, Guid.NewGuid().ToString("N") + extension);
+    }
+
+    private static void TryDelete(string path)
     {
         try
         {
-            if (!process.HasExited)
+            if (File.Exists(path))
             {
-                process.Kill(entireProcessTree: true);
+                File.Delete(path);
             }
         }
         catch

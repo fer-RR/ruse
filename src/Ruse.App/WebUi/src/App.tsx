@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { isHosted, send, subscribe } from './bridge';
 import { createDemoTelemetry, demoCatalog, demoGraph, demoSettings } from './demo';
-import { I18nProvider, normalizeLanguage, translate } from './i18n';
+import { I18nProvider, ensureLanguage, isLanguageLoaded, normalizeLanguage, translate } from './i18n';
 import type { RuseFlowNode } from './flow';
 import { audioLinkDirection, chainLayout, clampPositionToRect, isAudioNode, nearestFreePosition } from './layout';
 import { catalogKey } from './library';
@@ -118,6 +118,41 @@ export default function App() {
   const [settingsReady, setSettingsReady] = useState(!isHosted);
   const language = normalizeLanguage(settings.uiLanguage);
   const theme = settings.theme;
+  const [languageReady, setLanguageReady] = useState(() => isLanguageLoaded(language));
+  useEffect(() => {
+    if (isHosted && !settingsReady) {
+      return;
+    }
+
+    try {
+      localStorage.setItem('ruse.language', language);
+    } catch {
+      // Language preload is a hint; the native setting remains authoritative.
+    }
+
+    if (isLanguageLoaded(language)) {
+      setLanguageReady(true);
+      return;
+    }
+
+    let cancelled = false;
+    setLanguageReady(false);
+    void ensureLanguage(language)
+      .then(() => {
+        if (!cancelled) setLanguageReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setLanguageReady(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [language, settingsReady]);
+  const activeLanguage = languageReady ? language : 'en';
+  useEffect(() => {
+    document.documentElement.lang = activeLanguage;
+  }, [activeLanguage]);
   useEffect(() => {
     if (isHosted && !settingsReady) {
       return;
@@ -142,7 +177,7 @@ export default function App() {
       cancelled = true;
     };
   }, [theme, settingsReady]);
-  const t = useMemo(() => (text: string, vars?: Record<string, string | number>) => translate(language, text, vars), [language]);
+  const t = useMemo(() => (text: string, vars?: Record<string, string | number>) => translate(activeLanguage, text, vars), [activeLanguage]);
   const ui = useUiTelemetry();
   const running = ui.running || graph.running;
   const [status, setStatus] = useState<StatusMessage>({ text: isHosted ? 'Starting native audio engine.' : 'Interface preview - native engine not attached.', isError: false });
@@ -767,7 +802,7 @@ export default function App() {
         break;
       }
       case 'history': setHistory(payload as HistorySnapshot); break;
-      case 'chain-edit': setChainEditor(payload as ChainEditorRequest); break;
+      case 'chain-edit': send('effect-catalog-parameters'); setChainEditor(payload as ChainEditorRequest); break;
       case 'status': setStatus(payload as StatusMessage); break;
       case 'alert': setAlert(payload as StatusMessage); break;
       case 'toast': setToast(payload as StatusMessage); break;
@@ -1089,13 +1124,21 @@ export default function App() {
   }, [flow, sendAdd, findFreeSpot]);
 
   const newChain = useCallback(
-    () => setChainEditor({ name: 'My chain', elements: [] }), []);
+    () => {
+      send('effect-catalog-parameters');
+      setChainEditor({ name: 'My chain', elements: [] });
+    }, []);
   const rescanPlugins = useCallback(() => send('vst3-rescan'), []);
-  const editChain = useCallback((item: CatalogItem) => setChainEditor({
-    name: item.name,
-    previousName: item.name,
-    elements: (item.elements ?? []).map(element => ({ typeId: element.typeId, parameters: { ...element.parameters } })),
-  }), []);
+  const ensurePlugins = useCallback(() => send('vst3-scan-if-needed'), []);
+  const warmCatalogPanels = useCallback(() => send('warm-catalog-panels'), []);
+  const editChain = useCallback((item: CatalogItem) => {
+    send('effect-catalog-parameters');
+    setChainEditor({
+      name: item.name,
+      previousName: item.name,
+      elements: (item.elements ?? []).map(element => ({ typeId: element.typeId, parameters: { ...element.parameters } })),
+    });
+  }, []);
 
   const tidyGraph = () => {
     const layoutNodes = nodesRef.current
@@ -1725,7 +1768,7 @@ export default function App() {
   const menuTop = canvasMenu ? Math.min(canvasMenu.y, window.innerHeight - 300) : 0;
 
   return (
-    <I18nProvider language={language }>
+    <I18nProvider language={activeLanguage }>
     <div
       ref={appShellRef}
       className={`app-shell ${settings.signalGlow ? 'signal-glow' : ''} ${settings.connectorAnimation ? 'connector-animation' : ''} ${settings.highlightCableOnHover ? 'cable-hover' : ''} ${settings.cableAnimation ? 'cable-animation' : ''} ${altPressed ? 'alt' : ''}`}
@@ -1806,6 +1849,8 @@ export default function App() {
               onDelete={setLibraryRemoval}
               onNewChain={newChain}
               onRescanPlugins={rescanPlugins}
+              onEnsurePlugins={ensurePlugins}
+              onWarmPanels={warmCatalogPanels}
               onEditChain={editChain}
             />
             <div className="sidebar-edge">

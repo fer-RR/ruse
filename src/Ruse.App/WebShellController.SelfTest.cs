@@ -362,6 +362,32 @@ internal sealed partial class WebShellController
         Check("speech clause splitting",
             clauses.Count >= 3 && clauses.All(clause => clause.Length <= 110));
 
+        var ttsClauses = SpeechText.TtsClauses(
+            "This is the first part of a deliberately long spoken sentence, with several " +
+            "commas, and enough words to require more than one chunk while still sounding natural.");
+        Check("tts fast-start chunking",
+            ttsClauses.Count > 1 &&
+            ttsClauses[0].Length <= 48 &&
+            ttsClauses.All(clause => clause.Length <= 140));
+        var shortTts = SpeechText.TtsClauses("Short sentence.");
+        Check("tts short text stays whole",
+            shortTts.Count == 1 && shortTts[0] == "Short sentence.");
+
+        Check("speech language detection",
+            SpeechLanguage.Detect("Olá, como você está?") == "pt" &&
+            SpeechLanguage.Detect("The quick brown fox jumps over the lazy dog.") == "en" &&
+            SpeechLanguage.Detect("Hola, ¿cómo estás?") == "es" &&
+            SpeechLanguage.Detect("こんにちは世界") == "ja");
+        Check("Kokoro Portuguese voices",
+            TtsModels.KokoroStreamingVoices.Contains("pf_dora") &&
+            TtsModels.KokoroStreamingVoices.Contains("pm_alex"));
+        Check("speech language model support",
+            SpeechLanguage.IsSupported("supertonic", "pt") &&
+            SpeechLanguage.IsSupported("kokoro-sharp", "pt") &&
+            !SpeechLanguage.IsSupported("piper", "pt") &&
+            !SpeechLanguage.IsSupported("kokoro-sharp", "ko") &&
+            SpeechLanguage.SupportedFor("supertonic").Contains("pt"));
+
         var cjkCues = SentenceSplitter.Split("你好。世界！", 0, 2);
         var cjkClauses = SpeechText.Clauses("你好。世界！");
         Check("CJK sentence segmentation",
@@ -370,9 +396,29 @@ internal sealed partial class WebShellController
             cjkCues[1].Text == "世界！" &&
             cjkClauses.Count == 2);
 
+        Check("transcript hallucination filter",
+            TranscriptFilter.IsLikelyHallucination("[Music]", 0f, 1f) &&
+            TranscriptFilter.IsLikelyHallucination("hello", 0.9f, 0.2f) &&
+            TranscriptFilter.IsLikelyHallucination(
+                "thank you thank you thank you thank you thank you thank you " +
+                "thank you thank you thank you thank you thank you thank you", 0f, 1f) &&
+            !TranscriptFilter.IsLikelyHallucination(
+                "Hello world, this is a normal sentence.", 0.1f, 0.9f));
+
         Check("streaming tts catalog",
             TtsModels.All.Any(model => model.Family == "kokoro-sharp") &&
             TtsModels.All.Any(model => model.Family == "piper"));
+
+        Check("effect catalog defers probes", _effectParameterCache == null);
+        RefreshEffectsAndChains();
+        Check("effect catalog lists effects without probes",
+            _catalog.Effects.Count > 10 &&
+            _catalog.Effects.All(item => item.Parameters.Count == 0));
+        var effectProbe = BuildEffectParameterCatalog(new[] { GainProcessor.Id });
+        Check("effect parameter catalog builds on demand",
+            effectProbe.TryGetValue(GainProcessor.Id, out var gainParameters) &&
+            gainParameters.Count > 0);
+        Check("VST3 scan starts deferred", !_vst3ScanRequested);
 
         int resampledFrames = 0;
         var resampler = new MonoToStereo48k(24000, (_, frames) => resampledFrames += frames);
@@ -777,10 +823,28 @@ internal sealed partial class WebShellController
             binding.NodeId == midiEntry.Id && binding.Kind == MidiInputKind.ControlChange && binding.Number == 7);
         ApplyMidiMessage(new MidiInputEvent(0, MidiInputKind.ControlChange, 7, 0));
         bool midiApplied = midiGain.Gain < 0.01f;
+        _midiLearnTarget = new MidiLearnTarget(midiEntry.Id, 0, 0);
+        ApplyMidiMessage(new MidiInputEvent(0, MidiInputKind.PitchBend, 0, 16383));
+        bool bendBound = _midiBindings.Any(binding =>
+            binding.NodeId == midiEntry.Id && binding.Kind == MidiInputKind.PitchBend);
+        ApplyMidiMessage(new MidiInputEvent(0, MidiInputKind.PitchBend, 0, 0));
+        bool bendApplied = midiGain.Gain < 0.01f;
+        _midiLearnTarget = new MidiLearnTarget(midiEntry.Id, 0, 0);
+        ApplyMidiMessage(new MidiInputEvent(0, MidiInputKind.ControlChange, 99, 1));
+        ApplyMidiMessage(new MidiInputEvent(0, MidiInputKind.ControlChange, 98, 2));
+        ApplyMidiMessage(new MidiInputEvent(0, MidiInputKind.ControlChange, 6, 127));
+        bool nrpnBound = _midiBindings.Any(binding =>
+            binding.NodeId == midiEntry.Id &&
+            binding.Kind == MidiInputKind.Nrpn &&
+            binding.Number == ((1 << 7) | 2));
+        ApplyMidiMessage(new MidiInputEvent(0, MidiInputKind.ControlChange, 6, 0));
+        bool nrpnApplied = midiGain.Gain < 0.01f;
+        _nrpnActive = false;
         _midiBindings.Clear();
         _midiLearnTarget = null;
         RemoveEntryInternal(midiEntry.Id);
-        Check("MIDI learn and CC control", midiBound && midiApplied);
+        Check("MIDI learn and CC control",
+            midiBound && midiApplied && bendBound && bendApplied && nrpnBound && nrpnApplied);
 
         var nodeMidiSource = RegisterSource(new SourceNode("MIDI node test", SourceKind.Tone), 0, 0);
         _midiLearnTarget = new MidiLearnTarget(nodeMidiSource.Id, -1, -1, "gain");
@@ -1384,9 +1448,12 @@ internal sealed partial class WebShellController
             bool gated = Math.Abs(observed - 0.25f) < 1e-4f;
 
             gateNode.TimelineGate = 0f;
-            gateSource.WriteTestSamples(gateBlock);
-            gateGraph.RenderOfflineBlock();
-            bool muted = Math.Abs(observed) < 1e-6f;
+            for (int block = 0; block < 3; block++)
+            {
+                gateSource.WriteTestSamples(gateBlock);
+                gateGraph.RenderOfflineBlock();
+            }
+            bool muted = Math.Abs(observed) < 1e-3f;
 
             Check("instrument gate and capture", gated && muted);
             gateNode.MixObserver = null;
@@ -1510,6 +1577,17 @@ internal sealed partial class WebShellController
                 gateTimeline.RenderBlock(480);
                 Check("timeline generator gate", gateAdded && gateGain > 0f);
                 gateTimeline.Dispose();
+
+                EnsureTimeline();
+                var gateResetModifier = new ModifierNode("Gate reset");
+                gateResetModifier.Add(new GainProcessor());
+                var gateResetEntry = RegisterModifier(gateResetModifier, 0, 0);
+                var gateResetTrack = _timeline!.AddGeneratorTrack(gateResetEntry.Id, "Gate reset");
+                gateResetModifier.TimelineGate = 0f;
+                RemoveTimelineTrack(gateResetTrack.Id);
+                bool gateRestored = Math.Abs(gateResetModifier.TimelineGate - 1f) < 1e-6f;
+                RemoveEntryInternal(gateResetEntry.Id);
+                Check("removing last generator track restores gate", gateRestored);
 
                 var midiTimeline = new TimelineService();
                 var midiTrack = midiTimeline.AddGeneratorTrack("midi-node", "Instrument");
@@ -1649,6 +1727,16 @@ internal sealed partial class WebShellController
                 midiSchedule.Seek(0);
                 midiSchedule.RenderBlock(480);
                 Check("MIDI clip scheduling", scheduleOk && scheduleMuted && midiPanics > 0);
+
+                int trackPanics = 0;
+                midiSchedule.MidiTrackPanic += _ => trackPanics++;
+                midiSchedule.SetLoop(null, null);
+                midiSchedule.Seek(0);
+                midiSchedule.RenderBlock(480);
+                midiSchedule.SetTrackGain(scheduleTrack.Id, 0f);
+                midiSchedule.RenderBlock(480);
+                Check("MIDI track panic on fader zero", trackPanics > 0);
+                midiSchedule.SetTrackGain(scheduleTrack.Id, 1f);
 
                 var previewGateNode = new ModifierNode("Preview gate");
                 previewGateNode.Add(new GainProcessor());

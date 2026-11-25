@@ -7,6 +7,7 @@ public enum MidiInputKind
     Note,
     ControlChange,
     PitchBend,
+    Nrpn,
 }
 
 public readonly record struct MidiInputEvent(

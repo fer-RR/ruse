@@ -61,7 +61,7 @@ download.
 
 ### Efeitos e plugins
 
-- **63 efeitos embutidos**, incluindo equalização e filtros, dinâmica, gates,
+- **67 efeitos embutidos**, incluindo equalização e filtros, dinâmica, gates,
   saturação, afinação e auto-tune, vocoder, delays, reverbs, convolução e efeitos
   de caráter.
 - Efeitos **e instrumentos** VST3, hospedados em um processo separado para que um
@@ -222,7 +222,7 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 
 - [Backlog](docs/BACKLOG.md)
 - [API de controle](docs/CONTROL-API.md)
-- [Notas da versão](docs/RELEASE-0.9.23.md)
+- [Notas da versão](docs/RELEASE-0.9.24.md)
 - [Avisos de terceiros](THIRD-PARTY-NOTICES.md)
 
 ## Contribuindo

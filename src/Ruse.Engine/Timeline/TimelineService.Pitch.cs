@@ -4,6 +4,7 @@ public sealed partial class TimelineService : IDisposable
 {
     private const int GrainSize = 2048;
     private const int GrainHop = GrainSize / 2;
+    private const int DeclickSamples = 32;
     private static readonly float[] GrainWindow = BuildGrainWindow();
     private static void MixTrack(TimelineTrack track, Dictionary<string, ClipPlayback> clipPlayback,
         long position, int frames, float[] block)
@@ -145,6 +146,14 @@ public sealed partial class TimelineService : IDisposable
             if (fadeOut > 0 && tail < fadeOut)
             {
                 gain *= Math.Max(0f, tail / (float)fadeOut);
+            }
+
+            long edge = Math.Clamp(
+                Math.Min(localFrame, clip.LengthSamples - localFrame),
+                0, DeclickSamples);
+            if (edge < DeclickSamples)
+            {
+                gain *= edge / (float)DeclickSamples;
             }
 
             block[targetIndex] += left * gain;

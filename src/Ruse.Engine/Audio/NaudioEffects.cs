@@ -10,9 +10,6 @@ public static class NaudioEffects
 {
     public static void RegisterAll()
     {
-        Register("compressor", "Compressor",
-            "Evens out loud and quiet passages.", () => new CompressorEffect());
-
         Register("limiter", "Limiter",
             "Brick-wall ceiling with look-ahead.", () => new LimiterEffect());
 
@@ -37,6 +34,14 @@ public static class NaudioEffects
         RegisterProcessor("noise-suppression", "Noise suppression",
             "Spectral background-noise reduction for voice, with an optional recorded noise floor.",
             () => new NoiseSuppressionProcessor());
+
+        RegisterProcessor(RnnoiseProcessor.Id, "RNNoise",
+            "Neural voice noise suppression with a fixed 10 ms frame.",
+            () => new RnnoiseProcessor());
+
+        RegisterProcessor(DeepFilterNetProcessor.Id, "DeepFilterNet",
+            "Optional full-band neural speech cleanup with about 40 ms latency.",
+            () => new DeepFilterNetProcessor());
 
         Register("agc", "AGC",
             "Automatic gain control that levels voice.", () => new AutomaticGainControlEffect());
@@ -79,6 +84,10 @@ public static class NaudioEffects
         RegisterProcessor("pitch-shift", "Pitch shift",
             "Shifts pitch with balanced or HQ quality and selectable latency.",
             () => new PitchShiftProcessor(PitchShiftProcessor.Id, "Pitch shift", 2048));
+
+        RegisterProcessor(StretchPitchProcessor.Id, "Pitch shift (Stretch)",
+            "High-quality Signalsmith Stretch pitch and formant shifting.",
+            () => new StretchPitchProcessor());
 
         Register("transient-shaper", "Transient shaper",
             "Shapes the attack and sustain of the signal.", () => new TransientShaperEffect());

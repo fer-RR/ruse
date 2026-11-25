@@ -103,6 +103,9 @@ public sealed class AppSettings
     /// <summary>Use Vosk for live partial transcripts while Whisper produces finals.</summary>
     public bool StreamingAsrEnabled { get; set; }
 
+    /// <summary>Speech latency profile: "balanced" or "dubbing".</summary>
+    public string SpeechLatencyMode { get; set; } = "balanced";
+
     /// <summary>Default Whisper model id for new transcriber nodes.</summary>
     public string TranscriberModel { get; set; } = "whisper-small.en";
     public string TranslatorModel { get; set; } = "qwen2.5-1.5b-instruct-q4_k_m";

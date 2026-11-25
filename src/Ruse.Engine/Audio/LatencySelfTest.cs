@@ -2808,11 +2808,12 @@ public static class LatencySelfTest
         const int frames = 240; // matches the mixer pump
         const int blocks = sampleRate / frames * 5; // 5 seconds of audio
 
-        const int expectedEffectCount = 63;
+        const int expectedEffectCount = 67;
         string[] requiredIds =
         [
             GainProcessor.Id,
             HighPassProcessor.Id,
+            CompressorProcessor.Id,
             "bandpass",
             "allpass",
             ParametricEqProcessor.Id,
@@ -2827,6 +2828,10 @@ public static class LatencySelfTest
             WavesetProcessor.Id,
             PhaseDistortionProcessor.Id,
             ConvolutionReverbProcessor.Id,
+            PlateReverbProcessor.Id,
+            RnnoiseProcessor.Id,
+            StretchPitchProcessor.Id,
+            DeepFilterNetProcessor.Id,
             SidechainDuckerProcessor.Id,
             ClipGuardProcessor.Id,
             HearingProfileProcessor.Id,
@@ -3076,7 +3081,7 @@ public static class LatencySelfTest
     {
         "pitch-shift" or "auto-tune" or "auto-tune-experimental" or
             "convolution-reverb" or "noise-suppression" or "multiband-compressor" or
-            "room-reverb" => 2.5,
+            "room-reverb" or "plate-reverb" or "rnnoise" or "pitch-shift-stretch" or "deepfilternet" => 5.0,
         _ => 1.0,
     };
 

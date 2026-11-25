@@ -638,7 +638,7 @@ public partial class App : Application
             string output = GetStringArg(e.Args, "--tts-output", System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ruse-tts-test.wav"));
             try
             {
-                string generated = TtsSynthesis.SynthesizeAsync(model, "Ruse text to speech test.", 1f, 0, CancellationToken.None).GetAwaiter().GetResult();
+                string generated = TtsSynthesis.SynthesizeAsync(model, "Ruse text to speech test.", 1f, 0, "en", CancellationToken.None).GetAwaiter().GetResult();
                 File.Copy(generated, output, overwrite: true);
                 WriteResult("tts-test.txt", $"Ruse TTS test: PASS ({new FileInfo(output).Length} bytes, model {model})");
             }

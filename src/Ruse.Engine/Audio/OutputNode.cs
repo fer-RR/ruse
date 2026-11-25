@@ -38,10 +38,10 @@ public sealed class OutputNode : IDisposable
     public string Id { get; } = Guid.NewGuid().ToString("N");
     public string DeviceId { get; private set; }
     public string Title { get; set; }
-    public float Volume { get; set; } = 1.0f;
-    public string? GroupKey { get; set; }
-    public bool Solo { get; set; }
-    public bool Muted { get; set; }
+    public volatile float Volume = 1.0f;
+    public volatile string? GroupKey;
+    public volatile bool Solo;
+    public volatile bool Muted;
 
     /// <summary>Master clip guard for every output; set from settings.</summary>
     public static volatile bool ClipGuardEnabled = true;

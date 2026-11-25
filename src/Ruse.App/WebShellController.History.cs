@@ -111,6 +111,7 @@ internal sealed partial class WebShellController
         bool IsNetworkOutput = false,
         float FileSpeed = 1f,
         int TtsVoice = 0,
+        string? TtsLanguage = null,
         bool SaveToSamples = false,
         SynthSettings? Synth = null,
         string? ControlId = null,
@@ -273,6 +274,7 @@ internal sealed partial class WebShellController
                 TtsModel = entry.TtsModel,
                 TtsSpeed = entry.TtsSpeed,
                 TtsVoice = entry.TtsVoice,
+                TtsLanguage = entry.TtsLanguage,
                 NetworkPort = entry.Output?.NetworkPort ?? entry.Source.NetworkPort,
                 NetworkHost = entry.Output?.NetworkHost,
                 IsNetworkOutput = entry.Output?.IsNetworkOutput == true,
@@ -408,6 +410,9 @@ internal sealed partial class WebShellController
                     sourceEntry.TtsModel = snapshot.TtsModel ?? _settings.TtsModel;
                     sourceEntry.TtsSpeed = Math.Clamp(snapshot.TtsSpeed <= 0 ? 1f : snapshot.TtsSpeed, 0.5f, 2f);
                     sourceEntry.TtsVoice = Math.Max(0, snapshot.TtsVoice);
+                    sourceEntry.TtsLanguage = string.IsNullOrWhiteSpace(snapshot.TtsLanguage)
+                        ? SpeechLanguage.Auto
+                        : SpeechLanguage.Normalize(snapshot.TtsLanguage);
                     sourceEntry.TtsStatus = TtsModels.IsInstalled(sourceEntry.TtsModel) ? "Ready" : "No model installed";
                 }
                 sourceEntry.Width = snapshot.Width;

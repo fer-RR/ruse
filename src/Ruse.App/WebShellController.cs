@@ -60,6 +60,7 @@ internal sealed partial class WebShellController : IDisposable
     private readonly DispatcherTimer _updateTimer;
     private CoreWebView2? _core;
     private WebView2? _webView;
+    private bool? _webViewLowMemory;
     private string _webView2Version = "";
     private CatalogDto _catalog = new();
     private int _graphVersion;
@@ -94,6 +95,8 @@ internal sealed partial class WebShellController : IDisposable
     private VoskModelProgress? _voskDownload;
     private long _lastVoskPublish;
     private CancellationTokenSource? _voskDownloadCancel;
+    private TtsModelProgress? _deepFilterNetDownload;
+    private CancellationTokenSource? _deepFilterNetDownloadCancel;
     private long _lastBargeInTick;
     private readonly HashSet<int> _speechTaps = new();
     private Action<bool?>? _trayDecision;
@@ -106,6 +109,7 @@ internal sealed partial class WebShellController : IDisposable
         ModelStorage.Ensure();
         EnsureDefaultMediaFolders();
         StreamingAsrOptions.Enabled = _settings.StreamingAsrEnabled;
+        SpeechLatencySettings.Dubbing = _settings.SpeechLatencyMode == "dubbing";
         SpeechActivityHub.SpeechStarted += OnSpeechStarted;
         SpeechActivityHub.SpeechEnded += OnSpeechEnded;
         FrozenProxyStore.Initialize();
@@ -160,7 +164,6 @@ internal sealed partial class WebShellController : IDisposable
         };
         _midiDeviceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _midiDeviceTimer.Tick += (_, _) => MonitorMidiDevice();
-        _midiDeviceTimer.Start();
         _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
         _updateTimer.Tick += (_, _) => _ = _updates.MaybeAutoCheckAsync();
     }
@@ -221,7 +224,10 @@ internal sealed partial class WebShellController : IDisposable
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         if (_disposed) return;
 
-        _ = Task.Run(ModelRuntime.ConfigureNativeLibraries);
+        if (_settings.UseGpu)
+        {
+            _ = Task.Run(ModelRuntime.ConfigureNativeLibraries);
+        }
 
         PostStartupProgress(0.22, "Loading library");
         SubgraphLibrary.Load();
@@ -418,7 +424,11 @@ internal sealed partial class WebShellController : IDisposable
             case "chat-join": StartChatJoin(message); break;
             case "chat-send": SendChatMessage(message); break;
             case "chat-stop": StopChat(); break;
-            case "refresh": RefreshCatalog(); break;
+            case "refresh":
+                RefreshCatalog();
+                WarmCatalogPanels(force: true);
+                RescanVst3Plugins();
+                break;
             case "samples-open-folder": OpenSamplesFolder(); break;
             case "samples-import": ChooseSamples(); break;
             case "samples-refresh": RefreshSamples(); Post("catalog", _catalog); SetStatus("Samples refreshed."); break;
@@ -599,11 +609,14 @@ internal sealed partial class WebShellController : IDisposable
             case "tts-open-text": ChooseTtsTextFile(String(message, "id")); break;
             case "tts-speed": SetTtsSpeed(String(message, "id"), (float)Number(message, "value", 1)); break;
             case "tts-voice": SetTtsVoice(String(message, "id"), (int)Number(message, "value", 0)); break;
+            case "tts-language": SetTtsLanguage(String(message, "id"), String(message, "language")); break;
             case "tts-speak": SpeakTts(String(message, "id")); break;
             case "tts-stop": StopTts(String(message, "id")); break;
             case "tts-jump-latest": JumpTtsToLatest(String(message, "id")); break;
             case "vosk-download": DownloadVoskModel(); break;
             case "vosk-delete": DeleteVoskModel(); break;
+            case "deepfilternet-download": DownloadDeepFilterNetModel(); break;
+            case "deepfilternet-delete": DeleteDeepFilterNetModel(); break;
             case "network-input-port": SetNetworkInputPort(String(message, "id"), (int)Number(message, "value", NetworkPcm.DefaultPort)); break;
             case "network-output-host": SetNetworkOutputHost(String(message, "id"), String(message, "value")); break;
             case "network-output-port": SetNetworkOutputPort(String(message, "id"), (int)Number(message, "value", NetworkPcm.DefaultPort)); break;
@@ -663,6 +676,9 @@ internal sealed partial class WebShellController : IDisposable
             case "chain-save": SaveChain(message); break;
             case "chain-delete": DeleteChain(String(message, "name")); break;
             case "chain-open": OpenChainForNode(String(message, "id")); break;
+            case "effect-catalog-parameters": EnsureEffectParameterCatalog(); break;
+            case "vst3-scan-if-needed": EnsureVst3Scan(); break;
+            case "warm-catalog-panels": WarmCatalogPanels(); break;
             case "settings": ApplySettings(Payload<SettingsDto>(message) ?? new SettingsDto()); break;
             case "close-to-tray-result":
                 ResolveTrayDecision(Bool(message, "cancel") ? null : Bool(message, "keep"));
@@ -1231,6 +1247,7 @@ internal sealed partial class WebShellController : IDisposable
                     Message = _ttsDownload.Error ?? "",
                 },
             StreamingAsrEnabled = _settings.StreamingAsrEnabled,
+            SpeechLatencyMode = _settings.SpeechLatencyMode,
             VoskInstalled = VoskModels.IsInstalled,
             VoskSize = VoskModels.IsInstalled ? TranscriptionModels.FormatSize(VoskModels.GetInstalledSizeBytes()) : "",
             VoskDownload = _voskDownload == null
@@ -1241,6 +1258,19 @@ internal sealed partial class WebShellController : IDisposable
                     Phase = _voskDownload.Phase,
                     Percent = (int)Math.Round(_voskDownload.Progress * 100),
                     Message = _voskDownload.Error ?? "",
+                },
+            DeepFilterNetInstalled = DeepFilterNetModel.IsInstalled,
+            DeepFilterNetSize = DeepFilterNetModel.IsInstalled
+                ? TtsModels.FormatSize(DeepFilterNetModel.InstalledSize / 1024.0 / 1024.0)
+                : "",
+            DeepFilterNetDownload = _deepFilterNetDownload == null
+                ? null
+                : new TtsDownloadDto
+                {
+                    Id = _deepFilterNetDownload.Id,
+                    Phase = _deepFilterNetDownload.Phase,
+                    Percent = (int)Math.Round(_deepFilterNetDownload.Progress * 100),
+                    Message = _deepFilterNetDownload.Error ?? "",
                 },
             InstalledTtsModelsCount = installedTtsCount,
             InstalledTtsModelsSize = TtsModels.FormatSize(installedTtsBytes / 1024.0 / 1024.0),
@@ -1272,6 +1302,25 @@ internal sealed partial class WebShellController : IDisposable
         });
     }
 
+    private void ApplyWebViewMemoryLevel(bool low)
+    {
+        if (_webView?.CoreWebView2 == null || _webViewLowMemory == low)
+        {
+            return;
+        }
+
+        _webViewLowMemory = low;
+        try
+        {
+            _webView.CoreWebView2.MemoryUsageTargetLevel = low
+                ? CoreWebView2MemoryUsageTargetLevel.Low
+                : CoreWebView2MemoryUsageTargetLevel.Normal;
+        }
+        catch
+        {
+        }
+    }
+
     private void PublishTelemetry(bool force = false)
     {
         bool active = _graph.Outputs.Any(output => output.IsRunning) ||
@@ -1286,7 +1335,8 @@ internal sealed partial class WebShellController : IDisposable
         // The WebView is invisible while minimized or hidden in the tray; keep
         // the engine alive but stop serializing full telemetry at 10 Hz.
         bool hidden = !_window.IsVisible || _window.WindowState == WindowState.Minimized;
-        if (!force && hidden && now - _lastTelemetryPublish < 1000)
+        ApplyWebViewMemoryLevel(hidden);
+        if (!force && hidden && now - _lastTelemetryPublish < SpeechLatencySettings.TtsPollMs)
         {
             return;
         }
@@ -2073,6 +2123,8 @@ internal sealed partial class WebShellController : IDisposable
         _ttsDownloadCancel?.Dispose();
         _voskDownloadCancel?.Cancel();
         _voskDownloadCancel?.Dispose();
+        _deepFilterNetDownloadCancel?.Cancel();
+        _deepFilterNetDownloadCancel?.Dispose();
         TranscriptionRegistry.StopAll();
         TranslationRegistry.StopAll();
         SpeechModelCache.DropAll();
@@ -2123,6 +2175,7 @@ internal sealed partial class WebShellController : IDisposable
         public string? TtsModel { get; set; }
         public float TtsSpeed { get; set; } = 1f;
         public int TtsVoice { get; set; }
+        public string? TtsLanguage { get; set; } = SpeechLanguage.Auto;
         public string? TtsStatus { get; set; }
         public string? TtsAudioPath { get; set; }
         public int TtsSpokenLength { get; set; }

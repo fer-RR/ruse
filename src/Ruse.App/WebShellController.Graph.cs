@@ -79,7 +79,12 @@ internal sealed partial class WebShellController
                 entry.TtsText = "";
                 entry.TtsModel = _settings.TtsModel;
                 entry.TtsSpeed = _settings.TtsSpeed;
+                entry.TtsLanguage = SpeechLanguage.Auto;
                 entry.TtsStatus = TtsModels.IsInstalled(_settings.TtsModel) ? "Ready" : "No model installed";
+                if (TtsModels.IsInstalled(_settings.TtsModel))
+                {
+                    _ = StreamingTtsProviders.PrewarmAsync(_settings.TtsModel, CancellationToken.None);
+                }
                 SetStatus("Added text to speech. Type text or choose a text source.");
                 break;
             }
@@ -1542,11 +1547,16 @@ internal sealed partial class WebShellController
         _modifierNodes[entry.Id] = modifier;
         entry.ControlId = MakeUniqueControlId(entry, controlId);
 
-        if (modifier.Processors.OfType<IVst3Processor>().FirstOrDefault() is { } vst)
+        var vstProcessors = modifier.Processors.OfType<IVst3Processor>().ToArray();
+        if (vstProcessors.Length > 0)
         {
-            vst.Changed += () => _window.Dispatcher.BeginInvoke(new Action(() => OnVst3Changed(entry.Id)));
-            vst.Start();
-            _timelineInstruments[entry.Id] = vst;
+            foreach (var vst in vstProcessors)
+            {
+                vst.Changed += () => _window.Dispatcher.BeginInvoke(new Action(() => OnVst3Changed(entry.Id)));
+                vst.Start();
+            }
+
+            _timelineInstruments[entry.Id] = vstProcessors;
         }
 
         return entry;
@@ -1852,6 +1862,8 @@ internal sealed partial class WebShellController
             dto.TtsModel = entry.TtsModel ?? _settings.TtsModel;
             dto.TtsSpeed = entry.TtsSpeed;
             dto.TtsVoice = entry.TtsVoice;
+            dto.TtsLanguage = entry.TtsLanguage ?? SpeechLanguage.Auto;
+            dto.TtsLanguages = SpeechLanguage.SupportedFor(TtsModels.Find(dto.TtsModel)?.Family);
             dto.TtsUsesGpu = false;
             dto.TtsVoices = TtsModels.Find(dto.TtsModel)?.Voices.ToList() ?? new();
             dto.TtsStatus = entry.TtsStatus;
@@ -1932,6 +1944,8 @@ internal sealed partial class WebShellController
                 dto.NoiseProfileError = noise.NoiseProfileError;
             }
 
+            dto.IsDeepFilterNet = entry.Modifier.Processors.OfType<DeepFilterNetProcessor>().Any();
+            dto.DeepFilterNetInstalled = DeepFilterNetPaths.IsInstalled;
             dto.IsDbMeter = entry.Modifier.Processors.OfType<DbMeterProcessor>().Any();
             dto.IsLoudness = entry.Modifier.Processors.OfType<LoudnessProcessor>().Any();
             dto.IsNoteDetector = entry.Modifier.Processors.OfType<NoteDetectorProcessor>().Any();
@@ -3318,6 +3332,7 @@ internal sealed partial class WebShellController
 
     private void StartRouting()
     {
+        EnsureAppCatalogForRouting();
         if (_routingStopTask is { IsCompleted: false })
         {
             _restartAfterStop = true;

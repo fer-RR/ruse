@@ -73,6 +73,12 @@ public static class AudioProcessorCatalog
             () => new HighPassProcessor()));
 
         Register(new Descriptor(
+            CompressorProcessor.Id,
+            "Compressor",
+            "Soft-knee compressor with lookahead, RMS/peak detection and a sidechain high-pass.",
+            () => new CompressorProcessor()));
+
+        Register(new Descriptor(
             DbMeterProcessor.Id,
             "dB meter",
             "Shows the RMS and peak level in dBFS.",
@@ -167,6 +173,12 @@ public static class AudioProcessorCatalog
             "Convolution reverb",
             "Convolves the signal with a built-in room or a loaded impulse response.",
             () => new ConvolutionReverbProcessor()));
+
+        Register(new Descriptor(
+            PlateReverbProcessor.Id,
+            "Plate reverb",
+            "Diffused, modulated plate-style reverb with predelay, damping and width.",
+            () => new PlateReverbProcessor()));
 
         Register(new Descriptor(
             PolarityProcessor.Id,

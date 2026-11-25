@@ -140,6 +140,8 @@ internal sealed class NodeDto
     public string? IrName { get; set; }
     public string? IrError { get; set; }
     public bool IsNoiseSuppression { get; set; }
+    public bool IsDeepFilterNet { get; set; }
+    public bool DeepFilterNetInstalled { get; set; }
     public string? NoiseProfilePath { get; set; }
     public string? NoiseProfileName { get; set; }
     public string? NoiseProfileError { get; set; }
@@ -186,6 +188,8 @@ internal sealed class NodeDto
     public string? TtsModel { get; set; }
     public float TtsSpeed { get; set; } = 1f;
     public int TtsVoice { get; set; }
+    public string? TtsLanguage { get; set; } = "auto";
+    public List<string> TtsLanguages { get; set; } = new();
     public List<string> TtsVoices { get; set; } = new();
     public bool TtsUsesGpu { get; set; }
     public string? TtsStatus { get; set; }
@@ -689,9 +693,13 @@ internal sealed class SettingsDto
     public List<TtsModelDto> TtsModels { get; set; } = new();
     public TtsDownloadDto? TtsDownload { get; set; }
     public bool StreamingAsrEnabled { get; set; }
+    public string SpeechLatencyMode { get; set; } = "balanced";
     public bool VoskInstalled { get; set; }
     public string VoskSize { get; set; } = "";
     public TtsDownloadDto? VoskDownload { get; set; }
+    public bool DeepFilterNetInstalled { get; set; }
+    public string DeepFilterNetSize { get; set; } = "";
+    public TtsDownloadDto? DeepFilterNetDownload { get; set; }
     public string InstalledTtsModelsSize { get; set; } = "";
     public int InstalledTtsModelsCount { get; set; }
     public List<TranslatorModelDto> TranslatorModels { get; set; } = new();

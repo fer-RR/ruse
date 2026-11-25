@@ -31,7 +31,10 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     private readonly ConcurrentDictionary<string, float> _queuedParameters = new(StringComparer.Ordinal);
     private int _parameterFlushScheduled;
     private readonly float[] _audioInput = new float[MaxFrames * Channels];
+    private readonly float[] _offlineSamples = new float[MaxFrames * Channels];
+    private readonly Vst3MidiEvent[] _offlineMidi = new Vst3MidiEvent[MaxMidiEventsPerBlock];
     private readonly Vst3MidiQueue _midi = new();
+    private volatile bool _offlineMode;
     private double _tempo = 120.0;
     private bool _transportPlaying;
     private int _transportReset;
@@ -97,7 +100,16 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         : _allowInstrument;
     public bool HasEditor => _info?.HasEditor == true;
     public bool IsEditorOpen => _info?.IsEditorOpen == true;
-    public int LatencySamples => IsReady ? (_info?.LatencySamples ?? 0) + AudioEngineConfig.BlockFrames : 0;
+    public int LatencySamples => IsReady
+        ? (_info?.LatencySamples ?? 0) + (_offlineMode ? 0 : AudioEngineConfig.BlockFrames)
+        : 0;
+
+    /// <summary>Renders synchronously for offline bounce/freeze instead of the slot handoff.</summary>
+    public bool OfflineMode
+    {
+        get => _offlineMode;
+        set => _offlineMode = value;
+    }
 
     /// <summary>Plugin-reported latency without the live pipeline's block delay.</summary>
     public int OfflineLatencySamples => IsReady ? _info?.LatencySamples ?? 0 : 0;
@@ -105,6 +117,9 @@ public sealed class IsolatedVst3Processor : IVst3Processor
 
     public void EnqueueMidi(byte status, byte data1, byte data2, int sampleOffset = 0) =>
         _midi.TryWrite(new Vst3MidiEvent(status, data1, data2, sampleOffset));
+
+    public void EnqueueMidiRealtime(byte status, byte data1, byte data2, int sampleOffset = 0) =>
+        _midi.TryWriteRealtime(new Vst3MidiEvent(status, data1, data2, sampleOffset));
 
     public void SetTempo(double bpm)
     {
@@ -459,6 +474,18 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         }
 
         int validSamples = frames * Channels;
+        if (_offlineMode)
+        {
+            samples[..validSamples].CopyTo(_offlineSamples);
+            int midiCount = _midi.Read(_offlineMidi);
+            if (HostProcess(_offlineSamples, frames, _offlineMidi.AsSpan(0, midiCount)))
+            {
+                _offlineSamples.AsSpan(0, validSamples).CopyTo(samples);
+            }
+
+            return;
+        }
+
         long epoch = Volatile.Read(ref _audioEpoch);
 
         // Stage the dry input before consuming the previous block so a fast
@@ -631,6 +658,27 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         }
 
         return HostProcess(samples, frames, midi);
+    }
+
+    /// <summary>Renders one block synchronously from a span.</summary>
+    public bool ProcessOffline(
+        Span<float> samples, int frames, ReadOnlySpan<Vst3MidiEvent> midi)
+    {
+        if (frames <= 0 || frames > MaxFrames || samples.Length < frames * Channels)
+        {
+            return false;
+        }
+
+        int length = frames * Channels;
+        _offlineSamples.AsSpan(0, length).Clear();
+        samples[..length].CopyTo(_offlineSamples);
+        if (!ProcessOffline(_offlineSamples, frames, midi))
+        {
+            return false;
+        }
+
+        _offlineSamples.AsSpan(0, length).CopyTo(samples);
+        return true;
     }
 
     public void Reset()

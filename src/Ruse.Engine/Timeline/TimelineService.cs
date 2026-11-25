@@ -1,5 +1,7 @@
 using NAudio.Effects;
 using NAudio.Wave;
+using Ruse.App.Diagnostics;
+using Signalsmith;
 
 namespace Ruse.App.Audio;
 
@@ -45,6 +47,9 @@ public sealed partial class TimelineService : IDisposable
     public int SampleRate => AudioEngineConfig.SampleRate;
     public long PlayheadSample { get { lock (_gate) return _playheadSample; } }
     public bool IsPlaying { get { lock (_gate) return _playing; } }
+
+    /// <summary>Lock-free playback state for real-time callers.</summary>
+    public bool IsPlayingNow => _playing;
     public bool HasTracks { get { lock (_gate) return _tracks.Count > 0; } }
     public bool CanUndo { get { lock (_gate) return _undoHistory.Count > 0; } }
     public bool CanRedo { get { lock (_gate) return _redoHistory.Count > 0; } }
@@ -67,9 +72,11 @@ public sealed partial class TimelineService : IDisposable
 
     /// <summary>Receives scheduled MIDI-clip events for the current block.</summary>
     public TimelineMidiSink? SendTimelineMidi { get; set; }
-
     /// <summary>Sends all-notes-off, for example when a loop wraps or playback stops.</summary>
     public Action? MidiPanic { get; set; }
+
+    /// <summary>Sends all-notes-off for one generator node when its track goes silent.</summary>
+    public Action<string>? MidiTrackPanic { get; set; }
 
     private readonly TimelineMidiEvent[] _midiScratch = new TimelineMidiEvent[512];
 
@@ -485,32 +492,19 @@ public sealed partial class TimelineService : IDisposable
         try
         {
             int target = (int)lengthSamples;
-            var pitch = new PitchShiftEffect
+            float[] processed;
+            try
             {
-                FftSize = 2048,
-                Oversampling = 4,
-                Mix = 1f,
-                PitchSemitones = (float)(12.0 * Math.Log2(factor)),
-            };
-            pitch.Configure(WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 2));
-            int latency = Math.Max(0, pitch.LatencySamples);
-            var resampled = new float[(target + latency) * 2];
-            for (int frame = 0; frame < target; frame++)
+                processed = StretchWithSignalsmith(
+                    sourceAudio, sourceStart, segmentFrames, target, factor);
+            }
+            catch (Exception ex)
             {
-                double sourcePosition = frame / factor;
-                int index = Math.Min(segmentFrames - 1, (int)sourcePosition);
-                int next = Math.Min(segmentFrames - 1, index + 1);
-                float t = (float)(sourcePosition - index);
-                int from = (sourceStart + index) * 2;
-                int to = (sourceStart + next) * 2;
-                resampled[frame * 2] = sourceAudio[from] * (1f - t) + sourceAudio[to] * t;
-                resampled[(frame * 2) + 1] = sourceAudio[from + 1] * (1f - t) + sourceAudio[to + 1] * t;
+                AppLog.Warning("Signalsmith timeline stretch failed; using phase vocoder: " + ex.Message);
+                processed = StretchWithPhaseVocoder(
+                    sourceAudio, sourceStart, segmentFrames, target, factor);
             }
 
-            var processed = new float[target * 2];
-            pitch.Process(resampled.AsSpan());
-            Array.Copy(resampled, latency * 2, processed, 0,
-                Math.Min(processed.Length, Math.Max(0, resampled.Length - latency * 2)));
             for (int i = 0; i < processed.Length; i++)
             {
                 if (!float.IsFinite(processed[i]))
@@ -561,6 +555,91 @@ public sealed partial class TimelineService : IDisposable
             error = "Could not stretch the clip: " + ex.Message;
             return false;
         }
+    }
+
+    private float[] StretchWithSignalsmith(
+        float[] sourceAudio,
+        int sourceStart,
+        int segmentFrames,
+        int targetFrames,
+        double factor)
+    {
+        if (targetFrames <= 0 || segmentFrames <= 0 || factor <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(targetFrames));
+        }
+
+        var stretch = new Stretch();
+        try
+        {
+            stretch.PresetDefault(2, SampleRate, splitComputation: false);
+            stretch.Configure(2, 2048, 512, splitComputation: false);
+            stretch.SetTransposeSemitones(0f, 8000f / SampleRate);
+            stretch.SetFormantSemitones(0f, compensatePitch: true);
+            stretch.Reset();
+
+            int latency = (int)Math.Round(stretch.InputLatency() * factor + stretch.OutputLatency());
+            int inputFrames = segmentFrames + (int)Math.Ceiling(latency / factor) + 8;
+            int outputFrames = targetFrames + latency + 8;
+            if (inputFrames <= 0 || outputFrames <= 0)
+            {
+                throw new InvalidOperationException("The stretch produced an invalid block size.");
+            }
+
+            var input = new float[inputFrames * 2];
+            int availableFrames = Math.Min(segmentFrames, sourceAudio.Length / 2 - sourceStart);
+            if (availableFrames > 0)
+            {
+                Array.Copy(sourceAudio, sourceStart * 2, input, 0, availableFrames * 2);
+            }
+
+            var output = new float[outputFrames * 2];
+            stretch.Process(input, inputFrames, output, outputFrames);
+
+            var processed = new float[targetFrames * 2];
+            Array.Copy(output, latency * 2, processed, 0, targetFrames * 2);
+            return processed;
+        }
+        finally
+        {
+            stretch.Dispose();
+        }
+    }
+
+    private float[] StretchWithPhaseVocoder(
+        float[] sourceAudio,
+        int sourceStart,
+        int segmentFrames,
+        int targetFrames,
+        double factor)
+    {
+        var pitch = new PitchShiftEffect
+        {
+            FftSize = 2048,
+            Oversampling = 4,
+            Mix = 1f,
+            PitchSemitones = (float)(12.0 * Math.Log2(factor)),
+        };
+        pitch.Configure(WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 2));
+        int latency = Math.Max(0, pitch.LatencySamples);
+        var resampled = new float[(targetFrames + latency) * 2];
+        for (int frame = 0; frame < targetFrames; frame++)
+        {
+            double sourcePosition = frame / factor;
+            int index = Math.Min(segmentFrames - 1, (int)sourcePosition);
+            int next = Math.Min(segmentFrames - 1, index + 1);
+            float t = (float)(sourcePosition - index);
+            int from = (sourceStart + index) * 2;
+            int to = (sourceStart + next) * 2;
+            resampled[frame * 2] = sourceAudio[from] * (1f - t) + sourceAudio[to] * t;
+            resampled[(frame * 2) + 1] = sourceAudio[from + 1] * (1f - t) + sourceAudio[to + 1] * t;
+        }
+
+        var processed = new float[targetFrames * 2];
+        pitch.Process(resampled.AsSpan());
+        Array.Copy(resampled, latency * 2, processed, 0,
+            Math.Min(processed.Length, Math.Max(0, resampled.Length - latency * 2)));
+        return processed;
     }
 
     public bool NormalizeClip(string trackId, string clipId, out float gain, out string error)
@@ -2304,6 +2383,7 @@ public sealed partial class TimelineService : IDisposable
             foreach (var track in _tracks.Values)
             {
                 track.ResetClipPlayback();
+                track.MidiGateOpen = false;
             }
         }
     }
@@ -2317,6 +2397,7 @@ public sealed partial class TimelineService : IDisposable
             foreach (var track in _tracks.Values)
             {
                 track.ResetClipPlayback();
+                track.MidiGateOpen = false;
             }
             if (_project.LoopEndSample > _project.LoopStartSample &&
                 _playheadSample >= _project.LoopEndSample)
@@ -2384,6 +2465,14 @@ public sealed partial class TimelineService : IDisposable
             Array.Clear(track.Block);
             bool audible = !track.Track.Muted && (!anySolo || track.Track.Solo);
             float targetGain = playing && audible ? track.Track.Gain : 0f;
+            bool midiGateOpen = playing && audible && targetGain > 0.0001f;
+            if (!midiGateOpen && track.MidiGateOpen &&
+                track.Track.GeneratorNodeId is { } silentNodeId)
+            {
+                MidiTrackPanic?.Invoke(silentNodeId);
+            }
+
+            track.MidiGateOpen = midiGateOpen;
             if (playing && (targetGain > 0.0001f || track.CurrentGain > 0.0001f))
             {
                 long cursor = position;
@@ -2684,6 +2773,7 @@ public sealed partial class TimelineService : IDisposable
 
         public TimelineTrack Track { get; }
         public SourceNode? Source { get; set; }
+        public bool MidiGateOpen { get; set; }
         public float[] Block { get; set; } = Array.Empty<float>();
         public float CurrentGain { get; set; } = 1f;
         public ClipSnapshot ClipSnapshot => _clipSnapshot;

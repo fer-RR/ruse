@@ -301,7 +301,7 @@ public sealed partial class TimelineService
             var clip = clips[clipIndex];
             long clipStart = clip.StartSample;
             long rangeEnd = end - clipStart;
-            if (rangeEnd <= 0 || position - clipStart >= clip.LengthSamples)
+            if (rangeEnd <= 0 || position - clipStart > clip.LengthSamples)
             {
                 continue;
             }

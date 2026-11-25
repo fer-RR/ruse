@@ -271,13 +271,11 @@ internal sealed partial class WebShellController
         }
 
         string? sourceId = track.SourceNodeId;
-        if (!string.IsNullOrWhiteSpace(track.GeneratorNodeId))
+        string? generatorNodeId = track.GeneratorNodeId;
+        if (!string.IsNullOrWhiteSpace(generatorNodeId))
         {
-            ApplyGeneratorGate(track.GeneratorNodeId, 0f);
-            if (_nodes.TryGetValue(track.GeneratorNodeId, out var generator) && generator.Source != null)
-            {
-                generator.Source.TimelineGate = 1f;
-            }
+            ApplyTimelineMidiTrackPanic(generatorNodeId);
+            ApplyGeneratorGate(generatorNodeId, 0f);
         }
 
         if (_timeline.RemoveTrack(trackId))
@@ -285,6 +283,22 @@ internal sealed partial class WebShellController
             if (!string.IsNullOrWhiteSpace(sourceId) && _nodes.ContainsKey(sourceId))
             {
                 RemoveEntryInternal(sourceId);
+            }
+
+            if (!string.IsNullOrWhiteSpace(generatorNodeId) &&
+                !_timeline.Project.Tracks.Any(item => string.Equals(
+                    item.GeneratorNodeId, generatorNodeId, StringComparison.Ordinal)) &&
+                _nodes.TryGetValue(generatorNodeId, out var generatorEntry))
+            {
+                if (generatorEntry.Modifier != null)
+                {
+                    generatorEntry.Modifier.TimelineGate = 1f;
+                }
+
+                if (generatorEntry.Source != null)
+                {
+                    generatorEntry.Source.TimelineGate = 1f;
+                }
             }
 
             PublishTimeline();

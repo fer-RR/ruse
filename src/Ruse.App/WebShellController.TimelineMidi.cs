@@ -111,8 +111,16 @@ internal sealed partial class WebShellController
             }
 
             var modifier = initialModifier;
+            string path = NextRecordingPath(AudioFileFormat.Wav24);
+            if (!DiskSpace.Ensure(path, DiskSpace.RecordingReserveBytes, out string spaceError))
+            {
+                SetStatus("Not enough disk space to record the take: " + spaceError, isError: true);
+                return;
+            }
+
             if (_timelineCountInOnRecord && !_timeline.IsPlaying)
             {
+                PrepareTimelinePlayback();
                 _instrumentTakeStarting = true;
                 bool counted;
                 try
@@ -159,13 +167,6 @@ internal sealed partial class WebShellController
             if (!modifier.Enabled)
             {
                 SetStatus($"{entry.Title}: enable the instrument before recording a take.", isError: true);
-                return;
-            }
-
-            string path = NextRecordingPath(AudioFileFormat.Wav24);
-            if (!DiskSpace.Ensure(path, DiskSpace.RecordingReserveBytes, out string spaceError))
-            {
-                SetStatus("Not enough disk space to record the take: " + spaceError, isError: true);
                 return;
             }
 
@@ -476,6 +477,7 @@ internal sealed partial class WebShellController
             var modifier = initialModifier;
             if (_timelineCountInOnRecord && !_timeline.IsPlaying)
             {
+                PrepareTimelinePlayback();
                 _midiRecordStarting = true;
                 bool counted;
                 try
@@ -541,8 +543,17 @@ internal sealed partial class WebShellController
                 _midiRecordLastPitchBend.Clear();
             }
 
-            _midiRecordStartSample = _timeline.PlayheadSample;
+            long playhead = _timeline.PlayheadSample;
+            _midiRecordStartSample = playhead;
             _midiRecordStartTick = Environment.TickCount64;
+            _midiRecordLastPlayhead = playhead;
+            long loopStart = _timeline.Project.LoopStartSample;
+            long loopEnd = _timeline.Project.LoopEndSample;
+            _midiRecordLimitSample = loopEnd > loopStart && playhead < loopEnd
+                ? loopEnd
+                : -1;
+            _midiRecordEndOverride = 0;
+            Interlocked.Exchange(ref _midiRecordStopRequested, 0);
             _midiRecordGate = Math.Clamp(track.Gain, 0f, 1f);
             _midiRecordChannelFilter = entry.Vst3MidiChannel;
             _midiRecordNodeId = id;
@@ -579,8 +590,27 @@ internal sealed partial class WebShellController
                 return;
             }
 
-            long relative = Math.Max(0, now - _midiRecordStartTick) *
-                AudioEngineConfig.SampleRate / 1000;
+            long relative;
+            if (_midiRecordLimitSample > 0)
+            {
+                long playhead = _timeline?.PlayheadSample ?? 0;
+                if (playhead >= _midiRecordLimitSample ||
+                    playhead < _midiRecordLastPlayhead)
+                {
+                    RequestMidiRecordStop(
+                        Math.Max(1, _midiRecordLimitSample - _midiRecordStartSample));
+                    return;
+                }
+
+                _midiRecordLastPlayhead = playhead;
+                relative = Math.Max(0, playhead - _midiRecordStartSample);
+            }
+            else
+            {
+                long playhead = _timeline?.PlayheadSample ?? 0;
+                relative = Math.Max(0, playhead - _midiRecordStartSample);
+            }
+
             switch (message.Kind)
             {
                 case MidiInputKind.Note:
@@ -672,6 +702,24 @@ internal sealed partial class WebShellController
         });
     }
 
+    private void RequestMidiRecordStop(long endRelative)
+    {
+        if (Interlocked.Exchange(ref _midiRecordStopRequested, 1) != 0)
+        {
+            return;
+        }
+
+        _midiRecordEndOverride = Math.Max(1, endRelative);
+        try
+        {
+            _window.Dispatcher.BeginInvoke(new Action(StopMidiRecord));
+        }
+        catch
+        {
+            StopMidiRecord();
+        }
+    }
+
     private void StopMidiRecord()
     {
         if (!_midiRecordActive)
@@ -682,17 +730,29 @@ internal sealed partial class WebShellController
         _midiRecordActive = false;
         string nodeId = _midiRecordNodeId ?? "";
         long start = _midiRecordStartSample;
+        long endOverride = _midiRecordEndOverride;
         _midiRecordNodeId = null;
         _midiRecordGate = 1f;
         _midiRecordChannelFilter = -1;
+        _midiRecordLimitSample = -1;
+        _midiRecordEndOverride = 0;
+        _midiRecordLastPlayhead = 0;
+        Interlocked.Exchange(ref _midiRecordStopRequested, 0);
 
         List<TimelineMidiNote> notes = new();
         List<TimelineMidiControllerEvent> controllers = new();
         List<TimelineMidiPitchBendEvent> pitchBends = new();
         lock (_midiRecordLock)
         {
-            long end = Math.Max(0, Environment.TickCount64 - _midiRecordStartTick) *
-                AudioEngineConfig.SampleRate / 1000;
+            long end = endOverride > 0
+                ? endOverride
+                : Math.Max(0, (_timeline?.PlayheadSample ?? 0) - start);
+            if (end <= 0)
+            {
+                end = Math.Max(0, Environment.TickCount64 - _midiRecordStartTick) *
+                    AudioEngineConfig.SampleRate / 1000;
+            }
+
             foreach (var held in _midiRecordHeld)
             {
                 AddRecordedMidiNote(
@@ -747,7 +807,14 @@ internal sealed partial class WebShellController
 
         long beat = Math.Max(1, (long)Math.Round(
             AudioEngineConfig.SampleRate * 60.0 / Math.Max(20.0, _timeline.Project.Tempo)));
-        length = Math.Max(beat, ((length + beat - 1) / beat) * beat);
+        if (endOverride > 0)
+        {
+            length = Math.Max(1, Math.Max(length, endOverride));
+        }
+        else
+        {
+            length = Math.Max(beat, ((length + beat - 1) / beat) * beat);
+        }
         if (!_timeline.AddMidiClip(
                 track.Id, start, length, $"{entry.Title} MIDI", notes,
                 controllers, pitchBends, out string error))
@@ -790,7 +857,7 @@ internal sealed partial class WebShellController
 
     private void PreviewInstrumentNote(string id, int note, int velocity, int durationMs)
     {
-        if (_disposed || !_timelineInstruments.TryGetValue(id, out var instrument))
+        if (_disposed || !_timelineInstruments.TryGetValue(id, out var instruments))
         {
             return;
         }
@@ -822,22 +889,28 @@ internal sealed partial class WebShellController
 
         try
         {
-            instrument.EnqueueMidi(0x90, (byte)clampedNote, (byte)clampedVelocity);
+            foreach (var instrument in instruments)
+            {
+                instrument.EnqueueMidi(0x90, (byte)clampedNote, (byte)clampedVelocity);
+            }
         }
         catch
         {
         }
 
-        _ = ReleasePreviewNoteAsync(instrument, clampedNote, clampedDuration);
+        _ = ReleasePreviewNoteAsync(instruments, clampedNote, clampedDuration);
     }
 
     private static async Task ReleasePreviewNoteAsync(
-        IVst3Processor instrument, int note, int durationMs)
+        IVst3Processor[] instruments, int note, int durationMs)
     {
         try
         {
             await Task.Delay(durationMs).ConfigureAwait(false);
-            instrument.EnqueueMidi(0x80, (byte)note, 0);
+            foreach (var instrument in instruments)
+            {
+                instrument.EnqueueMidi(0x80, (byte)note, 0);
+            }
         }
         catch
         {

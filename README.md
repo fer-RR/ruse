@@ -56,9 +56,11 @@ download them.
 
 ### Effects and plugins
 
-- **63 built-in effects**, including EQ and filters, dynamics, gates,
+- **67 built-in effects**, including EQ and filters, dynamics, gates,
   saturation, pitch and auto-tune, vocoder, delays, reverbs, convolution and
   character processors.
+- Optional **DeepFilterNet3** full-band speech cleanup, **RNNoise**, and
+  Signalsmith Stretch pitch shifting.
 - VST3 effects **and instruments**, hosted in a separate process so a plugin
   crash cannot close Ruse.
 - Save and load plugin presets, and open plugin editors on top of the app.
@@ -214,7 +216,7 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 
 - [Backlog](docs/BACKLOG.md)
 - [Control API](docs/CONTROL-API.md)
-- [Release notes](docs/RELEASE-0.9.23.md)
+- [Release notes](docs/RELEASE-0.9.24.md)
 - [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 ## Contributing

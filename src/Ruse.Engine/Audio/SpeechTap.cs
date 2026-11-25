@@ -28,12 +28,14 @@ public sealed class SpeechTap
     private float _z2B;
     private float _level;
     private long _totalSamples;
+    private long _droppedSamples;
     private long _generation;
     private long _lastAudioTick;
     private long _lastWriteTick;
 
     public float Level => Volatile.Read(ref _level);
     public long TotalSamples => Volatile.Read(ref _totalSamples);
+    public long DroppedSamples => Volatile.Read(ref _droppedSamples);
     public long Generation => Volatile.Read(ref _generation);
     public long LastAudioTick => Volatile.Read(ref _lastAudioTick);
     public long LastWriteTick => Volatile.Read(ref _lastWriteTick);
@@ -44,7 +46,11 @@ public sealed class SpeechTap
         if (frames <= 0) return;
         int channels = Math.Max(1, samples.Length / frames);
         if (samples.Length < frames * channels) return;
-        if (!Monitor.TryEnter(_lock)) return;
+
+        // Tap processing runs on the tap worker, not the audio render thread.
+        // Block briefly instead of dropping an entire audio block: losing a
+        // block loses speech and desynchronizes the VAD timeline.
+        Monitor.Enter(_lock);
 
         try
         {
@@ -99,6 +105,7 @@ public sealed class SpeechTap
         {
             _read = (_read + 1) % Capacity;
             _count--;
+            _droppedSamples++;
         }
 
         _buffer[_write] = sample;
@@ -153,6 +160,7 @@ public sealed class SpeechTap
             _phase = 0;
             _z1A = _z2A = _z1B = _z2B = 0;
             _totalSamples = 0;
+            _droppedSamples = 0;
             _generation++;
             Volatile.Write(ref _level, 0f);
             Volatile.Write(ref _lastAudioTick, 0L);

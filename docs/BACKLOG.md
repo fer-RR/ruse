@@ -2,6 +2,162 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Effects quality pass - 2026-11-25
+
+- [x] Added **Plate reverb**: diffused, modulated eight-line FDN with predelay,
+  size, decay, damping, diffusion, modulation, width and mix.
+- [x] Replaced the NAudio compressor with a stereo-linked feed-forward design:
+  soft knee, peak/RMS detector, sidechain high-pass, optional lookahead and
+  the existing preset parameter names.
+- [x] Dropped Zita-Rev1 from consideration: it is GPL-2.0 and conflicts with
+  the donationware constraint. The clean-room plate keeps the reverb work
+  permissive.
+- [x] Added **RNNoise** as a built-in effect (BSD-3 native model, MIT wrapper),
+  with 10 ms frame latency and a dry/wet mix.
+- [x] Added **Pitch shift (Stretch)** using the MIT Signalsmith Stretch native
+  wrapper, with pitch, formant and mix controls.
+- [x] Timeline clip stretch now uses Signalsmith Stretch directly, with the
+  phase-vocoder resample path as a fallback.
+- [x] Added an optional **DeepFilterNet3** pack: pinned runtime/model download,
+  native 48 kHz speech cleanup, 40 ms latency, install/remove UI and a node
+  warning when the model is absent. Catalog is 67.
+- [ ] Revisit the remaining NAudio dynamics/modulation types after listening to
+  the new native voice path.
+- [ ] Benign signed-ID watermark research (not started).
+
+## Dubbing latency + speech runtime - 2026-11-25
+
+- [x] `Speech latency` setting with `Balanced` and `Dubbing (faster)` modes.
+  Dubbing shortens VAD pre-roll/hangover/max segment and tightens the ASR, MT
+  and TTS thread budget.
+- [x] Persistent isolated TTS host (`--serve`): the Supertonic model stays loaded
+  across clauses and speak commands instead of reloading per request. Selecting
+  the model warms the host in the background; a warm first clause measured
+  477 ms after an 867 ms model load.
+- [x] Qwen translation receives the previous source/translation as context;
+  translation memory still handles exact repeats.
+- [x] `ruse.log` now records speech ASR, MT and TTS latency, including first
+  clause time.
+- [x] Hidden telemetry polls at 250 ms in dubbing mode so background TTS does not
+  wait a full second.
+- Validation: 0-warning build, regression 19/19, Web UI 70/70; persistent host
+  smoke-tested with warmup and two sequential Supertonic requests; app
+  `--tts-test` PASS.
+- [ ] Streaming ASR/commit controller, word-level dubbing scheduler, and any
+  model stack with non-donationware-compatible licensing.
+
+## Quick wins applied — 2026-11-24
+
+- [x] UI hot paths: idle playhead posts stop when paused; node volume and
+  parameter sliders coalesce at 20 Hz with a final flush; language dictionaries
+  load per-language instead of one eager 575 KB chunk; `<html lang>` follows the
+  interface language; WebView2 drops to the low-memory target when hidden.
+- [x] Whisper output filter: no-speech/low-confidence and repeated 4-gram
+  hallucinations are dropped, with a regression check.
+- [x] MIDI edges: note-offs at an exact clip end now schedule, generator tracks
+  panic when muted/soloed/gained out, timeline MIDI honors the node channel
+  filter, and every VST3 processor in a node receives MIDI (live, timeline and
+  preview).
+- [x] Timeline audio: 1 ms declick at clip edges, 2 ms gain smoothing for
+  generator/instrument tracks, and offline bounce/freeze now applies effect
+  automation and writes the exact requested length.
+- Validation: 0-warning build, regression 19/19, Web UI 70/70.
+
+## Phase 0/1 continuation — 2026-11-24
+
+- [x] Audio-thread publication: live gain/pan/delay/mute fields are volatile,
+  mixer-group state publishes one immutable snapshot, and VST3 MIDI uses
+  separate render and UI single-producer rings (merged by sample offset).
+- [x] VST3 timeline transport: play/pause/stop/seek/tempo now update tempo and
+  transport state on all VST3 processors in transport-following nodes. PPQ,
+  bar/beat and time signature remain blocked by the OwnAudioVst API.
+- [x] MIDI learn accepts pitch bend (14-bit normalized) and persists it as
+  `bend`; a regression check covers bind/apply.
+- [x] TTS: mono TTS output now uses the 63-tap polyphase converter with a
+  drained flush; streaming Kokoro/Piper downloads run model preflight; batch
+  playback keeps a bounded two-clause synthesis runway to avoid silent gaps.
+- [x] Count-in: recording disk preflight now happens before the count, leaving
+  only recorder setup between the last click and the start.
+- [x] Speech reliability: `SpeechTap` waits for its consumer lock instead of
+  dropping a whole block, and continuous speech longer than 15 s now splits at
+  the quietest 32 ms frame in the last 2 s instead of a fixed sample. Dropped
+  tap samples now advance VAD timestamps so captions stay aligned.
+- [x] Count-in startup: routing, outputs and generator sources are prepared
+  before the count, so the last click is followed by recorder setup only.
+- [x] UI: the generic parameter list is memoized separately from node telemetry,
+  so 10 Hz meters no longer re-render every parameter control.
+- [x] MIDI learn: NRPN (CC 99/98/6/38) is bound as a 14-bit address/value and
+  persists as `nrpn`.
+- Deferred/architectural: word timestamps/captions, React Compiler, visualizer
+  DPR, relative-encoder and takeover learn, app-side output SRC/ASIO, AEC,
+  persistent Piper, and grid-phased count-in (the metronome is free-running).
+
+## TTS improvements — 2026-11-24
+
+- [x] Fast-start, sentence-aware chunk planning (`SpeechText.TtsClauses`): long
+  sentences start with a short natural chunk (<=40 chars) and later chunks stay
+  up to 140 chars; short sentences remain whole for prosody.
+- [x] Streaming Kokoro/Piper and batch TTS use the planner, reducing host calls
+  and time-to-first-audio.
+- [x] Kokoro/Piper prewarm when a TTS node is added or its model is selected.
+- [x] Normalized CJK punctuation handling in `SpeechText` with escaped code
+  points instead of mojibake-prone literals.
+- [x] TTS language support: per-node Auto/English/Português/Español/Français/
+  Deutsch/Italiano/日本語/한국어/简体中文 selection, heuristic auto-detection,
+  persisted in presets/history, and a guard when the chosen model cannot speak
+  the language.
+- [x] Supertonic receives `GenerationConfig.extra["lang"]` (previously always
+  defaulted to English), which fixes Portuguese and the other 30 languages.
+- [x] Kokoro streaming exposes Portuguese voices (`pf_dora`, `pm_alex`,
+  `pm_santa`) plus Spanish/French/Italian/Japanese/Chinese/Hindi defaults and
+  auto-selects a matching voice when the language changes.
+- [x] Voice/language polish: changing language or model immediately syncs and
+  clamps the voice, unsupported languages reset to Auto, and the UI only lists
+  languages the selected model supports.
+- Validation: 0-warning build, regression 19/19, Web UI 70/70.
+
+## Startup lazy loading — 2026-11-24
+
+- [x] Effect metadata is no longer built by instantiating all ~63 processors at
+  startup. It is built in the background on the first chain-editor open, cached,
+  and created probe instances are disposed.
+- [x] Vulkan probing and GPU native configuration run only when GPU use is
+  enabled; CPU-only sessions skip Vulkan. LLama native config is initialized on
+  the first translation model load.
+- [x] VST3 scanning no longer runs at startup. The VST3 section starts collapsed
+  and scans when expanded; the explicit rescan/refresh buttons still force it.
+- [x] MIDI hot-plug monitoring starts only while MIDI input is enabled.
+- [x] Application, sample and media scans warm on first sidebar hover/focus;
+  periodic app scans wait until then unless Follow playing apps is enabled.
+- [x] Routing warms the application catalog when application sources exist, and
+  searching the library requests a VST3 scan.
+- [x] Timeline context menus measure their rendered size, clamp inside the
+  viewport, and scroll only when taller than the window.
+- [x] Coverage: context-menu clamping, deferred effect probes, on-demand effect
+  parameter build, deferred VST3 scan, and the default-collapsed VST3 section.
+- [x] Instrument gating: a VST3 instrument stays live while the timeline is
+  stopped even if it owns MIDI tracks; removing the last generator track now
+  restores its gate instead of leaving it muted.
+- Validation: 0-warning build, regression 19/19, Web UI 70/70.
+
+
+## Phase 2 progress — 2026-11-24
+
+- [x] Streaming translation: Qwen tokens are published to the existing
+  translated-partial slot at ~12 Hz (80 ms), anti-prompt markers are trimmed,
+  and the final text still goes through `CleanTranslation`.
+- [x] Offline render parity: timeline bounce/freeze now clones VST3 effects and
+  instruments into isolated hosts running synchronous offline mode, schedules
+  MIDI clips to those instruments, applies instrument gates and automation, and
+  trims the master chain latency. MIDI clips no longer require a separate bake.
+- [x] Loop-aware MIDI recording: event positions now come from the timeline
+  playhead instead of wall clock, and recording auto-finalizes at the loop end
+  (one pass) from the MIDI thread via the dispatcher.
+- Remaining Phase 2 work is architectural: timeline disk streaming, sub-block
+  live MIDI timing, streaming Whisper partials, overdub across multiple loop
+  passes, better time-stretch, Windows MIDI Services, and app-side output
+  SRC/ASIO.
+
 ## Processing Sound review (2026-11-18)
 
 - [x] Reviewed all six Processing Sound effects and JSyn sources. No

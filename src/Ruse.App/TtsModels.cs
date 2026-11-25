@@ -34,6 +34,13 @@ internal static class TtsModels
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly HttpClient Http = CreateHttpClient();
 
+    internal static readonly string[] KokoroStreamingVoices =
+    {
+        "af_heart", "af_bella", "am_michael",
+        "pf_dora", "pm_alex", "pm_santa",
+        "ef_dora", "ff_siwis", "if_sara", "jf_alpha", "zf_xiaobei", "hf_alpha",
+    };
+
     public static IReadOnlyList<TtsModel> All { get; } = new[]
     {
         new TtsModel(
@@ -68,7 +75,7 @@ internal static class TtsModels
             "",
             "",
             Array.Empty<string>(),
-            new[] { "af_heart", "af_bella", "am_michael" },
+            KokoroStreamingVoices,
             "MIT wrapper / Apache 2.0 model",
             "Segment-streaming Kokoro; downloads on first use."),
         new TtsModel(

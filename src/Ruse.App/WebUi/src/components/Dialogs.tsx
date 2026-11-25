@@ -378,6 +378,9 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
   const optimizer = useAudioOptimizer();
   const optimizerBusy = optimizer.state.status === 'running';
   const updateBusy = updates.state.status === 'checking' || updates.state.status === 'downloading' || updates.state.status === 'applying';
+  useEffect(() => {
+    if (tab === 'audio') send('vst3-scan-if-needed');
+  }, [tab]);
   useEffect(() => setTab(initialTab), [initialTab]);
   useEffect(() => setGlossaryDraft(settings.translationGlossary ?? ''), [settings.translationGlossary]);
   const installed = settings.transcriberModels.filter(model => model.installed);
@@ -453,6 +456,13 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
               title="Transcribe speech"
               summary={`${t('{count} installed', { count: settings.installedModelsCount ?? installed.length })} / ${settings.installedModelsSize ?? '0 MB'}`}
             >
+              <label className="setting-row">
+                <span><strong>{t('Speech latency')}</strong><small>{t('Lower latency commits speech sooner and uses a tighter thread budget.')}</small></span>
+                <select value={settings.speechLatencyMode === 'dubbing' ? 'dubbing' : 'balanced'} onChange={event => onChange({ ...settings, speechLatencyMode: event.target.value })}>
+                  <option value="balanced">{t('Balanced')}</option>
+                  <option value="dubbing">{t('Dubbing (faster)')}</option>
+                </select>
+              </label>
               <label className="setting-row">
                 <span><strong>{t('Default speech model')}</strong><small>{t('Used by new Transcriber nodes; each node can override it.')}</small></span>
                 {installed.length > 0
@@ -565,6 +575,31 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
               </div>
               {settings.voskDownload && (
                 <p className="settings-note">{settings.voskDownload.phase} {settings.voskDownload.percent}% {settings.voskDownload.message}</p>
+              )}
+            </SettingsSection>
+            <SettingsSection
+              title="DeepFilterNet (optional)"
+              summary={settings.deepFilterNetInstalled ? (settings.deepFilterNetSize || t('Installed')) : t('Not installed')}
+            >
+              <p className="settings-note">
+                {t('Full-band neural speech cleanup for noisy voice routes. Speech only; adds about 40 ms latency.')}
+              </p>
+              <div className="settings-actions">
+                <button
+                  className="tool-button"
+                  onClick={() => send('deepfilternet-download')}
+                  disabled={settings.deepFilterNetInstalled || settings.deepFilterNetDownload?.phase === 'downloading'}
+                >
+                  <Download size={14} /> {t('Install DeepFilterNet model')}
+                </button>
+                {settings.deepFilterNetInstalled && (
+                  <button className="tool-button" onClick={() => send('deepfilternet-delete')}>{t('Delete')}</button>
+                )}
+              </div>
+              {settings.deepFilterNetDownload && (
+                <p className="settings-note">
+                  {settings.deepFilterNetDownload.phase} {settings.deepFilterNetDownload.percent}% {settings.deepFilterNetDownload.message}
+                </p>
               )}
             </SettingsSection>
           </>

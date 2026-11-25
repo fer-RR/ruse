@@ -35,6 +35,12 @@ the Ruse installer or portable ZIP.
   https://github.com/snakers4/silero-vad
 - **NAudio, NAudio.Core, NAudio.Midi, NAudio.Wasapi, NAudio.WinMM** —
   Copyright (c) Mark Heath. https://github.com/naudio/NAudio
+- **YellowDogMan.RRNoise.NET** — Copyright (c) Yellow Dog Man Studios S.r.o.
+  MIT wrapper for RNNoise. https://github.com/Yellow-Dog-Man/RNNoise.Net
+- **Signalsmith Stretch and SignalsmithStretch-CS** — Copyright (c) 2022
+  Geraint Luff / Signalsmith Audio Ltd.; C# wrapper by Estrol.
+  MIT. https://github.com/Signalsmith-Audio/signalsmith-stretch,
+  https://github.com/Estrol/signalsmith-stretch-cs
 - **Microsoft .NET runtime packages** — Microsoft.Bcl.AsyncInterfaces,
   Microsoft.Bcl.Memory, Microsoft.Extensions.AI.Abstractions,
   System.Interactive.Async, System.Linq.Async, System.Numerics.Tensors.
@@ -61,6 +67,8 @@ the Ruse installer or portable ZIP.
   declarations used at build time. https://github.com/DefinitelyTyped/DefinitelyTyped
 - **Whisper model files** — converted from OpenAI Whisper weights under the MIT
   licence.
+
+- **DeepFilterNet / deepfilternet-slim** - Copyright (c) Hendrik Schroter and contributors; slim runtime packaging by samwell. MIT OR Apache-2.0. Downloaded separately when the optional voice model is installed. https://github.com/Rikorose/DeepFilterNet
 
 The MIT licence text is reproduced below and in `LICENSES/MIT.txt`.
 
@@ -107,6 +115,9 @@ THIS SOFTWARE.
 - **Google.Protobuf** — Copyright (c) Google Inc.
   https://github.com/protocolbuffers/protobuf
 - **d3-ease** — Copyright (c) Mike Bostock. https://github.com/d3/d3-ease
+- **RNNoise** — Copyright (c) 2017 Mozilla, 2007-2017 Jean-Marc Valin,
+  2005-2017 Xiph.Org Foundation, 2003-2004 Mark Borgerding.
+  https://github.com/xiph/rnnoise
 
 See `LICENSES/BSD-3-Clause.txt`.
 

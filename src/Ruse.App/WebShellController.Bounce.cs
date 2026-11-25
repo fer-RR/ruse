@@ -19,6 +19,9 @@ internal sealed partial class WebShellController
         public required OutputNode Output { get; init; }
         public bool SkippedVst3 { get; set; }
         public bool SkippedProcessor { get; set; }
+        public List<IsolatedVst3Processor> Vst3Processors { get; } = new();
+        public List<ModifierNode> Modifiers { get; } = new();
+        public int LatencyFrames { get; set; }
         public double TailSeconds { get; set; } = 2.0;
         public long StartSample { get; set; }
         public long EndSample { get; set; } = -1;
@@ -40,6 +43,40 @@ internal sealed partial class WebShellController
 
             // Let delay and reverb tails finish naturally.
             length += (long)Math.Round(Math.Clamp(TailSeconds, 0, 30) * AudioEngineConfig.SampleRate);
+
+            foreach (var vst in Vst3Processors)
+            {
+                DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+                while (!vst.IsReady && vst.Error == null && DateTime.UtcNow < deadline)
+                {
+                    Thread.Sleep(50);
+                }
+
+                if (!vst.IsReady)
+                {
+                    error = $"{vst.PluginName} did not load for the offline render.";
+                    return false;
+                }
+
+                vst.SetTempo(Math.Clamp(Timeline.Project.Tempo, 20.0, 300.0));
+                vst.SetTransportState(true);
+                vst.ResetTransportPosition();
+            }
+
+            int latencyFrames = 0;
+            foreach (var modifier in Modifiers)
+            {
+                int chain = 0;
+                foreach (var processor in modifier.Processors)
+                {
+                    chain += Math.Max(0, processor.LatencySamples);
+                }
+
+                latencyFrames = Math.Max(latencyFrames, chain);
+            }
+
+            LatencyFrames = Math.Min(latencyFrames, AudioEngineConfig.SampleRate);
+            length += LatencyFrames;
             Timeline.SetLoop(null, null);
             Timeline.Seek(start);
             Timeline.Play();
@@ -54,6 +91,7 @@ internal sealed partial class WebShellController
                     path, new WaveFormat(AudioEngineConfig.SampleRate, 24, channels));
                 long position = 0;
                 long lastProgress = -1;
+                int skip = LatencyFrames;
                 while (position < length)
                 {
                     if (CancelToken.IsCancellationRequested)
@@ -68,7 +106,21 @@ internal sealed partial class WebShellController
                         Array.Clear(output, read, output.Length - read);
                     }
 
-                    writer.WriteSamples(output, 0, output.Length);
+                    int writeFrames = (int)Math.Min(blockFrames, length - position);
+                    int writeOffset = 0;
+                    if (skip > 0)
+                    {
+                        int drop = Math.Min(skip, writeFrames);
+                        skip -= drop;
+                        writeOffset = drop;
+                        writeFrames -= drop;
+                    }
+
+                    if (writeFrames > 0)
+                    {
+                        writer.WriteSamples(output, writeOffset * channels, writeFrames * channels);
+                    }
+
                     position += blockFrames;
                     long progress = (long)(Math.Clamp(position / (double)length, 0, 1) * 100);
                     if (progress != lastProgress)
@@ -270,6 +322,8 @@ internal sealed partial class WebShellController
             }
 
             var modifiers = new Dictionary<string, ModifierNode>(StringComparer.Ordinal);
+            var processorMaps = new Dictionary<string, Dictionary<int, int>>(StringComparer.Ordinal);
+            var instrumentClones = new Dictionary<string, IsolatedVst3Processor>(StringComparer.Ordinal);
             foreach (var live in _nodes.Values.Where(entry => entry.Modifier != null))
             {
                 var sourceModifier = live.Modifier!;
@@ -280,12 +334,42 @@ internal sealed partial class WebShellController
                     Send = sourceModifier.Send,
                 };
 
-                foreach (var processor in sourceModifier.Processors)
+                var processorMap = new Dictionary<int, int>();
+                processorMaps[live.Id] = processorMap;
+                for (int index = 0; index < sourceModifier.Processors.Count; index++)
                 {
+                    var processor = sourceModifier.Processors[index];
                     if (processor is ITapProcessor) continue;
-                    if (processor is IVst3Processor)
+                    if (processor is IVst3Processor vst)
                     {
-                        bounce.SkippedVst3 = true;
+                        if (!Vst3ProcessorFactory.IsTrustedIdentifier(vst.Identifier))
+                        {
+                            bounce.SkippedVst3 = true;
+                            continue;
+                        }
+
+                        try
+                        {
+                            var clone = new IsolatedVst3Processor(
+                                vst.Identifier,
+                                vst.CaptureStateBase64(),
+                                allowInstrument: vst.IsInstrument)
+                            {
+                                OfflineMode = true,
+                            };
+                            processorMap[index] = modifier.Processors.Count;
+                            modifier.Add(clone);
+                            bounce.Vst3Processors.Add(clone);
+                            if (vst.IsInstrument)
+                            {
+                                instrumentClones[live.Id] = clone;
+                            }
+                        }
+                        catch
+                        {
+                            bounce.SkippedVst3 = true;
+                        }
+
                         continue;
                     }
 
@@ -293,7 +377,11 @@ internal sealed partial class WebShellController
                     {
                         var clone = PresetSerializer.CreateProcessor(
                             PresetSerializer.SerializeProcessor(processor));
-                        if (clone != null) modifier.Add(clone);
+                        if (clone != null)
+                        {
+                            processorMap[index] = modifier.Processors.Count;
+                            modifier.Add(clone);
+                        }
                     }
                     catch
                     {
@@ -302,8 +390,73 @@ internal sealed partial class WebShellController
                 }
 
                 bounce.Graph.AddModifier(modifier);
+                bounce.Modifiers.Add(modifier);
                 modifiers[live.Id] = modifier;
             }
+
+            var automationTargets =
+                new Dictionary<(string NodeId, int ProcessorIndex, int ParameterIndex), AudioParameter>();
+            foreach (var track in bounce.Timeline.Project.Tracks)
+            {
+                foreach (var lane in track.Automation)
+                {
+                    if (lane.ProcessorIndex < 0 ||
+                        !processorMaps.TryGetValue(lane.TargetNodeId, out var processorMap) ||
+                        !processorMap.TryGetValue(lane.ProcessorIndex, out var cloneIndex) ||
+                        !modifiers.TryGetValue(lane.TargetNodeId, out var modifier) ||
+                        cloneIndex >= modifier.Processors.Count ||
+                        modifier.Processors[cloneIndex] is not IParameterizedProcessor parameterized ||
+                        lane.ParameterIndex < 0 ||
+                        lane.ParameterIndex >= parameterized.Parameters.Count)
+                    {
+                        continue;
+                    }
+
+                    automationTargets[(lane.TargetNodeId, lane.ProcessorIndex, lane.ParameterIndex)] =
+                        parameterized.Parameters[lane.ParameterIndex];
+                }
+            }
+
+            bounce.Timeline.ApplyAutomation =
+                (nodeId, processorIndex, parameterIndex, value) =>
+                {
+                    if (!automationTargets.TryGetValue(
+                            (nodeId, processorIndex, parameterIndex), out var parameter))
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        parameter.Set(Math.Clamp(value, parameter.Min, parameter.Max));
+                    }
+                    catch
+                    {
+                    }
+                };
+
+            bounce.Timeline.SendTimelineMidi = (nodeId, events, count) =>
+            {
+                if (!instrumentClones.TryGetValue(nodeId, out var instrument))
+                {
+                    return;
+                }
+
+                for (int i = 0; i < count; i++)
+                {
+                    var message = events[i];
+                    instrument.EnqueueMidi(
+                        message.Status, message.Data1, message.Data2, message.SampleOffset);
+                }
+            };
+            bounce.Timeline.ApplyGeneratorGate = (nodeId, gain) =>
+            {
+                if (instrumentClones.ContainsKey(nodeId) &&
+                    modifiers.TryGetValue(nodeId, out var instrumentModifier))
+                {
+                    instrumentModifier.TimelineGate = Math.Clamp(gain, 0f, 1f);
+                }
+            };
 
             foreach (var link in _links)
             {

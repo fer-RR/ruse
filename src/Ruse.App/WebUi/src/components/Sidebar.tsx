@@ -14,6 +14,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useI18n } from '../i18n';
 import { useReducedMotion } from '../useReducedMotion';
+import { LIBRARY_EXPANDED_KEY, loadExpandedSections } from '../libraryPrefs';
 import { catalogKey } from '../library';
 import { send } from '../bridge';
 import { useTitleActive } from '../telemetry';
@@ -181,21 +182,6 @@ interface Section {
 
 const LIBRARY_ORDER_KEY = 'ruse.librarySectionOrder.v3';
 const LIBRARY_HIDDEN_KEY = 'ruse.libraryHidden.v1';
-const LIBRARY_EXPANDED_KEY = 'ruse.libraryExpanded.v1';
-
-function loadExpandedSections(): Record<string, boolean> {
-  try {
-    const raw = localStorage.getItem(LIBRARY_EXPANDED_KEY);
-    const parsed = raw ? JSON.parse(raw) as unknown : null;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return Object.fromEntries(Object.entries(parsed as Record<string, unknown>)
-        .filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'));
-    }
-  } catch {
-  }
-
-  return {};
-}
 
 function loadHiddenItems(): Set<string> {
   try {
@@ -703,7 +689,7 @@ function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveform
   );
 }
 
-function Sidebar({ catalog, searchRef, aliases, usedDeviceIds, media, waveforms, onAdd, onRename, onDelete, onNewChain, onEditChain, onRescanPlugins }: {
+function Sidebar({ catalog, searchRef, aliases, usedDeviceIds, media, waveforms, onAdd, onRename, onDelete, onNewChain, onEditChain, onRescanPlugins, onEnsurePlugins, onWarmPanels }: {
   catalog: CatalogSnapshot;
   searchRef: RefObject<HTMLInputElement | null>;
   aliases: Record<string, string>;
@@ -716,6 +702,8 @@ function Sidebar({ catalog, searchRef, aliases, usedDeviceIds, media, waveforms,
   onNewChain: () => void;
   onEditChain: (item: CatalogItem) => void;
   onRescanPlugins: () => void;
+  onEnsurePlugins: () => void;
+  onWarmPanels: () => void;
 }) {
   const { t } = useI18n();
   const reducedMotion = useReducedMotion();
@@ -747,7 +735,20 @@ function Sidebar({ catalog, searchRef, aliases, usedDeviceIds, media, waveforms,
   useEffect(() => {
     localStorage.setItem(LIBRARY_EXPANDED_KEY, JSON.stringify(expanded));
   }, [expanded]);
-  useEffect(() => { send('media-scan'); }, []);
+  const panelsWarmed = useRef(false);
+  const warmPanels = useCallback(() => {
+    if (panelsWarmed.current) return;
+    panelsWarmed.current = true;
+    onWarmPanels();
+  }, [onWarmPanels]);
+  useEffect(() => {
+    if (expanded.plugins !== false && catalog.vst3Plugins.length === 0) {
+      onEnsurePlugins();
+    }
+  }, [expanded.plugins, catalog.vst3Plugins.length, onEnsurePlugins]);
+  useEffect(() => {
+    if (query.trim().length > 0) onEnsurePlugins();
+  }, [query, onEnsurePlugins]);
 
   useEffect(() => {
     localStorage.setItem(LIBRARY_HIDDEN_KEY, JSON.stringify([...hiddenKeys]));
@@ -1034,7 +1035,14 @@ function Sidebar({ catalog, searchRef, aliases, usedDeviceIds, media, waveforms,
       )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onSectionDragEnd}>
         <SortableContext items={visibleSectionIds} strategy={verticalListSortingStrategy}>
-          <div className="library-scroll" id="library-panel" role="tabpanel" aria-labelledby={`library-tab-${view}`}>
+          <div
+            className="library-scroll"
+            id="library-panel"
+            role="tabpanel"
+            aria-labelledby={`library-tab-${view}`}
+            onPointerEnter={warmPanels}
+            onFocusCapture={warmPanels}
+          >
             {visible.map(group => (
               <section className="library-group" key={group.title || 'all'}>
                 {group.title && <div className="group-title">{t(group.title)}</div>}
@@ -1055,6 +1063,7 @@ function Sidebar({ catalog, searchRef, aliases, usedDeviceIds, media, waveforms,
                       onToggle={() => {
                         const willExpand = isCollapsed;
                         setExpanded(current => ({ ...current, [key]: willExpand }));
+                        if (willExpand && key === 'plugins') onEnsurePlugins();
                       }}
                     >
                       {section.id === 'samples' && (

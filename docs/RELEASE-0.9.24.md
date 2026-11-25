@@ -1,9 +1,40 @@
-# Ruse 0.9.23
+# Ruse 0.9.24
 
 This release brings instruments and MIDI to the timeline. Play a VST3 instrument
 from a timeline track, record an audio take, record and edit MIDI clips in a
 piano roll, shape them with CC and pitch bend, and print them to audio. Every
 recording can start after a metronome count-in.
+
+## Speech and dubbing
+
+- A new `Speech latency` setting adds a `Dubbing (faster)` profile. It shortens
+  the VAD hangover and maximum segment and gives speech models a tighter thread
+  budget so ASR, translation and TTS do not compete for every core.
+- The isolated Supertonic host now stays loaded between clauses and speak
+  commands, so repeated dubbing does not pay a model load each time. Selecting
+  the model warms it in the background.
+- Qwen translation uses the previous source and translation as context, which
+  keeps pronouns, names and tone consistent across consecutive lines.
+- `ruse.log` records ASR, translation and TTS timing, including first-clause
+  latency, for diagnosing slow routes.
+
+## Effects
+
+- Added **Plate reverb**, a diffused and modulated feedback-delay-network tank
+  with predelay, size, decay, damping, diffusion, modulation, width and mix.
+- The **Compressor** now has soft knee, peak/RMS detection, a sidechain
+  high-pass, optional lookahead and the same parameter names as before, so old
+  presets still load.
+- Added **RNNoise**, a neural voice-noise suppressor with a dry/wet mix and
+  10 ms frame latency.
+- Added **Pitch shift (Stretch)** using Signalsmith Stretch, with pitch, formant
+  and mix controls. The original phase-vocoder pitch shifter remains for
+  lower-latency use.
+- Timeline clip stretching now uses Signalsmith Stretch directly, with the
+  phase-vocoder resample path as a fallback.
+- Added optional **DeepFilterNet3** full-band speech cleanup. The runtime and
+  model are downloaded separately, pinned by SHA-256; no audio leaves the PC.
+- Existing Freeverb and room reverb types remain available for compatibility.
 
 ## Instruments on the timeline
 
@@ -59,4 +90,4 @@ recording can start after a metronome count-in.
 
 ## Validation
 
-- 0-warning build, regression 19/19, Web UI 62/62.
+- 0-warning build, regression 19/19, Web UI 70/70.

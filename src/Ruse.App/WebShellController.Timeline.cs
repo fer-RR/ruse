@@ -14,7 +14,7 @@ internal sealed partial class WebShellController
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string NodeId, int ProcessorIndex, int ParameterIndex), AudioParameter> _timelineAutomationTargets = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SourceNode> _generatorSources = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ModifierNode> _modifierNodes = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IVst3Processor> _timelineInstruments = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IVst3Processor[]> _timelineInstruments = new();
     private readonly System.Threading.Channels.Channel<TimelineAutomationWrite> _timelineAutomationQueue =
         System.Threading.Channels.Channel.CreateBounded<TimelineAutomationWrite>(
             new System.Threading.Channels.BoundedChannelOptions(256)
@@ -47,6 +47,10 @@ internal sealed partial class WebShellController
     private volatile string? _midiRecordNodeId;
     private long _midiRecordStartTick;
     private long _midiRecordStartSample;
+    private long _midiRecordLimitSample = -1;
+    private long _midiRecordEndOverride;
+    private long _midiRecordLastPlayhead;
+    private int _midiRecordStopRequested;
     private float _midiRecordGate = 1f;
     private int _midiRecordChannelFilter = -1;
     private volatile string? _previewNodeId;
@@ -75,6 +79,8 @@ internal sealed partial class WebShellController
     private int _timelineCountInBeats = 4;
     private bool _timelineCountInOnRecord;
     private CancellationTokenSource? _timelineCountInCancel;
+    private long _lastPlayheadSample = long.MinValue;
+    private bool _lastPlayheadPlaying;
 
     private readonly record struct TimelineAutomationWrite(
         string NodeId, int ProcessorIndex, int ParameterIndex, float Value);
@@ -91,7 +97,8 @@ internal sealed partial class WebShellController
         _timeline.ApplyAutomation = ApplyTimelineAutomation;
         _timeline.ApplyGeneratorGate = ApplyGeneratorGate;
         _timeline.SendTimelineMidi = ApplyTimelineMidi;
-        _timeline.MidiPanic = ApplyTimelineMidiPanic;
+        _timeline.MidiPanic = ApplyTimelineMidiPanicRealtime;
+        _timeline.MidiTrackPanic = ApplyTimelineMidiTrackPanicRealtime;
         _graph.Timeline = _timeline;
         StartTimelineAutomationWorker();
     }
@@ -138,6 +145,15 @@ internal sealed partial class WebShellController
 
     private void ApplyGeneratorGate(string nodeId, float gain)
     {
+        // An instrument is a live node when the timeline is stopped: it should
+        // still respond to the controller even if it owns timeline tracks.
+        if (!(_timeline?.IsPlayingNow ?? false) &&
+            _timelineInstruments.TryGetValue(nodeId, out var instruments) &&
+            instruments.Any(instrument => instrument.IsInstrument))
+        {
+            gain = 1f;
+        }
+
         // An instrument take needs the node open regardless of clip boundaries,
         // so the performance is captured even if it starts outside a clip. Keep
         // the track fader so the baked clip matches the monitored level.
@@ -174,24 +190,71 @@ internal sealed partial class WebShellController
     private void ApplyTimelineMidi(
         string nodeId, TimelineService.TimelineMidiEvent[] events, int count)
     {
-        if (!_timelineInstruments.TryGetValue(nodeId, out var instrument))
+        if (!_timelineInstruments.TryGetValue(nodeId, out var instruments))
         {
             return;
         }
 
+        int channelFilter = _nodes.TryGetValue(nodeId, out var entry)
+            ? entry.Vst3MidiChannel
+            : -1;
         for (int i = 0; i < count; i++)
         {
             var message = events[i];
-            instrument.EnqueueMidi(
-                message.Status, message.Data1, message.Data2, message.SampleOffset);
+            if (channelFilter >= 0 && (message.Status & 0x0F) != channelFilter)
+            {
+                continue;
+            }
+
+            foreach (var instrument in instruments)
+            {
+                instrument.EnqueueMidiRealtime(
+                    message.Status, message.Data1, message.Data2, message.SampleOffset);
+            }
+        }
+    }
+
+    private void ApplyTimelineMidiTrackPanic(string nodeId)
+    {
+        if (_timelineInstruments.TryGetValue(nodeId, out var instruments))
+        {
+            foreach (var instrument in instruments)
+            {
+                SendAllNotesOff(instrument);
+            }
+        }
+    }
+
+    private void ApplyTimelineMidiTrackPanicRealtime(string nodeId)
+    {
+        if (_timelineInstruments.TryGetValue(nodeId, out var instruments))
+        {
+            foreach (var instrument in instruments)
+            {
+                SendAllNotesOff(instrument, realtime: true);
+            }
         }
     }
 
     private void ApplyTimelineMidiPanic()
     {
-        foreach (var instrument in _timelineInstruments.Values)
+        foreach (var instruments in _timelineInstruments.Values)
         {
-            SendAllNotesOff(instrument);
+            foreach (var instrument in instruments)
+            {
+                SendAllNotesOff(instrument);
+            }
+        }
+    }
+
+    private void ApplyTimelineMidiPanicRealtime()
+    {
+        foreach (var instruments in _timelineInstruments.Values)
+        {
+            foreach (var instrument in instruments)
+            {
+                SendAllNotesOff(instrument, realtime: true);
+            }
         }
     }
 
@@ -646,6 +709,24 @@ internal sealed partial class WebShellController
             return;
         }
 
+        PrepareTimelinePlayback();
+        _timeline.Play();
+        SyncTimelineVst3Transport(reset: _timeline.PlayheadSample == 0);
+        PublishTimeline(false);
+    }
+
+    /// <summary>
+    /// Starts routing, timeline sources and generator sources without moving
+    /// the transport. Called before a count-in so the final beat is not
+    /// followed by a slow startup.
+    /// </summary>
+    private void PrepareTimelinePlayback()
+    {
+        if (_timeline == null)
+        {
+            return;
+        }
+
         foreach (var output in _graph.Outputs)
         {
             DisableNativeOnSharedOutput(output);
@@ -691,7 +772,7 @@ internal sealed partial class WebShellController
             }
         }
 
-        foreach (var track in _timeline!.Project.Tracks.Where(track => !string.IsNullOrWhiteSpace(track.GeneratorNodeId)))
+        foreach (var track in _timeline.Project.Tracks.Where(track => !string.IsNullOrWhiteSpace(track.GeneratorNodeId)))
         {
             if (_nodes.TryGetValue(track.GeneratorNodeId!, out var generator) &&
                 generator.Source != null && !generator.Source.IsRunning)
@@ -701,9 +782,42 @@ internal sealed partial class WebShellController
         }
 
         Ruse.App.Diagnostics.AppLog.Info(
-            $"Timeline sources={timelineSources.Length}, running={timelineSources.Count(source => source.IsRunning)}.");
-        _timeline!.Play();
-        PublishTimeline(false);
+            $"Timeline prepared: sources={timelineSources.Length}, running={timelineSources.Count(source => source.IsRunning)}.");
+    }
+
+    private void SyncTimelineVst3Transport(bool reset)
+    {
+        if (_disposed || _timeline == null)
+        {
+            return;
+        }
+
+        double bpm = Math.Clamp(_timeline.Project.Tempo, 20.0, 300.0);
+        bool playing = _timeline.IsPlaying;
+        foreach (var entry in _nodes.Values)
+        {
+            if (entry.Modifier == null || !entry.Vst3TransportEnabled)
+            {
+                continue;
+            }
+
+            foreach (var processor in entry.Modifier.Processors.OfType<IVst3Processor>())
+            {
+                try
+                {
+                    processor.SetTempo(bpm);
+                    if (reset)
+                    {
+                        processor.ResetTransportPosition();
+                    }
+
+                    processor.SetTransportState(playing);
+                }
+                catch
+                {
+                }
+            }
+        }
     }
 
     private void TimelinePause()
@@ -724,6 +838,7 @@ internal sealed partial class WebShellController
         }
 
         _timeline.Stop();
+        SyncTimelineVst3Transport(reset: false);
         PublishTimeline(false);
     }
 
@@ -743,6 +858,7 @@ internal sealed partial class WebShellController
 
             _timeline.Stop();
             _timeline.Seek(0);
+            SyncTimelineVst3Transport(reset: true);
         }
 
         PublishTimeline(false);
@@ -963,6 +1079,7 @@ internal sealed partial class WebShellController
     private void TimelineSeek(long sample)
     {
         _timeline?.Seek(sample);
+        SyncTimelineVst3Transport(reset: sample == 0);
         ApplyTimelineMidiPanic();
         PublishTimelinePlayhead();
     }
@@ -1008,8 +1125,16 @@ internal sealed partial class WebShellController
                 StartRouting();
             }
 
+            string path = NextRecordingPath(AudioFileFormat.Wav24);
+            if (!DiskSpace.Ensure(path, DiskSpace.RecordingReserveBytes, out string spaceError))
+            {
+                SetStatus("Not enough disk space to record the timeline: " + spaceError, isError: true);
+                return;
+            }
+
             if (_timelineCountInOnRecord && !_timeline.IsPlaying)
             {
+                PrepareTimelinePlayback();
                 _timelineRecordingStarting = true;
                 bool counted;
                 try
@@ -1043,13 +1168,6 @@ internal sealed partial class WebShellController
                     SetStatus("Add an output before recording into the timeline.", isError: true);
                     return;
                 }
-            }
-
-            string path = NextRecordingPath(AudioFileFormat.Wav24);
-            if (!DiskSpace.Ensure(path, DiskSpace.RecordingReserveBytes, out string spaceError))
-            {
-                SetStatus("Not enough disk space to record the timeline: " + spaceError, isError: true);
-                return;
             }
 
             try
@@ -1367,11 +1485,11 @@ internal sealed partial class WebShellController
 
         if (ok)
         {
-            string midiWarning = TimelineHasMidiClips()
-                ? " MIDI clips were not rendered; bake them first."
+            string midiWarning = bounce.SkippedVst3 && TimelineHasMidiClips()
+                ? " MIDI on skipped instruments was not rendered."
                 : "";
             string message = $"{(rangeOnly ? "Timeline range" : "Timeline")} bounced to {path}." +
-                (bounce.SkippedVst3 ? " VST3 effects were skipped in the offline bounce." : "") +
+                (bounce.SkippedVst3 ? " Some VST3 plugins were skipped in the offline bounce." : "") +
                 (bounce.SkippedProcessor ? " Some effects could not be cloned and were skipped." : "") +
                 midiWarning;
             SetStatus(message);
@@ -1503,9 +1621,9 @@ internal sealed partial class WebShellController
         PublishGraph();
         EndTimelineBounce();
         string frozen = $"Timeline frozen to {Path.GetFileName(path)}. Original tracks are preserved but muted by solo." +
-            (bounce.SkippedVst3 ? " VST3 effects were skipped in the offline freeze." : "") +
+            (bounce.SkippedVst3 ? " Some VST3 plugins were skipped in the offline freeze." : "") +
             (bounce.SkippedProcessor ? " Some effects could not be cloned and were skipped." : "") +
-            (TimelineHasMidiClips() ? " MIDI clips were not rendered; bake them first." : "");
+            (bounce.SkippedVst3 && TimelineHasMidiClips() ? " MIDI on skipped instruments was not rendered." : "");
         SetStatus(frozen);
         ShowToast(frozen);
     }
@@ -1546,6 +1664,7 @@ internal sealed partial class WebShellController
             _timelineMetronomeSource?.SetMetronome(
                 TimelineMetronomeTempo(),
                 _timeline.Project.TimeSignatureNumerator);
+            SyncTimelineVst3Transport(reset: false);
             PublishTimeline(false);
         }
     }
@@ -1882,10 +2001,19 @@ internal sealed partial class WebShellController
             return;
         }
 
+        long sample = _timeline.PlayheadSample;
+        bool playing = _timeline.IsPlaying;
+        if (!playing && sample == _lastPlayheadSample && !_lastPlayheadPlaying)
+        {
+            return;
+        }
+
+        _lastPlayheadSample = sample;
+        _lastPlayheadPlaying = playing;
         Post("timeline-playhead", new
         {
-            playheadSample = _timeline.PlayheadSample,
-            playing = _timeline.IsPlaying,
+            playheadSample = sample,
+            playing,
         });
     }
 }

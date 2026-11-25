@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
+import { useCoalescedCallback } from '../useCoalescedCallback';
 import type { ParameterModel } from '../types';
 
 export function formatParameter(parameter: ParameterModel, value: number): string {
@@ -20,10 +21,16 @@ export default function ParameterControl({ nodeId, midiEnabled, parameter, value
   const { t } = useI18n();
   const [local, setLocal] = useState(value);
   useEffect(() => setLocal(value), [value]);
+  const { queue, flush } = useCoalescedCallback((next: number) => onChange(next));
 
   const update = (next: number) => {
     setLocal(next);
     onChange(next);
+  };
+
+  const queueSlider = (next: number) => {
+    setLocal(next);
+    queue(next);
   };
 
   const midiAction = (event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -101,8 +108,11 @@ export default function ParameterControl({ nodeId, midiEnabled, parameter, value
         onChange={event => {
           const raw = Number(event.target.value);
           const next = logarithmic ? parameter.min * Math.pow(parameter.max / parameter.min, raw) : raw;
-          update(parameter.isInteger ? Math.round(next) : next);
+          queueSlider(parameter.isInteger ? Math.round(next) : next);
         }}
+        onPointerUp={flush}
+        onPointerCancel={flush}
+        onBlur={flush}
       />
     </label>
   );

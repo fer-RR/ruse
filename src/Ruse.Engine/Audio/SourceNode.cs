@@ -98,12 +98,13 @@ public sealed class SourceNode : IDisposable
 
     private volatile bool _faulted;
     private volatile bool _stopRequested;
+    private float _timelineGateSmoothed = 1f;
 
-    public float Gain { get; set; } = 1.0f;
-    public float TimelineGate { get; set; } = 1f;
-    public string? GroupKey { get; set; }
-    public bool Muted { get; set; }
-    public bool Solo { get; set; }
+    public volatile float Gain = 1.0f;
+    public volatile float TimelineGate = 1f;
+    public volatile string? GroupKey;
+    public volatile bool Muted;
+    public volatile bool Solo;
     public string? SelectedOutputId { get; set; }
     public float MeterLevel => _meterLevel;
     public float MeterLevelLeft => _meterLevelLeft;
@@ -1230,7 +1231,24 @@ public sealed class SourceNode : IDisposable
         }
 
         float timelineGate = TimelineGate;
-        if (timelineGate != 1f)
+        if (timelineGate != _timelineGateSmoothed)
+        {
+            float gate = _timelineGateSmoothed;
+            const float gateAlpha = 0.0104f; // ~2 ms at 48 kHz
+            for (int index = 0; index < _convertScratch.Count; index++)
+            {
+                gate += (timelineGate - gate) * gateAlpha;
+                _convertScratch[index] *= gate;
+            }
+
+            if (Math.Abs(timelineGate - gate) < 1e-4f)
+            {
+                gate = timelineGate;
+            }
+
+            _timelineGateSmoothed = gate;
+        }
+        else if (timelineGate != 1f)
         {
             for (int index = 0; index < _convertScratch.Count; index++)
             {

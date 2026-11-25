@@ -24,18 +24,25 @@ internal static class ModelRuntime
 
     /// <summary>
     /// Loads the Vulkan build when it is present. WithAutoFallback keeps the app
-    /// working on machines without a Vulkan driver.
+    /// working on machines without a Vulkan driver. The probe only runs when
+    /// GPU use is enabled; CPU-only sessions skip Vulkan entirely.
     /// </summary>
     public static void ConfigureNativeLibraries()
     {
-        try
+        EnsureNativeConfigured();
+        if (!UseGpu)
         {
-            NativeLibraryConfig.All.WithVulkan(true).WithAutoFallback(true);
+            return;
         }
-        catch (Exception ex)
+
+        EnsureGpuProbe();
+    }
+
+    public static void EnsureGpuProbe()
+    {
+        if (!UseGpu || GpuDeviceName != null || GpuStatusError != null)
         {
-            GpuStatusError = "Vulkan configuration failed: " + ex.GetBaseException().Message;
-            AppLog.Warning("Could not configure the Vulkan backend; using CPU. " + ex.Message);
+            return;
         }
 
         var probe = VulkanProbe.Query();
@@ -44,6 +51,26 @@ internal static class ModelRuntime
         if (probe.Error != null)
         {
             GpuStatusError = probe.Error;
+        }
+    }
+
+    private static int _nativeConfigured;
+
+    private static void EnsureNativeConfigured()
+    {
+        if (Interlocked.Exchange(ref _nativeConfigured, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            NativeLibraryConfig.All.WithVulkan(true).WithAutoFallback(true);
+        }
+        catch (Exception ex)
+        {
+            GpuStatusError = "Vulkan configuration failed: " + ex.GetBaseException().Message;
+            AppLog.Warning("Could not configure the Vulkan backend; using CPU. " + ex.Message);
         }
     }
 
@@ -57,12 +84,16 @@ internal static class ModelRuntime
         GpuFallbackReason = null;
     }
 
-    public static ModelParams TranslationParams(string path, uint batchSize, uint? contextSize, int threads) =>
-        new(path)
+    public static ModelParams TranslationParams(
+        string path, uint batchSize, uint? contextSize, int threads)
+    {
+        EnsureNativeConfigured();
+        return new ModelParams(path)
         {
             ContextSize = contextSize,
             BatchSize = batchSize,
             GpuLayerCount = UseGpu ? 99 : 0,
             Threads = threads,
         };
+    }
 }

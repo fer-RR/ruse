@@ -1155,7 +1155,24 @@ internal sealed class GraphEngine : IDisposable
                 var modifier = Nodes[i].Modifier;
                 var block = Nodes[i].Block;
                 float timelineGate = modifier.TimelineGate;
-                if (timelineGate != 1f)
+                if (timelineGate != Nodes[i].SmoothedTimelineGate)
+                {
+                    float gate = Nodes[i].SmoothedTimelineGate;
+                    const float gateAlpha = 0.0104f; // ~2 ms at 48 kHz
+                    for (int s = 0; s < block.Length; s++)
+                    {
+                        gate += (timelineGate - gate) * gateAlpha;
+                        block[s] *= gate;
+                    }
+
+                    if (Math.Abs(timelineGate - gate) < 1e-4f)
+                    {
+                        gate = timelineGate;
+                    }
+
+                    Nodes[i].SmoothedTimelineGate = gate;
+                }
+                else if (timelineGate != 1f)
                 {
                     for (int s = 0; s < block.Length; s++)
                     {
@@ -1273,15 +1290,15 @@ internal sealed class GraphEngine : IDisposable
             public SourceState? Source { get; init; }
             public NodeState? Upstream { get; init; }
             public DelayLine? Delay { get; set; }
-            public float LinkGain { get; set; } = 1f;
-            public float Pan { get; set; }
-            public float DelayMs { get; set; }
-            public bool Muted { get; set; }
-            public bool Solo { get; set; }
-            public bool BusB { get; set; }
-            public bool Inverted { get; set; }
+            public volatile float LinkGain = 1f;
+            public volatile float Pan;
+            public volatile float DelayMs;
+            public volatile bool Muted;
+            public volatile bool Solo;
+            public volatile bool BusB;
+            public volatile bool Inverted;
             public VariableDelayLine? MixerDelay { get; init; }
-            public float AppliedGain { get; set; } = float.NaN;
+            public volatile float AppliedGain = float.NaN;
 
             public int Latency => Source != null ? 0 : Upstream?.Latency ?? 0;
         }
@@ -1324,6 +1341,7 @@ internal sealed class GraphEngine : IDisposable
             public List<NodeInput> Inputs { get; } = new();
             public List<NodeInput> SidechainKeys { get; } = new();
             public bool IsFor(ModifierNode modifier) => ReferenceEquals(_modifier, modifier);
+            public float SmoothedTimelineGate { get; set; } = 1f;
             public IAudioProcessor[] Chain { get; set; } = Array.Empty<IAudioProcessor>();
             public int Latency { get; set; }
             public int ChainLatency { get; set; }
@@ -1759,9 +1777,9 @@ internal sealed class GraphEngine : IDisposable
         {
             public SourceState? Source { get; init; }
             public NodeState? Modifier { get; init; }
-            public float Gain { get; set; }
+            public volatile float Gain;
             public DelayLine? Delay { get; set; }
-            public float AppliedGain { get; set; } = float.NaN;
+            public volatile float AppliedGain = float.NaN;
 
             public int Latency => Source != null ? 0 : Modifier?.Latency ?? 0;
         }

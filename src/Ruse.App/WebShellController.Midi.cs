@@ -24,6 +24,7 @@ internal sealed partial class WebShellController
         {
             MidiInputKind.Note => $"CH{Channel + 1} NOTE {Number}",
             MidiInputKind.ControlChange => $"CH{Channel + 1} CC {Number}",
+            MidiInputKind.Nrpn => $"CH{Channel + 1} NRPN {Number}",
             _ => $"CH{Channel + 1} BEND",
         };
     }
@@ -63,6 +64,10 @@ internal sealed partial class WebShellController
     private readonly long[] _midiClockTicks = new long[MidiClockWindow];
     private Vst3MidiTarget[] _vst3MidiTargets = Array.Empty<Vst3MidiTarget>();
     private int _midiClockIndex;
+    private int _nrpnAddress;
+    private int _nrpnDataMsb;
+    private int _nrpnDataLsb;
+    private bool _nrpnActive;
     private int _midiClockCount;
     private long _midiLastClockTimestamp;
     private long _midiLastTempoTimestamp;
@@ -86,13 +91,16 @@ internal sealed partial class WebShellController
         _midiOpenRetryAtTicks = 0;
         if (!_settings.MidiEnabled)
         {
+            _midiDeviceTimer.Stop();
             await _midi.CloseAsync().ConfigureAwait(true);
             return;
         }
 
+        _midiDeviceTimer.Start();
         await Task.Run(_midi.RefreshDevices).ConfigureAwait(true);
         if (_disposed || !_settings.MidiEnabled)
         {
+            _midiDeviceTimer.Stop();
             await _midi.CloseAsync().ConfigureAwait(true);
             return;
         }
@@ -517,9 +525,18 @@ internal sealed partial class WebShellController
         }
     }
 
-    private static void SendAllNotesOff(IVst3Processor processor) =>
+    private static void SendAllNotesOff(IVst3Processor processor, bool realtime = false) =>
         MidiRouting.EnqueueAllNotesOff((status, data1, data2) =>
-            processor.EnqueueMidi(status, data1, data2));
+        {
+            if (realtime)
+            {
+                processor.EnqueueMidiRealtime(status, data1, data2);
+            }
+            else
+            {
+                processor.EnqueueMidi(status, data1, data2);
+            }
+        });
 
     private void PanicMidiTargets()
     {
@@ -532,28 +549,43 @@ internal sealed partial class WebShellController
 
     private void RefreshVst3MidiTargets()
     {
-        Vst3MidiTarget[] targets = _nodes.Values
-            .Where(entry => entry.Vst3MidiEnabled)
-            .Select(entry => entry.Modifier?.Processors.OfType<IVst3Processor>().FirstOrDefault() is { } processor
-                ? new Vst3MidiTarget(processor, entry.Vst3MidiChannel, entry.Vst3TransportEnabled)
-                : null)
-            .Where(target => target != null)
-            .Select(target => target!)
-            .ToArray();
-        Volatile.Write(ref _vst3MidiTargets, targets);
+        var targets = new List<Vst3MidiTarget>();
+        foreach (var entry in _nodes.Values)
+        {
+            if (!entry.Vst3MidiEnabled || entry.Modifier == null)
+            {
+                continue;
+            }
+
+            foreach (var processor in entry.Modifier.Processors.OfType<IVst3Processor>())
+            {
+                targets.Add(new Vst3MidiTarget(
+                    processor, entry.Vst3MidiChannel, entry.Vst3TransportEnabled));
+            }
+        }
+
+        Volatile.Write(ref _vst3MidiTargets, targets.ToArray());
     }
 
     private void SetVst3Midi(string id, bool enabled)
     {
-        if (!_nodes.TryGetValue(id, out var entry) ||
-            entry.Modifier?.Processors.OfType<IVst3Processor>().FirstOrDefault() is not { } processor)
+        if (!_nodes.TryGetValue(id, out var entry) || entry.Modifier == null)
+        {
+            return;
+        }
+
+        var processors = entry.Modifier.Processors.OfType<IVst3Processor>().ToArray();
+        if (processors.Length == 0)
         {
             return;
         }
 
         if (!enabled)
         {
-            SendAllNotesOff(processor);
+            foreach (var processor in processors)
+            {
+                SendAllNotesOff(processor);
+            }
         }
 
         entry.Vst3MidiEnabled = enabled;
@@ -565,13 +597,22 @@ internal sealed partial class WebShellController
 
     private void SetVst3MidiChannel(string id, int channel)
     {
-        if (!_nodes.TryGetValue(id, out var entry) ||
-            entry.Modifier?.Processors.OfType<IVst3Processor>().FirstOrDefault() is not { } processor)
+        if (!_nodes.TryGetValue(id, out var entry) || entry.Modifier == null)
         {
             return;
         }
 
-        SendAllNotesOff(processor);
+        var processors = entry.Modifier.Processors.OfType<IVst3Processor>().ToArray();
+        if (processors.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var processor in processors)
+        {
+            SendAllNotesOff(processor);
+        }
+
         entry.Vst3MidiChannel = Math.Clamp(channel, -1, 15);
         entry.Vst3MidiConfigured = true;
         RefreshVst3MidiTargets();
@@ -593,20 +634,63 @@ internal sealed partial class WebShellController
         entry.Vst3MidiConfigured = true;
         RefreshVst3MidiTargets();
         SetStatus(enabled
-            ? $"{entry.Title}: follows MIDI clock and transport."
-            : $"{entry.Title}: ignores MIDI clock and transport.");
+            ? $"{entry.Title}: follows transport and tempo."
+            : $"{entry.Title}: ignores transport and tempo.");
         PublishGraph();
     }
 
     private void ApplyMidiMessage(MidiInputEvent message)
     {
-        if (message.Kind == MidiInputKind.PitchBend)
+        if (TryHandleNrpn(message))
         {
-            // Pitch bend is routed to plugins and recorded, but is not a
-            // learnable parameter source yet.
             return;
         }
 
+        ApplyMidiEvent(message);
+    }
+
+    private bool TryHandleNrpn(MidiInputEvent message)
+    {
+        if (message.Kind != MidiInputKind.ControlChange)
+        {
+            return false;
+        }
+
+        switch (message.Number)
+        {
+            case 99:
+                _nrpnAddress = (_nrpnAddress & 0x7F) | (message.Value << 7);
+                _nrpnDataMsb = 0;
+                _nrpnDataLsb = 0;
+                _nrpnActive = true;
+                return true;
+            case 98:
+                _nrpnAddress = (_nrpnAddress & ~0x7F) | message.Value;
+                _nrpnDataMsb = 0;
+                _nrpnDataLsb = 0;
+                _nrpnActive = true;
+                return true;
+            case 6:
+                if (!_nrpnActive) return false;
+                _nrpnDataMsb = message.Value;
+                ApplyMidiEvent(new MidiInputEvent(
+                    message.Channel, MidiInputKind.Nrpn, _nrpnAddress,
+                    (_nrpnDataMsb << 7) | _nrpnDataLsb, message.TimestampMs));
+                return true;
+            case 38:
+                if (!_nrpnActive) return false;
+                _nrpnDataLsb = message.Value;
+                ApplyMidiEvent(new MidiInputEvent(
+                    message.Channel, MidiInputKind.Nrpn, _nrpnAddress,
+                    (_nrpnDataMsb << 7) | _nrpnDataLsb, message.TimestampMs));
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void ApplyMidiEvent(MidiInputEvent message)
+    {
         if (_midiLearnTarget is { } target)
         {
             if (message.Kind == MidiInputKind.Note && message.Value == 0)
@@ -705,11 +789,11 @@ internal sealed partial class WebShellController
             }
             else if (parameter.IsToggle)
             {
-                parameter.Set(message.Value >= 64 ? 1f : 0f);
+                parameter.Set(NormalizeMidiValue(message) >= 0.5f ? 1f : 0f);
             }
             else
             {
-                float normalized = Math.Clamp(message.Value / 127f, 0f, 1f);
+                float normalized = NormalizeMidiValue(message);
                 parameter.Set(min + (max - min) * normalized);
             }
 
@@ -751,9 +835,7 @@ internal sealed partial class WebShellController
 
         if (string.Equals(binding.Target, "gain", StringComparison.Ordinal))
         {
-            float normalized = message.Kind == MidiInputKind.Note
-                ? message.Value > 0 ? 1f : 0f
-                : Math.Clamp(message.Value / 127f, 0f, 1f);
+            float normalized = NormalizeMidiValue(message);
             float gain = Math.Clamp(binding.Min + (binding.Max - binding.Min) * normalized, 0f, 2f);
             if (entry.Source != null)
             {
@@ -772,10 +854,19 @@ internal sealed partial class WebShellController
         {
             bool muted = message.Kind == MidiInputKind.Note
                 ? !(entry.Source?.Muted ?? entry.Output?.Muted ?? false)
-                : message.Value >= 64;
+                : NormalizeMidiValue(message) >= 0.5f;
             ApplyNodeMute(entry.Id, muted, publish: true);
         }
     }
+
+    private static float NormalizeMidiValue(MidiInputEvent message) =>
+        message.Kind switch
+        {
+            MidiInputKind.PitchBend => Math.Clamp(message.Value / 16383f, 0f, 1f),
+            MidiInputKind.Nrpn => Math.Clamp(message.Value / 16383f, 0f, 1f),
+            MidiInputKind.Note => message.Value > 0 ? 1f : 0f,
+            _ => Math.Clamp(message.Value / 127f, 0f, 1f),
+        };
 
     private AudioParameter? ResolveMidiParameter(string nodeId, int processorIndex, int parameterIndex)
     {
@@ -974,7 +1065,13 @@ internal sealed partial class WebShellController
                 ProcessorIndex = binding.ProcessorIndex,
                 ParameterIndex = binding.ParameterIndex,
                 Channel = binding.Channel,
-                Kind = binding.Kind == MidiInputKind.Note ? "note" : "cc",
+                Kind = binding.Kind switch
+                {
+                    MidiInputKind.Note => "note",
+                    MidiInputKind.PitchBend => "bend",
+                    MidiInputKind.Nrpn => "nrpn",
+                    _ => "cc",
+                },
                 Number = binding.Number,
                 Min = binding.Min,
                 Max = binding.Max,
@@ -1015,9 +1112,13 @@ internal sealed partial class WebShellController
         foreach (var saved in preset.MidiBindings)
         {
             string target = string.IsNullOrWhiteSpace(saved.Target) ? "parameter" : saved.Target;
-            MidiInputKind kind = string.Equals(saved.Kind, "note", StringComparison.OrdinalIgnoreCase)
-                ? MidiInputKind.Note
-                : MidiInputKind.ControlChange;
+            MidiInputKind kind = saved.Kind switch
+            {
+                "note" => MidiInputKind.Note,
+                "bend" => MidiInputKind.PitchBend,
+                "nrpn" => MidiInputKind.Nrpn,
+                _ => MidiInputKind.ControlChange,
+            };
             if (!string.Equals(target, "parameter", StringComparison.Ordinal))
             {
                 NodeEntry? node = target is "gain" or "mute"

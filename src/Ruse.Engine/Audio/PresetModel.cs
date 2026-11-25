@@ -102,6 +102,7 @@ public sealed class PresetSource
     public string? TtsModel { get; set; }
     public float TtsSpeed { get; set; } = 1f;
     public int TtsVoice { get; set; }
+    public string? TtsLanguage { get; set; } = "auto";
     public int NetworkPort { get; set; } = NetworkPcm.DefaultPort;
     public bool IsCombinedNetwork { get; set; }
     public string? NetworkHost { get; set; }

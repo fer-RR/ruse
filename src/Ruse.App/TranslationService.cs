@@ -51,6 +51,8 @@ internal sealed class TranslationSession : IDisposable
     private string _sourcePartial = "";
     private string _translatedText = "";
     private string _translatedPartial = "";
+    private string _lastContextSource = "";
+    private string _lastContextTranslation = "";
     private bool _sourceTextDirty;
     private bool _translatedTextDirty;
     private string? _error;
@@ -129,6 +131,8 @@ internal sealed class TranslationSession : IDisposable
             _translatedTextBuilder.Clear();
             _translatedTextDirty = false;
             _translatedPartial = "";
+            _lastContextSource = "";
+            _lastContextTranslation = "";
             _error = null;
             _detectedLanguage = null;
             _sourceCues.Clear();
@@ -222,7 +226,7 @@ internal sealed class TranslationSession : IDisposable
                 }
 
                 translationAcquired = true;
-                int threads = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
+                int threads = SpeechLatencySettings.SpeechThreads;
                 try
                 {
                     _translator = new StatelessExecutor(
@@ -257,7 +261,7 @@ internal sealed class TranslationSession : IDisposable
             try
             {
                 var builder = factory.CreateBuilder()
-                    .WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 1, 8))
+                    .WithThreads(SpeechLatencySettings.SpeechThreads)
                     .WithNoContext();
                 builder = _targetCode == TranslationLanguages.English && _provider != "opus"
                     ? builder.WithTranslate()
@@ -440,6 +444,7 @@ internal sealed class TranslationSession : IDisposable
         }
 
         AppendSource(text, sourceCues, detected);
+        long translationStarted = Environment.TickCount64;
 
         if ((_provider == "qwen" && _targetCode == TranslationLanguages.English) ||
             TranslationLanguages.MatchesSource(_targetCode, detected))
@@ -493,7 +498,7 @@ internal sealed class TranslationSession : IDisposable
             lock (_textLock)
             {
                 _baseStatus = "Translating";
-                _translatedPartial = "â€¦";
+                _translatedPartial = "\u2026";
             }
 
             try
@@ -501,11 +506,32 @@ internal sealed class TranslationSession : IDisposable
                 string? translated = TranslationMemory.TryGet(_provider, _translationModelId, _targetCode, detected, text);
                 if (translated == null)
                 {
-                    translated = await TranslateTextAsync(_translator, text, _cancel.Token);
+                    string contextSource;
+                    string contextTranslation;
+                    lock (_textLock)
+                    {
+                        contextSource = _lastContextSource;
+                        contextTranslation = _lastContextTranslation;
+                    }
+
+                    translated = await TranslateTextAsync(
+                        _translator,
+                        text,
+                        _cancel.Token,
+                        partial =>
+                        {
+                            lock (_textLock)
+                            {
+                                _translatedPartial = partial;
+                            }
+                        },
+                        contextSource,
+                        contextTranslation);
                     TranslationMemory.Store(_provider, _translationModelId, _targetCode, detected, text, translated);
                 }
 
                 AppendTranslation(translated, SentenceSplitter.Align(sourceCues, translated));
+                RememberContext(text, translated);
             }
             catch (OperationCanceledException)
             {
@@ -534,12 +560,18 @@ internal sealed class TranslationSession : IDisposable
             _processing = false;
             _baseStatus = "Listening";
         }
+
+        long translationMs = Environment.TickCount64 - translationStarted;
+        AppLog.Info($"Speech MT {text.Length} chars in {translationMs} ms ({_provider} to {_targetCode}).");
     }
 
     internal static async Task<string> TranslateTextAsync(
         StatelessExecutor translator,
         string text,
-        CancellationToken token)
+        CancellationToken token,
+        Action<string>? onPartial = null,
+        string? contextSource = null,
+        string? contextTranslation = null)
     {
         await TranslationGate.WaitAsync(token);
         try
@@ -552,9 +584,29 @@ internal sealed class TranslationSession : IDisposable
             };
 
             var result = new StringBuilder();
-            await foreach (var piece in translator.InferAsync(text, inference, token))
+            long lastPartial = 0;
+            string input = BuildTranslationInput(text, contextSource, contextTranslation);
+            await foreach (var piece in translator.InferAsync(input, inference, token))
             {
                 result.Append(piece);
+                if (onPartial == null)
+                {
+                    continue;
+                }
+
+                long now = Environment.TickCount64;
+                if (now - lastPartial < 80)
+                {
+                    continue;
+                }
+
+                lastPartial = now;
+                onPartial(StreamingPreview(result));
+            }
+
+            if (onPartial != null)
+            {
+                onPartial(StreamingPreview(result));
             }
 
             return CleanTranslation(result.ToString());
@@ -563,6 +615,49 @@ internal sealed class TranslationSession : IDisposable
         {
             TranslationGate.Release();
         }
+    }
+
+    private static string BuildTranslationInput(string text, string? contextSource, string? contextTranslation)
+    {
+        if (string.IsNullOrWhiteSpace(contextSource) || string.IsNullOrWhiteSpace(contextTranslation))
+        {
+            return text;
+        }
+
+        return "Previous source utterance:\n" + contextSource.Trim() +
+               "\nPrevious translation:\n" + contextTranslation.Trim() +
+               "\n\nTranslate only the new source text below. Do not repeat the previous text.\nNew source:\n" +
+               text;
+    }
+
+    private void RememberContext(string source, string translation)
+    {
+        if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(translation))
+        {
+            return;
+        }
+
+        lock (_textLock)
+        {
+            _lastContextSource = Tail(source.Trim(), 480);
+            _lastContextTranslation = Tail(translation.Trim(), 960);
+        }
+    }
+
+    private static string Tail(string value, int max) =>
+        value.Length <= max ? value : value[^max..];
+
+    private static string StreamingPreview(StringBuilder result)
+    {
+        string text = result.ToString();
+        int cut = text.Length;
+        foreach (string marker in new[] { "<|im_end|>", "<|endoftext|>", "<|eot_id|>" })
+        {
+            int index = text.IndexOf(marker, StringComparison.Ordinal);
+            if (index >= 0 && index < cut) cut = index;
+        }
+
+        return text[..cut].Trim();
     }
 
     private static string CleanTranslation(string text)

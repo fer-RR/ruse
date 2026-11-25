@@ -157,6 +157,7 @@ internal sealed partial class WebShellController
                     TtsModel = entry.TtsModel,
                     TtsSpeed = entry.TtsSpeed,
                     TtsVoice = entry.TtsVoice,
+                    TtsLanguage = entry.TtsLanguage,
                     NetworkPort = entry.Source.NetworkPort,
                     X = entry.X + offsetX,
                     Y = entry.Y + offsetY,
@@ -609,6 +610,9 @@ internal sealed partial class WebShellController
                     sourceEntry.TtsModel = saved.TtsModel ?? _settings.TtsModel;
                     sourceEntry.TtsSpeed = Math.Clamp(saved.TtsSpeed <= 0 ? 1f : saved.TtsSpeed, 0.5f, 2f);
                     sourceEntry.TtsVoice = Math.Max(0, saved.TtsVoice);
+                    sourceEntry.TtsLanguage = string.IsNullOrWhiteSpace(saved.TtsLanguage)
+                        ? SpeechLanguage.Auto
+                        : SpeechLanguage.Normalize(saved.TtsLanguage);
                     sourceEntry.TtsStatus = TtsModels.IsInstalled(sourceEntry.TtsModel) ? "Ready" : "No model installed";
                 }
                 sourceEntry.Width = saved.Width;
@@ -1395,6 +1399,9 @@ internal sealed partial class WebShellController
         _settings.TtsSpeed = Math.Clamp(settings.TtsSpeed <= 0 ? 1f : settings.TtsSpeed, 0.5f, 2f);
         _settings.StreamingAsrEnabled = settings.StreamingAsrEnabled;
         StreamingAsrOptions.Enabled = _settings.StreamingAsrEnabled;
+        _settings.SpeechLatencyMode = string.Equals(settings.SpeechLatencyMode, "dubbing", StringComparison.OrdinalIgnoreCase)
+            ? "dubbing" : "balanced";
+        SpeechLatencySettings.Dubbing = _settings.SpeechLatencyMode == "dubbing";
         StartupRegistration.SetEnabled(settings.StartWithWindows);
         _settings.Save();
         ConfigureAudioEngine();
@@ -1414,6 +1421,11 @@ internal sealed partial class WebShellController
 
         if (gpuChanged)
         {
+            if (_settings.UseGpu)
+            {
+                _ = Task.Run(ModelRuntime.ConfigureNativeLibraries);
+            }
+
             SpeechModelCache.DropAll();
             TranslationModelCache.DropAll();
             TranslationModelProbe.Clear();

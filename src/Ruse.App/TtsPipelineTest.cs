@@ -48,7 +48,7 @@ internal static class TtsPipelineTest
         var paths = new List<string>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         await foreach (string path in TtsSynthesis.SynthesizeClausesAsync(
-            modelId, clauses, 1f, 0, timeout.Token).ConfigureAwait(false))
+            modelId, clauses, 1f, 0, "en", timeout.Token).ConfigureAwait(false))
         {
             count++;
             bytes += new FileInfo(path).Length;

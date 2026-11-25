@@ -269,6 +269,9 @@ public sealed class Vst3Processor : IVst3Processor
     public void EnqueueMidi(byte status, byte data1, byte data2, int sampleOffset = 0) =>
         _midi.TryWrite(new Vst3MidiEvent(status, data1, data2, sampleOffset));
 
+    public void EnqueueMidiRealtime(byte status, byte data1, byte data2, int sampleOffset = 0) =>
+        _midi.TryWriteRealtime(new Vst3MidiEvent(status, data1, data2, sampleOffset));
+
     public void SetTempo(double bpm)
     {
         if (!double.IsFinite(bpm) || bpm <= 0)

@@ -1,13 +1,5 @@
 import { createContext, useContext, useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { de } from './locales/de';
-import { es } from './locales/es';
-import { fr } from './locales/fr';
-import { it } from './locales/it';
-import { ja } from './locales/ja';
-import { ko } from './locales/ko';
-import { ptBR } from './locales/pt-BR';
-import { zhCN } from './locales/zh-CN';
 
 export type Language = 'en' | 'pt-BR' | 'es' | 'fr' | 'de' | 'it' | 'ja' | 'ko' | 'zh-CN';
 
@@ -23,21 +15,42 @@ export const LANGUAGES: ReadonlyArray<{ id: Language; label: string }> = [
   { id: 'zh-CN', label: '简体中文' },
 ];
 
-const DICTIONARIES: Partial<Record<Language, Record<string, string>>> = {
-  'pt-BR': ptBR,
-  es,
-  fr,
-  de,
-  it,
-  ja,
-  ko,
-  'zh-CN': zhCN,
+type Dictionary = Record<string, string>;
+
+const DICTIONARIES: Partial<Record<Language, Dictionary>> = {};
+
+const loaders: Partial<Record<Language, () => Promise<Dictionary>>> = {
+  'pt-BR': () => import('./locales/pt-BR').then(module => module.ptBR),
+  es: () => import('./locales/es').then(module => module.es),
+  fr: () => import('./locales/fr').then(module => module.fr),
+  de: () => import('./locales/de').then(module => module.de),
+  it: () => import('./locales/it').then(module => module.it),
+  ja: () => import('./locales/ja').then(module => module.ja),
+  ko: () => import('./locales/ko').then(module => module.ko),
+  'zh-CN': () => import('./locales/zh-CN').then(module => module.zhCN),
 };
 
 const LANGUAGE_IDS = new Set(LANGUAGES.map(language => language.id));
 
-export function normalizeLanguage(value?: string): Language {
+export function normalizeLanguage(value?: string | null): Language {
   return value && LANGUAGE_IDS.has(value as Language) ? value as Language : 'en';
+}
+
+export function isLanguageLoaded(language: Language): boolean {
+  return language === 'en' || DICTIONARIES[language] != null;
+}
+
+export async function ensureLanguage(language: Language): Promise<void> {
+  if (isLanguageLoaded(language)) {
+    return;
+  }
+
+  const load = loaders[language];
+  if (!load) {
+    return;
+  }
+
+  DICTIONARIES[language] = await load();
 }
 
 export function translate(language: Language, text: string, vars?: Record<string, string | number>): string {

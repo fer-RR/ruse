@@ -5,6 +5,7 @@ import '@xyflow/react/dist/style.css';
 import App from './App';
 import './themes/dark.css';
 import './styles.css';
+import { ensureLanguage, normalizeLanguage } from './i18n';
 import { ensureThemeStyles } from './themeStyles';
 import type { ThemeId } from './themes';
 import { THEME_IDS } from './themes';
@@ -18,8 +19,17 @@ function storedTheme(): ThemeId {
   }
 }
 
+function storedLanguage() {
+  try {
+    return normalizeLanguage(localStorage.getItem('ruse.language'));
+  } catch {
+    return 'en' as const;
+  }
+}
+
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 const initialTheme = storedTheme();
+const initialLanguage = storedLanguage();
 
 function render(theme: ThemeId) {
   document.documentElement.dataset.theme = theme;
@@ -32,10 +42,15 @@ function render(theme: ThemeId) {
   );
 }
 
+async function boot(theme: ThemeId) {
+  await ensureLanguage(initialLanguage).catch(() => {});
+  render(theme);
+}
+
 if (initialTheme === 'dark') {
-  render('dark');
+  void boot('dark');
 } else {
   void ensureThemeStyles(initialTheme)
-    .then(() => render(initialTheme))
-    .catch(() => render('dark'));
+    .then(() => boot(initialTheme))
+    .catch(() => boot('dark'));
 }

@@ -84,6 +84,9 @@ internal sealed class GuardedVst3Processor : IVst3Processor
     public void EnqueueMidi(byte status, byte data1, byte data2, int sampleOffset = 0) =>
         _inner.EnqueueMidi(status, data1, data2, sampleOffset);
 
+    public void EnqueueMidiRealtime(byte status, byte data1, byte data2, int sampleOffset = 0) =>
+        _inner.EnqueueMidiRealtime(status, data1, data2, sampleOffset);
+
     public void SetTempo(double bpm) => _inner.SetTempo(bpm);
 
     public void SetTransportState(bool playing) => _inner.SetTransportState(playing);

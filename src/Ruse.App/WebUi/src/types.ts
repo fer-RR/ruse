@@ -166,6 +166,8 @@ export interface NodeModel {
   irName?: string;
   irError?: string;
   isNoiseSuppression?: boolean;
+  isDeepFilterNet?: boolean;
+  deepFilterNetInstalled?: boolean;
   noiseProfilePath?: string;
   noiseProfileName?: string;
   noiseProfileError?: string;
@@ -219,6 +221,8 @@ export interface NodeModel {
   ttsModel?: string;
   ttsSpeed?: number;
   ttsVoice?: number;
+  ttsLanguage?: string;
+  ttsLanguages?: string[];
   ttsVoices?: string[];
   ttsUsesGpu?: boolean;
   ttsStatus?: string;
@@ -644,9 +648,13 @@ export interface SettingsModel {
   ttsModels: TtsModelInfo[];
   ttsDownload?: TtsDownload | null;
   streamingAsrEnabled?: boolean;
+  speechLatencyMode?: string;
   voskInstalled?: boolean;
   voskSize?: string;
   voskDownload?: TtsDownload | null;
+  deepFilterNetInstalled?: boolean;
+  deepFilterNetSize?: string;
+  deepFilterNetDownload?: TtsDownload | null;
   installedTtsModelsSize?: string;
   installedTtsModelsCount?: number;
   opusModels: OpusModelInfo[];

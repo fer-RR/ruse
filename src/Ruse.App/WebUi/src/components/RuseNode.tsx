@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
 import type { NodeProps } from '@xyflow/react';
@@ -11,6 +11,7 @@ import { formatGainDb, nextVolumeValue } from '../gain';
 import type { RuseFlowNode } from '../flow';
 import { useI18n } from '../i18n';
 import { withShortcut } from '../shortcuts';
+import { useCoalescedCallback } from '../useCoalescedCallback';
 import { TRANSLATION_TARGETS, translationTarget } from '../languages';
 import { useNodeActive, useNodeTelemetry } from '../telemetry';
 import type { NodeTelemetry } from '../types';
@@ -81,9 +82,13 @@ function VolumeControl({ node }: { node: RuseFlowNode['data'] }) {
   const { id, muted } = node;
   const [local, setLocal] = useState(node.volume);
   useEffect(() => setLocal(node.volume), [node.volume]);
-  const commit = (next: number) => {
-    setLocal(next);
+  const { queue, flush } = useCoalescedCallback((next: number) => {
     send('gain', { id, value: next });
+  });
+  const commit = (next: number, immediate = false) => {
+    setLocal(next);
+    queue(next);
+    if (immediate) flush();
   };
 
   const midiAction = (event: ReactMouseEvent<HTMLButtonElement>, target: string) => {
@@ -122,12 +127,14 @@ function VolumeControl({ node }: { node: RuseFlowNode['data'] }) {
           step={0.01}
           value={local}
           onChange={event => commit(Number(event.target.value))}
-          onDoubleClick={() => commit(1)}
+          onPointerUp={flush}
+          onPointerCancel={flush}
+          onDoubleClick={() => commit(1, true)}
           onKeyDown={event => {
             const next = nextVolumeValue(event, local);
             if (next !== null) {
               event.preventDefault();
-              commit(next);
+              commit(next, true);
             }
           }}
         />
@@ -681,6 +688,21 @@ function NoteDetectorView({ telemetry }: { telemetry?: NodeTelemetry }) {
     </div>
   );
 }
+function DeepFilterNetControls({ node }: { node: RuseFlowNode['data'] }) {
+  const { t } = useI18n();
+  if (node.deepFilterNetInstalled) return null;
+  return (
+    <div className="deepfilter-missing">
+      <span>{t('DeepFilterNet model is not installed.')}</span>
+      <button
+        className="small-button"
+        onClick={() => window.dispatchEvent(new CustomEvent('ruse-open-settings', { detail: { tab: 'speech' } }))}
+      >
+        {t('Open Settings')}
+      </button>
+    </div>
+  );
+}
 function TtsControls({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
   const [text, setText] = useState(node.ttsText ?? '');
@@ -689,6 +711,11 @@ function TtsControls({ node }: { node: RuseFlowNode['data'] }) {
   const installed = node.ttsModelInstalled === true;
   const sources = node.ttsSources ?? [];
   const voices = node.ttsVoices ?? [];
+  const supportedLanguages = node.ttsLanguages?.length ? new Set(node.ttsLanguages) : null;
+  const languageOptions = [
+    ['en', 'English'], ['pt', 'Português (Brasil)'], ['es', 'Español'], ['fr', 'Français'],
+    ['de', 'Deutsch'], ['it', 'Italiano'], ['ja', '日本語'], ['ko', '한국어'], ['zh', '简体中文'],
+  ] as const;
   const playing = node.ttsStatus === 'Generating' || node.ttsStatus === 'Speaking';
   const commitText = () => {
     if (text !== (node.ttsText ?? '')) {
@@ -775,6 +802,18 @@ function TtsControls({ node }: { node: RuseFlowNode['data'] }) {
           </select>
         </label>
       )}
+      <label className="tts-row">
+        <span>{t('Language')}</span>
+        <select
+          value={node.ttsLanguage ?? 'auto'}
+          onChange={event => send('tts-language', { id: node.id, language: event.target.value })}
+        >
+          <option value="auto">Auto</option>
+          {languageOptions
+            .filter(([code]) => !supportedLanguages || supportedLanguages.has(code))
+            .map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+        </select>
+      </label>
       <label className="tts-row">
         <span>{t('Speed')}</span>
         <input
@@ -1221,10 +1260,40 @@ function DbMeterView({ db, peakDb, dbLeft, dbRight, peakDbLeft, peakDbRight, ver
     : `${Math.round(rate)}`;
 }
 
+const NodeParameterList = memo(function NodeParameterList({
+  nodeId,
+  midiEnabled,
+  parameters,
+  onChange,
+}: {
+  nodeId: string;
+  midiEnabled: boolean;
+  parameters: RuseFlowNode['data']['parameters'];
+  onChange: (processor: number, parameter: number, value: number) => void;
+}) {
+  return (
+    <>
+      {parameters.map(parameter => (
+        <ParameterControl
+          key={`${parameter.processorIndex}-${parameter.parameterIndex}`}
+          nodeId={nodeId}
+          midiEnabled={midiEnabled}
+          parameter={parameter}
+          value={parameter.value}
+          onChange={value => onChange(parameter.processorIndex, parameter.parameterIndex, value)}
+        />
+      ))}
+    </>
+  );
+});
+
 function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
   const { t } = useI18n();
   const telemetry = useNodeTelemetry(data.id);
   const active = useNodeActive(data.id);
+  const updateParameter = useCallback((processor: number, parameter: number, value: number) => {
+    send('param', { id: data.id, processor, parameter, value });
+  }, [data.id]);
   if (data.diagnostics) {
     return <DiagnosticsNode nodeId={id} />;
   }
@@ -1260,10 +1329,9 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
   const latency = data.kind === 'source' ? telemetry?.inputLatencyMs : data.kind === 'output' ? telemetry?.outputLatencyMs : undefined;
   const flowing = enabled && !invalid && active;
   const hasDiagnostics = Boolean(data.showDiagnostics && (data.kind === 'source' || data.kind === 'output'));
-  const hasBadges = !enabled || recording || data.duplicateRisk || telemetry?.clipping ||
+  const hasBadges = !enabled || data.faulted || recording || data.duplicateRisk || telemetry?.clipping ||
     telemetry?.clipGuardActive || (data.isTts && data.ttsUsesGpu !== true) ||
-    ((data.isTranscriber || data.isTranslator) && typeof telemetry?.usesGpu === 'boolean') ||
-    hasDiagnostics;
+    ((data.isTranscriber || data.isTranslator) && typeof telemetry?.usesGpu === 'boolean');
 
   const classes = [
     'ruse-node',
@@ -1317,37 +1385,20 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
             window.dispatchEvent(new CustomEvent('ruse-rename-node', { detail: { id: data.id, title: data.title, chain: data.flavor === 'chain' } }));
           }}
         >{data.title}</strong>
-        {!enabled && <span className="node-badge bypass-badge">BYPASS</span>}
-        {data.faulted && <span className="node-badge fault-badge" title={t('Effect chain faulted')}>FAULT</span>}
-        {recording && <span className="node-badge rec-badge">REC</span>}
-        {data.duplicateRisk && <span className={`node-badge ${data.warningSeverity === 'info' ? 'copy-badge' : 'warn-badge'}`} title={data.duplicateWarning}>{data.warningSeverity === 'info' ? 'COPY' : 'DUP'}</span>}
-        {telemetry?.clipping && <span className="node-badge clip-badge">CLIP</span>}
-        {telemetry?.clipGuardActive && <span className="node-badge guard-badge" title={t('Clip guard active')}>GUARD</span>}
-        {data.isTts && data.ttsUsesGpu !== true && <span className="node-badge cpu-badge">CPU</span>}
-        {(data.isTranscriber || data.isTranslator) && typeof telemetry?.usesGpu === 'boolean' && (
-          <span className={`node-badge ${telemetry.usesGpu ? 'gpu-badge' : 'cpu-badge'}`}>{telemetry.usesGpu ? 'GPU' : 'CPU'}</span>
+        {hasBadges && (
+          <div className="node-badges">
+            {!enabled && <span className="node-badge bypass-badge">BYPASS</span>}
+            {data.faulted && <span className="node-badge fault-badge" title={t('Effect chain faulted')}>FAULT</span>}
+            {recording && <span className="node-badge rec-badge">REC</span>}
+            {data.duplicateRisk && <span className={`node-badge ${data.warningSeverity === 'info' ? 'copy-badge' : 'warn-badge'}`} title={data.duplicateWarning}>{data.warningSeverity === 'info' ? 'COPY' : 'DUP'}</span>}
+            {telemetry?.clipping && <span className="node-badge clip-badge">CLIP</span>}
+            {telemetry?.clipGuardActive && <span className="node-badge guard-badge" title={t('Clip guard active')}>GUARD</span>}
+            {data.isTts && data.ttsUsesGpu !== true && <span className="node-badge cpu-badge">CPU</span>}
+            {(data.isTranscriber || data.isTranslator) && typeof telemetry?.usesGpu === 'boolean' && (
+              <span className={`node-badge ${telemetry.usesGpu ? 'gpu-badge' : 'cpu-badge'}`}>{telemetry.usesGpu ? 'GPU' : 'CPU'}</span>
+            )}
+          </div>
         )}
-        {data.showDiagnostics && (data.kind === 'source' || data.kind === 'output') ? (
-          <span
-            className="node-badge format-badge"
-            title={`${(formatRateValue / 1000).toFixed(1)} kHz / ${formatBits}-bit`}
-          >
-            {formatRate(formatRateValue)} · {formatBits}-bit
-          </span>
-        ) : null}
-        {data.showDiagnostics && (data.kind === 'source' || data.kind === 'output') && typeof latency === 'number' && Number.isFinite(latency) ? (
-          <span className="node-badge latency-badge" title={t('Latency')}>{data.kind === 'source' ? 'IN' : 'OUT'} {latency.toFixed(1)} ms</span>
-        ) : null}
-        {data.showDiagnostics && data.kind === 'source' && telemetry?.inputResampling && telemetry.inputSampleRate ? (
-          <span className="node-badge latency-badge" title={`SRC ${telemetry.inputResamplerLatencyMs?.toFixed(1) ?? '0.0'} ms`}>
-            SRC {formatRate(telemetry.inputSampleRate)} → 48k
-          </span>
-        ) : null}
-        {data.showDiagnostics && data.kind === 'output' && telemetry?.outputResampling && telemetry.outputSampleRate ? (
-          <span className="node-badge latency-badge" title="SRC">
-            SRC 48k → {formatRate(telemetry.outputSampleRate)}
-          </span>
-        ) : null}
         {data.isMetronome || data.isToneGenerator || data.isSynthGenerator || data.isVst3Instrument || (data.isFilePlayer && data.filePath) ? (
           <span
             className="node-timeline-drag nodrag"
@@ -1379,9 +1430,27 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
         </button>
       </header>
       {!isDbMeter && !isLoudness && <div className="node-subtitle">{t(data.subtitle)}</div>}
+      {data.showDiagnostics && (data.kind === 'source' || data.kind === 'output') && (
+        <div className="node-meta-strip">
+          <span title={`${(formatRateValue / 1000).toFixed(1)} kHz / ${formatBits}-bit`}>{formatRate(formatRateValue)} / {formatBits}-bit</span>
+          {typeof latency === 'number' && Number.isFinite(latency) && (
+            <span title={t('Latency')}>{data.kind === 'source' ? 'IN' : 'OUT'} {latency.toFixed(1)} ms</span>
+          )}
+          {data.kind === 'source' && telemetry?.inputResampling && telemetry.inputSampleRate && Math.abs(telemetry.inputSampleRate - 48000) > 1 && (
+            <span title={`SRC ${telemetry.inputResamplerLatencyMs?.toFixed(1) ?? '0.0'} ms`}>
+              SRC {formatRate(telemetry.inputSampleRate)} to 48k
+            </span>
+          )}
+          {data.kind === 'output' && telemetry?.outputResampling && telemetry.outputSampleRate && Math.abs(telemetry.outputSampleRate - 48000) > 1 && (
+            <span title="SRC">SRC 48k to {formatRate(telemetry.outputSampleRate)}</span>
+          )}
+        </div>
+      )}
       {data.flavor === 'app' && data.processId != null && (
         <button className="node-process nodrag" title={t('Choose process')} onClick={() => window.dispatchEvent(new CustomEvent('ruse-pick-process', { detail: { id: data.id, title: data.title, processId: data.processId, processName: data.processName } }))}>
+          <AppWindow size={11} />
           PID {data.processId}
+          <ChevronDown size={10} />
         </button>
       )}
       {!isDbMeter && !isLoudness && data.micHint && <div className="node-hint" title={data.micHint}>{t('In other apps, choose {name} as the microphone', { name: data.micHint })}</div>}
@@ -1490,6 +1559,7 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
           </div>}
           {data.isConvolutionReverb && <IrControls node={data} />}
           {data.isNoiseSuppression && <NoiseProfileControls node={data} />}
+          {data.isDeepFilterNet && <DeepFilterNetControls node={data} />}
           {canParallel && (
             <div className="parallel-controls nodrag">
               <label className="parallel-toggle">
@@ -1517,22 +1587,14 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
             </div>
           )}
           {data.isParametricEq && <ParametricEqView node={data} />}
-          {!data.isMixer && !data.isGraphicEq && !data.isParametricEq && !isHearingProfile && data.parameters
-            .map(parameter => (
-            <ParameterControl
-              key={`${parameter.processorIndex}-${parameter.parameterIndex}`}
+          {!data.isMixer && !data.isGraphicEq && !data.isParametricEq && !isHearingProfile && (
+            <NodeParameterList
               nodeId={data.id}
               midiEnabled={data.midiEnabled === true}
-              parameter={parameter}
-              value={parameter.value}
-              onChange={value => send('param', {
-                id: data.id,
-                processor: parameter.processorIndex,
-                parameter: parameter.parameterIndex,
-                value,
-              })}
+              parameters={data.parameters}
+              onChange={updateParameter}
             />
-          ))}
+          )}
           {data.flavor === 'chain' && <button className="disconnect-button nodrag" onClick={() => send('chain-open', { id: data.id })}>
             <Layers3 size={12} /> {t('Edit chain')}
           </button>}

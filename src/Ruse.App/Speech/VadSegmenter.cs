@@ -13,10 +13,10 @@ internal sealed class VadSegmenter : IDisposable
 {
     private const int FrameSamples = SileroVad.WindowSamples;
     private const int SampleRate = SileroVad.SampleRate;
-    private const int PreRollFrames = 10;       // 320 ms
-    private const int MinSpeechFrames = 6;      // 192 ms
-    private const int HangoverFrames = 16;      // 512 ms
-    private const int MaxSegmentSamples = SampleRate * 15;
+    private static int PreRollFrames => SpeechLatencySettings.PreRollFrames;
+    private static int MinSpeechFrames => SpeechLatencySettings.MinSpeechFrames;
+    private static int HangoverFrames => SpeechLatencySettings.HangoverFrames;
+    private static int MaxSegmentSamples => SampleRate * SpeechLatencySettings.MaxSegmentSeconds;
     private const float StartProbability = 0.5f;
     private const float EndProbability = 0.35f;
     private const float MinVoiceRms = 0.0002f;
@@ -34,6 +34,7 @@ internal sealed class VadSegmenter : IDisposable
     private bool _speaking;
     private float _noiseFloor = 0.0001f;
     private long _tapGeneration;
+    private long _lastDroppedSamples;
 
     public VadSegmenter(int tapId, SileroVad? silero = null)
     {
@@ -56,6 +57,14 @@ internal sealed class VadSegmenter : IDisposable
             {
                 _tapGeneration = _tap.Generation;
                 Reset();
+            }
+
+            long dropped = _tap.DroppedSamples;
+            if (dropped != _lastDroppedSamples)
+            {
+                long delta = dropped - _lastDroppedSamples;
+                _lastDroppedSamples = dropped;
+                _readSamples += delta;
             }
 
             while (_frameFill < FrameSamples)
@@ -114,7 +123,7 @@ internal sealed class VadSegmenter : IDisposable
                 }
                 else if (_segment.Count >= MaxSegmentSamples)
                 {
-                    var segment = EndSegment(keepSpeaking: true);
+                    var segment = EndSegmentAtQuietPoint();
                     if (segment != null) return segment;
                 }
             }
@@ -163,6 +172,49 @@ internal sealed class VadSegmenter : IDisposable
 
     private void Append(float[] frame) => _segment.AddRange(frame);
 
+    private SpeechSegment? EndSegmentAtQuietPoint()
+    {
+        if (_segment.Count == 0) return null;
+
+        // Whisper pads/cuts at the lowest-energy point instead of a fixed
+        // length; keep a long segment from cutting through a word.
+        int searchSamples = Math.Min(_segment.Count, SampleRate * 2);
+        int searchStart = _segment.Count - searchSamples;
+        int step = FrameSamples;
+        int bestCut = _segment.Count;
+        double bestEnergy = double.MaxValue;
+        for (int offset = searchStart; offset + step <= _segment.Count; offset += step)
+        {
+            double energy = 0;
+            for (int index = offset; index < offset + step; index++)
+            {
+                energy += _segment[index] * _segment[index];
+            }
+
+            if (energy < bestEnergy)
+            {
+                bestEnergy = energy;
+                bestCut = offset + step;
+            }
+        }
+
+        if (bestCut <= 0 || bestCut >= _segment.Count)
+        {
+            return EndSegment(keepSpeaking: true);
+        }
+
+        var prefix = _segment.GetRange(0, bestCut).ToArray();
+        var remainder = _segment.GetRange(bestCut, _segment.Count - bestCut);
+        double start = _segmentStartSample / (double)SampleRate;
+        double end = start + prefix.Length / (double)SampleRate;
+        _segment.Clear();
+        _segment.AddRange(remainder);
+        _segmentStartSample = _readSamples - remainder.Count;
+        _voicedFrames = 0;
+        _silentFrames = 0;
+        return new SpeechSegment(prefix, start, end);
+    }
+
     private SpeechSegment? EndSegment(bool keepSpeaking = false)
     {
         if (_segment.Count == 0) return null;
@@ -198,6 +250,7 @@ internal sealed class VadSegmenter : IDisposable
         _segment.Clear();
         _silero?.Reset();
         _tapGeneration = _tap.Generation;
+        _lastDroppedSamples = _tap.DroppedSamples;
     }
 
     public void Dispose() => _silero?.Dispose();

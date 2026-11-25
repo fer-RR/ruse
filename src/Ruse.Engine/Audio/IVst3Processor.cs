@@ -22,6 +22,7 @@ public interface IVst3Processor : IAudioProcessor, IParameterizedProcessor, ISha
 
     void Start();
     void EnqueueMidi(byte status, byte data1, byte data2, int sampleOffset = 0);
+    void EnqueueMidiRealtime(byte status, byte data1, byte data2, int sampleOffset = 0);
     void SetTempo(double bpm);
     void SetTransportState(bool playing);
     void ResetTransportPosition();

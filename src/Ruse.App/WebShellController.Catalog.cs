@@ -17,6 +17,9 @@ internal sealed partial class WebShellController
     private int _appsIdleScans;
     private int _appsScanRunning;
     private IReadOnlyList<PluginDescriptor> _vst3Descriptors = Array.Empty<PluginDescriptor>();
+    private Dictionary<string, List<ParameterDto>>? _effectParameterCache;
+    private Task? _effectParameterBuild;
+    private bool _vst3ScanRequested;
     private readonly Dictionary<string, CatalogItemDto> _appCatalogCache = new(StringComparer.OrdinalIgnoreCase);
     private Task? _vst3ScanTask;
     private int _vst3ScanGeneration;
@@ -29,19 +32,58 @@ internal sealed partial class WebShellController
         {
             RefreshDevices();
             RememberDeviceSignature();
-            RefreshApps(publish: true, force: true);
             RefreshEffectsAndChains();
-            RefreshSamples();
             Post("catalog", _catalog);
             InvalidateActiveEndpointCache();
             PublishGraph();
-            SetStatus("Applications and devices refreshed.");
+            SetStatus("Devices refreshed.");
         }
         catch (Exception ex)
         {
             ShowError("Device enumeration failed: " + ex.Message, ex);
         }
+    }
 
+    private bool _catalogPanelsWarmed;
+
+    private void WarmCatalogPanels(bool force = false)
+    {
+        if (_disposed || (_catalogPanelsWarmed && !force))
+        {
+            return;
+        }
+
+        RefreshApps(publish: true, force: true);
+        RefreshSamples();
+        RefreshMediaLibrary();
+        _catalogPanelsWarmed = true;
+        Post("catalog", _catalog);
+    }
+
+    private void EnsureAppCatalogForRouting()
+    {
+        if (_catalogPanelsWarmed || _disposed)
+        {
+            return;
+        }
+
+        if (!_nodes.Values.Any(entry => entry.Source?.Kind == SourceKind.Application))
+        {
+            return;
+        }
+
+        RefreshApps(publish: true, force: true);
+        Post("catalog", _catalog);
+    }
+
+    private void EnsureVst3Scan()
+    {
+        if (_vst3ScanRequested || _disposed)
+        {
+            return;
+        }
+
+        _vst3ScanRequested = true;
         QueueVst3Scan();
     }
 
@@ -276,6 +318,7 @@ internal sealed partial class WebShellController
         }
 
         SetStatus("Scanning for VST3 plugins...");
+        _vst3ScanRequested = true;
         QueueVst3Scan();
     }
 
@@ -422,8 +465,11 @@ internal sealed partial class WebShellController
             return;
         }
 
-        // Background scans are only needed when following playing apps.
-        if (!force && !_window.IsActive && !_settings.FollowPlayingApps)
+        // Background scans are only needed when following playing apps or
+        // after the library panel has been used at least once.
+        if (!force &&
+            (!_catalogPanelsWarmed || !_window.IsActive) &&
+            !_settings.FollowPlayingApps)
         {
             return;
         }
@@ -898,10 +944,10 @@ internal sealed partial class WebShellController
                     Details = effect.Description,
                 };
 
-                var live = effect.Create();
-                if (live is IParameterizedProcessor parameterized)
+                if (_effectParameterCache != null &&
+                    _effectParameterCache.TryGetValue(effect.TypeId, out var parameters))
                 {
-                    item.Parameters = BuildParameterDtos(parameterized);
+                    item.Parameters = parameters;
                 }
 
                 return item;
@@ -932,6 +978,104 @@ internal sealed partial class WebShellController
             }).ToList();
 
         _catalog.FrameTemplates = BuildFrameTemplateCatalog();
+    }
+
+    /// <summary>
+    /// Builds effect parameter metadata on first use (chain editor) instead of
+    /// constructing every processor during startup.
+    /// </summary>
+    private void EnsureEffectParameterCatalog()
+    {
+        if (_effectParameterCache != null ||
+            _effectParameterBuild is { IsCompleted: false } ||
+            _disposed)
+        {
+            return;
+        }
+
+        _effectParameterBuild = Task.Run(() =>
+        {
+            var cache = new Dictionary<string, List<ParameterDto>>(StringComparer.Ordinal);
+            foreach (var descriptor in AudioProcessorCatalog.All)
+            {
+                IAudioProcessor? live = null;
+                try
+                {
+                    live = descriptor.Create();
+                    if (live is IParameterizedProcessor parameterized)
+                    {
+                        cache[descriptor.TypeId] = BuildParameterDtos(parameterized);
+                    }
+                }
+                catch
+                {
+                }
+                finally
+                {
+                    if (live is IDisposable disposable)
+                    {
+                        try { disposable.Dispose(); } catch { }
+                    }
+                }
+            }
+
+            if (_disposed || _window.Dispatcher.HasShutdownStarted ||
+                _window.Dispatcher.HasShutdownFinished)
+            {
+                return;
+            }
+
+            try
+            {
+                _window.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_disposed) return;
+                    _effectParameterCache = cache;
+                    RefreshEffectsAndChains();
+                    Post("catalog", _catalog);
+                }));
+            }
+            catch
+            {
+                // The window may be closing while the background build finishes.
+            }
+        });
+    }
+
+    private static Dictionary<string, List<ParameterDto>> BuildEffectParameterCatalog(
+        IEnumerable<string>? typeIds = null)
+    {
+        var wanted = typeIds?.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var cache = new Dictionary<string, List<ParameterDto>>(StringComparer.Ordinal);
+        foreach (var descriptor in AudioProcessorCatalog.All)
+        {
+            if (wanted != null && !wanted.Contains(descriptor.TypeId))
+            {
+                continue;
+            }
+
+            IAudioProcessor? live = null;
+            try
+            {
+                live = descriptor.Create();
+                if (live is IParameterizedProcessor parameterized)
+                {
+                    cache[descriptor.TypeId] = BuildParameterDtos(parameterized);
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                if (live is IDisposable disposable)
+                {
+                    try { disposable.Dispose(); } catch { }
+                }
+            }
+        }
+
+        return cache;
     }
 
     private static List<ParameterDto> BuildParameterDtos(IParameterizedProcessor parameterized)

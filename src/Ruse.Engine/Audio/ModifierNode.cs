@@ -31,7 +31,7 @@ public sealed class ModifierNode : IDisposable
     /// Gain applied while this node is used as a timeline generator/instrument
     /// track. Timeline clips drive it from 0 to the track gain.
     /// </summary>
-    public float TimelineGate { get; set; } = 1f;
+    public volatile float TimelineGate = 1f;
 
     private volatile Action<float[], int>? _mixObserver;
 

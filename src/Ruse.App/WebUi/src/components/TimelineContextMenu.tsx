@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
 export interface TimelineMenuItem {
@@ -6,6 +7,36 @@ export interface TimelineMenuItem {
   icon?: ReactNode;
   disabled?: boolean;
   onClick: () => void;
+}
+
+const MARGIN = 8;
+const MENU_WIDTH = 232;
+const ITEM_HEIGHT = 32;
+const MENU_CHROME = 14;
+
+function clampToViewport(x: number, y: number, width: number, height: number) {
+  return clampContextMenuPosition(
+    x,
+    y,
+    width,
+    height,
+    window.innerWidth,
+    window.innerHeight,
+  );
+}
+
+export function clampContextMenuPosition(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  viewportWidth: number,
+  viewportHeight: number,
+) {
+  return {
+    left: Math.max(MARGIN, Math.min(x, viewportWidth - width - MARGIN)),
+    top: Math.max(MARGIN, Math.min(y, viewportHeight - height - MARGIN)),
+  };
 }
 
 export default function TimelineContextMenu({
@@ -18,6 +49,29 @@ export default function TimelineContextMenu({
   onClose: () => void;
   menuRef: RefObject<HTMLDivElement | null>;
 }) {
+  const estimated = clampToViewport(
+    x,
+    y,
+    MENU_WIDTH,
+    items.length * ITEM_HEIGHT + MENU_CHROME,
+  );
+
+  useLayoutEffect(() => {
+    const element = menuRef.current;
+    if (!element) return;
+
+    const reposition = () => {
+      const rect = element.getBoundingClientRect();
+      const clamped = clampToViewport(x, y, rect.width, rect.height);
+      element.style.left = `${clamped.left}px`;
+      element.style.top = `${clamped.top}px`;
+    };
+
+    reposition();
+    window.addEventListener('resize', reposition);
+    return () => window.removeEventListener('resize', reposition);
+  }, [menuRef, x, y, items.length]);
+
   return (
     <div
       className="context-layer"
@@ -30,10 +84,7 @@ export default function TimelineContextMenu({
         className="context-menu"
         role="menu"
         aria-label={ariaLabel}
-        style={{
-          left: Math.min(x, window.innerWidth - 232),
-          top: Math.min(y, window.innerHeight - 220),
-        }}
+        style={{ left: estimated.left, top: estimated.top }}
         onPointerDown={event => event.stopPropagation()}
       >
         {items.map(item => (

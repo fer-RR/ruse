@@ -5,6 +5,8 @@ using KokoroSharp.Processing;
 using Microsoft.ML.OnnxRuntime;
 using PiperSharp;
 using PiperSharp.Models;
+using Ruse.App.Audio;
+using Ruse.App.Diagnostics;
 
 namespace Ruse.App;
 
@@ -39,6 +41,39 @@ internal static class StreamingTtsProviders
         TtsModels.Find(modelId)?.Family == "piper"
             ? PiperStreamingProvider.InstalledSize
             : KokoroStreamingProvider.InstalledSize;
+
+    /// <summary>Loads a selected streaming voice before the first utterance.</summary>
+    public static async Task PrewarmAsync(string modelId, CancellationToken token)
+    {
+        string? family = TtsModels.Find(modelId)?.Family;
+        if (family is not ("kokoro-sharp" or "piper" or "supertonic") || !TtsModels.IsInstalled(modelId))
+        {
+            return;
+        }
+
+        try
+        {
+            if (family == "piper")
+            {
+                await PiperStreamingProvider.PrewarmAsync(token).ConfigureAwait(false);
+            }
+            else if (family == "kokoro-sharp")
+            {
+                await KokoroStreamingProvider.PrewarmAsync(token).ConfigureAwait(false);
+            }
+            else
+            {
+                await TtsSynthesis.WarmAsync(modelId, token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning("TTS prewarm failed: " + ex.Message);
+        }
+    }
 }
 
 internal sealed class KokoroStreamingProvider : IStreamingTtsProvider
@@ -80,6 +115,7 @@ internal sealed class KokoroStreamingProvider : IStreamingTtsProvider
             }
 
             if (IsInstalled) return;
+            ModelPreflight.Check(Root, 340, diskMultiplier: 2.0);
             Directory.CreateDirectory(Root);
             string downloaded = await KokoroLoader.DownloadModelAsync(KModel.float32, value =>
                 progress?.Report(new TtsModelProgress("kokoro-streaming", "downloading", value, "")))
@@ -201,6 +237,9 @@ internal sealed class KokoroStreamingProvider : IStreamingTtsProvider
         (old as IDisposable)?.Dispose();
     }
 
+    public static async Task PrewarmAsync(CancellationToken token) =>
+        await EnsureAsync(token).ConfigureAwait(false);
+
     private static async Task<KokoroWavSynthesizer> EnsureAsync(CancellationToken token)
     {
         if (_synthesizer != null) return _synthesizer;
@@ -237,7 +276,7 @@ internal sealed class KokoroStreamingProvider : IStreamingTtsProvider
                 var options = new SessionOptions
                 {
                     InterOpNumThreads = 1,
-                    IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4),
+                    IntraOpNumThreads = Math.Clamp(SpeechLatencySettings.SpeechThreads, 1, 4),
                     GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
                 };
                 _synthesizer = KokoroWavSynthesizer.LoadModel(ModelPath, options);
@@ -265,7 +304,7 @@ internal sealed class KokoroStreamingProvider : IStreamingTtsProvider
         try
         {
             var synthesizer = await EnsureAsync(token).ConfigureAwait(false);
-            string[] names = { "af_heart", "af_bella", "am_michael" };
+            string[] names = TtsModels.KokoroStreamingVoices;
             KokoroVoice? selected = voice >= 0 && voice < names.Length ? KokoroVoiceManager.GetVoice(names[voice]) : null;
             if (selected == null)
             {
@@ -397,6 +436,7 @@ internal sealed class PiperStreamingProvider : IStreamingTtsProvider
         try
         {
             if (IsInstalled) return;
+            ModelPreflight.Check(Root, 120, diskMultiplier: 2.0);
             Directory.CreateDirectory(Root);
             progress?.Report(new TtsModelProgress("piper-en-us", "downloading", 0, ""));
             string archive = Path.Combine(Root, "piper.zip");
@@ -469,6 +509,9 @@ internal sealed class PiperStreamingProvider : IStreamingTtsProvider
             _deleting = false;
         }
     }
+
+    public static async Task PrewarmAsync(CancellationToken token) =>
+        await EnsureAsync(token).ConfigureAwait(false);
 
     private static async Task<(string Directory, VoiceModel Voice)> EnsureAsync(CancellationToken token)
     {
@@ -584,60 +627,55 @@ internal sealed class PiperStreamingProvider : IStreamingTtsProvider
 
 internal sealed class MonoToStereo48k
 {
-    private readonly double _step;
+    private readonly int _sourceRate;
     private readonly Action<float[], int> _emit;
-    private readonly List<float> _samples = new();
-    private double _position;
+    private readonly FormatConverter _converter;
+    private readonly List<float> _converted = new();
+    private long _inputFrames;
+    private long _emittedFrames;
 
     public MonoToStereo48k(int sourceRate, Action<float[], int> emit)
     {
-        _step = sourceRate / 48000.0;
+        _sourceRate = Math.Max(1, sourceRate);
         _emit = emit;
+        _converter = new FormatConverter(1, _sourceRate);
     }
 
     public void Push(ReadOnlySpan<float> input)
     {
         if (input.IsEmpty) return;
-        _samples.AddRange(input.ToArray());
-        int frames = (int)Math.Floor((_samples.Count - 1 - _position) / _step) + 1;
-        if (frames <= 0) return;
-        var output = new float[frames * 2];
-        int emitted = 0;
-        for (int frame = 0; frame < frames; frame++)
-        {
-            int index = (int)_position;
-            if (index + 1 >= _samples.Count) break;
-            float fraction = (float)(_position - index);
-            float sample = _samples[index] + (_samples[index + 1] - _samples[index]) * fraction;
-            output[frame * 2] = sample;
-            output[frame * 2 + 1] = sample;
-            emitted++;
-            _position += _step;
-        }
-        if (emitted == 0) return;
-        int consumed = (int)_position;
-        if (consumed > 0)
-        {
-            _samples.RemoveRange(0, consumed);
-            _position -= consumed;
-        }
-        if (emitted < frames) Array.Resize(ref output, emitted * 2);
-        _emit(output, emitted);
+        _inputFrames += input.Length;
+        _converted.Clear();
+        _converter.Convert(input, _converted);
+        Emit(_converted, ExpectedFrames());
     }
 
     public void Flush()
     {
-        if (_samples.Count > 0)
+        long expected = ExpectedFrames();
+        if (_emittedFrames >= expected) return;
+        var silence = new float[256];
+        for (int guard = 0; guard < 64 && _emittedFrames < expected; guard++)
         {
-            var output = new float[_samples.Count * 2];
-            for (int index = 0; index < _samples.Count; index++)
-            {
-                output[index * 2] = _samples[index];
-                output[index * 2 + 1] = _samples[index];
-            }
-            _emit(output, _samples.Count);
-            _samples.Clear();
-            _position = 0;
+            _converted.Clear();
+            _converter.Convert(silence, _converted);
+            if (_converted.Count == 0) break;
+            Emit(_converted, expected);
         }
+    }
+
+    private long ExpectedFrames() =>
+        (long)Math.Round(_inputFrames * (double)FormatConverter.TargetSampleRate / _sourceRate);
+
+    private void Emit(List<float> samples, long expected)
+    {
+        long remaining = expected - _emittedFrames;
+        if (remaining <= 0) return;
+        int frames = Math.Min(samples.Count / 2, (int)Math.Min(remaining, int.MaxValue));
+        if (frames <= 0) return;
+        var output = new float[frames * 2];
+        samples.CopyTo(0, output, 0, frames * 2);
+        _emittedFrames += frames;
+        _emit(output, frames);
     }
 }

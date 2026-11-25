@@ -137,8 +137,9 @@ internal sealed class TranscriptionSession : IDisposable
             {
                 processor = factory.CreateBuilder()
                     .WithLanguage(model?.Language == "English" ? "en" : "auto")
-                    .WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 1, 8))
+                    .WithThreads(SpeechLatencySettings.SpeechThreads)
                     .WithNoContext()
+                    .WithProbabilities()
                     .Build();
                 _gpuActive = SpeechModelCache.IsGpu(ModelId);
                 _modelReady = true;
@@ -266,15 +267,26 @@ internal sealed class TranscriptionSession : IDisposable
         var text = new StringBuilder();
         var cues = new List<SubtitleCue>();
         string? detected = null;
+        string? previousValue = null;
+        long asrStarted = Environment.TickCount64;
         try
         {
             await foreach (var segment in processor.ProcessAsync(chunk, _cancel.Token))
             {
                 string value = segment.Text.Trim();
-                if (value.Length == 0 || (value.StartsWith('[') && value.EndsWith(']')))
+                if (TranscriptFilter.IsLikelyHallucination(
+                        value, segment.NoSpeechProbability, segment.Probability))
                 {
                     continue;
                 }
+
+                if (previousValue != null && value.Length >= 12 &&
+                    string.Equals(previousValue, value, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                previousValue = value;
 
                 if (!string.IsNullOrWhiteSpace(segment.Language))
                 {
@@ -303,6 +315,14 @@ internal sealed class TranscriptionSession : IDisposable
         }
 
         AppendFinal(text.ToString(), cues, detected, generation);
+        if (text.Length > 0)
+        {
+            long asrMs = Environment.TickCount64 - asrStarted;
+            double audioSeconds = chunk.Length / (double)SileroVad.SampleRate;
+            AppLog.Info(
+                $"Speech ASR {audioSeconds:0.00}s audio -> {text.Length} chars in {asrMs} ms" +
+                (SpeechLatencySettings.Dubbing ? " (dubbing)." : "."));
+        }
     }
 
     private void SetPartial(string text, long generation)

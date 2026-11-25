@@ -11,7 +11,6 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) {
-            if (id.includes('/locales/')) return 'locales';
             return;
           }
           if (id.includes('@xyflow')) return 'flow';
