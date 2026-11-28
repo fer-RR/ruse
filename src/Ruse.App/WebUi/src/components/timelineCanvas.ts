@@ -69,6 +69,12 @@ export interface TimelineCanvasParams {
   markers: TimelineMarkerModel[];
   playheadX: number;
   drawPlayhead?: boolean;
+  viewportStart?: number;
+  viewportEnd?: number;
+  viewportTop?: number;
+  viewportBottom?: number;
+  viewWidth?: number;
+  offsetX?: number;
   audioClipLabel: string;
 }
 
@@ -100,33 +106,44 @@ export function drawTimeline(canvas: HTMLCanvasElement, params: TimelineCanvasPa
     markers,
     playheadX,
     drawPlayhead = true,
+    viewportStart = 0,
+    viewportEnd = width,
+    viewportTop = 0,
+    viewportBottom = height,
+    viewWidth = width,
+    offsetX = 0,
     audioClipLabel,
   } = params;
 
-  const dpr = window.devicePixelRatio || 1;
-  const pixelWidth = Math.round(width * dpr);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pixelWidth = Math.round(viewWidth * dpr);
   const pixelHeight = Math.round(height * dpr);
   if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
   if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
-  canvas.style.width = `${width}px`;
+  canvas.style.width = `${viewWidth}px`;
   canvas.style.height = `${height}px`;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.lineWidth = 1;
-  ctx.clearRect(0, 0, width, height);
+  ctx.clearRect(0, 0, viewWidth, height);
+  const viewStart = Math.max(0, viewportStart);
+  const viewEnd = Math.min(width, viewportEnd);
   ctx.fillStyle = palette.background;
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(0, 0, viewWidth, height);
   ctx.fillStyle = palette.ruler;
-  ctx.fillRect(0, 0, width, RULER_HEIGHT);
+  ctx.fillRect(0, 0, viewWidth, RULER_HEIGHT);
   ctx.strokeStyle = palette.rulerLine;
   ctx.beginPath();
   ctx.moveTo(0, RULER_HEIGHT + 0.5);
-  ctx.lineTo(width, RULER_HEIGHT + 0.5);
+  ctx.lineTo(viewWidth, RULER_HEIGHT + 0.5);
   ctx.stroke();
+  ctx.save();
+  ctx.translate(-offsetX, 0);
 
   const barSeconds = beatSeconds * beatsPerBar;
   const barCount = Math.ceil(seconds / barSeconds) + 1;
   for (let bar = 0; bar < barCount; bar++) {
     const x = bar * barSeconds * pixelsPerSecond;
+    if (x < viewStart - 2 || x > viewEnd + 2) continue;
     ctx.strokeStyle = palette.gridMajor;
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -142,6 +159,7 @@ export function drawTimeline(canvas: HTMLCanvasElement, params: TimelineCanvasPa
     for (let beat = 1; beat * beatSeconds <= seconds; beat++) {
       if (beat % beatsPerBar === 0) continue;
       const x = beat * beatSeconds * pixelsPerSecond;
+      if (x < viewStart - 2 || x > viewEnd + 2) continue;
       ctx.strokeStyle = palette.beatMinor;
       ctx.beginPath();
       ctx.moveTo(x, 0);
@@ -191,7 +209,7 @@ export function drawTimeline(canvas: HTMLCanvasElement, params: TimelineCanvasPa
       : lane.points;
 
   for (const row of rows) {
-    if (row.kind === 'track') {
+    if (row.y + row.height < viewportTop - 8 || row.y > viewportBottom + 8) continue;    if (row.kind === 'track') {
       const index = row.index;
       ctx.fillStyle = index % 2 === 0 ? palette.trackA : palette.trackB;
       ctx.fillRect(0, row.y, width, row.height);
@@ -200,6 +218,7 @@ export function drawTimeline(canvas: HTMLCanvasElement, params: TimelineCanvasPa
         const view = previewFor(row.track.id, clip);
         const x = (view.startSample / sampleRate) * pixelsPerSecond;
         const w = Math.max(2, (view.lengthSamples / sampleRate) * pixelsPerSecond);
+        if (x + w < viewStart - 8 || x > viewEnd + 8) continue;
         const clipY = row.y + 20;
         const clipH = row.height - 28;
         const generatorClip = Boolean(row.track.generatorNodeId);
@@ -229,9 +248,13 @@ export function drawTimeline(canvas: HTMLCanvasElement, params: TimelineCanvasPa
         if (clip.peaks?.length) {
           const center = row.y + row.height / 2 + 4;
           const half = (row.height - 30) / 2;
+          const firstPeak = Math.max(0,
+            Math.floor(((viewStart - x) / Math.max(1, w)) * clip.peaks.length) - 1);
+          const lastPeak = Math.min(clip.peaks.length - 1,
+            Math.ceil(((viewEnd - x) / Math.max(1, w)) * clip.peaks.length) + 1);
           ctx.strokeStyle = palette.waveform;
           ctx.beginPath();
-          for (let p = 0; p < clip.peaks.length; p++) {
+          for (let p = firstPeak; p <= lastPeak; p++) {
             const px = x + (p / clip.peaks.length) * w;
             const peak = Math.max(1, clip.peaks[p] * half);
             ctx.moveTo(px, center - peak);
@@ -386,6 +409,7 @@ export function drawTimeline(canvas: HTMLCanvasElement, params: TimelineCanvasPa
         for (let index = 0; index < points.length; index++) {
           const point = points[index];
           const pointX = (point.sample / sampleRate) * pixelsPerSecond;
+          if (pointX < viewStart - 8 || pointX > viewEnd + 8) continue;
           const active = automationDrag?.laneId === lane.id &&
             automationDrag.points[automationDrag.pointIndex] === point;
           ctx.fillStyle = active ? palette.automationPointActive : palette.automationPoint;
@@ -407,6 +431,7 @@ export function drawTimeline(canvas: HTMLCanvasElement, params: TimelineCanvasPa
   for (const marker of markers) {
     const startX = (marker.startSample / sampleRate) * pixelsPerSecond;
     const endX = marker.endSample > marker.startSample ? (marker.endSample / sampleRate) * pixelsPerSecond : startX;
+    if (Math.max(startX, endX) < viewStart - 8 || Math.min(startX, endX) > viewEnd + 8) continue;
     if (marker.endSample > marker.startSample) {
       ctx.fillStyle = palette.regionFill;
       ctx.fillRect(startX, RULER_HEIGHT, Math.max(1, endX - startX), Math.max(1, height - RULER_HEIGHT));
@@ -447,4 +472,5 @@ export function drawTimeline(canvas: HTMLCanvasElement, params: TimelineCanvasPa
     ctx.lineTo(playheadX, height);
     ctx.stroke();
   }
+  ctx.restore();
 }

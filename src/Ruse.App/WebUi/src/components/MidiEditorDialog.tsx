@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Copy, Music, Redo2, Trash2, Undo2, X } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -97,6 +97,8 @@ export default function MidiEditorDialog({ trackName, clip, sampleRate, tempo, o
 }) {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const titleId = useId();
   const gridRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const laneDragRef = useRef<LaneDragState | null>(null);
@@ -121,12 +123,16 @@ export default function MidiEditorDialog({ trackName, clip, sampleRate, tempo, o
 
   useEffect(() => {
     const dialog = dialogRef.current;
+    previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog?.showModal();
     const container = gridRef.current?.parentElement?.parentElement;
     if (container) {
       container.scrollTop = Math.max(0, (HIGH_NOTE - 72) * ROW_HEIGHT - container.clientHeight / 2);
     }
-    return () => dialog?.close();
+    return () => {
+      dialog?.close();
+      previousFocus.current?.focus();
+    };
   }, []);
 
   const beatSamples = Math.max(1, sampleRate * 60 / Math.max(20, tempo));
@@ -246,6 +252,7 @@ export default function MidiEditorDialog({ trackName, clip, sampleRate, tempo, o
   const beginDrag = (event: ReactPointerEvent, note: EditableNote) => {
     event.stopPropagation();
     event.preventDefault();
+    gridRef.current?.focus();
     const additive = event.ctrlKey || event.metaKey || event.shiftKey;
     if (additive) {
       setSelected(current => current.includes(note.key)
@@ -468,6 +475,23 @@ export default function MidiEditorDialog({ trackName, clip, sampleRate, tempo, o
     }
   };
 
+  const nudgeLanePoint = (
+    point: { key: string; startSample: number; value: number },
+    deltaSample: number,
+    deltaValue: number,
+  ) => {
+    remember();
+    const startSample = Math.max(0, Math.min(clip.lengthSamples, point.startSample + deltaSample));
+    const value = Math.max(0, Math.min(laneMax, point.value + deltaValue));
+    if (laneSource === 'pitch') {
+      setBends(current => current.map(item =>
+        item.key === point.key ? { ...item, startSample, value } : item));
+    } else {
+      setControllers(current => current.map(item =>
+        item.key === point.key ? { ...item, startSample, value } : item));
+    }
+  };
+
   const commit = () => ({
     notes: notes.map(note => ({
       startSample: note.startSample,
@@ -515,12 +539,14 @@ export default function MidiEditorDialog({ trackName, clip, sampleRate, tempo, o
     <dialog
       ref={dialogRef}
       className="modal wide-modal midi-editor-dialog"
+      aria-labelledby={titleId}
+      aria-modal="true"
       onCancel={event => { event.preventDefault(); requestClose(); }}
       onClick={event => { if (event.target === dialogRef.current) requestClose(); }}
     >
       <div className="modal-frame">
         <header className="modal-header">
-          <h2>
+          <h2 id={titleId}>
             <Music size={16} /> {t('MIDI notes')}
             <span className="midi-editor-sub">{trackName} · {clip.name}</span>
             {dirty && <span className="midi-unsaved-dot" title={t('Unsaved changes')} />}
@@ -760,6 +786,13 @@ export default function MidiEditorDialog({ trackName, clip, sampleRate, tempo, o
                 <div
                   key={point.key}
                   className="midi-lane-point"
+                  tabIndex={0}
+                  role="slider"
+                  aria-label={laneSource === 'pitch' ? t('Pitch bend point') : t('Controller point')}
+                  aria-valuemin={0}
+                  aria-valuemax={laneMax}
+                  aria-valuenow={point.value}
+                  aria-valuetext={laneSource === 'pitch' ? `${point.value - 8192}` : `${point.value}`}
                   style={{
                     left: (point.startSample / sampleRate) * PIXELS_PER_SECOND,
                     top: laneValueY(point.value),
@@ -767,6 +800,20 @@ export default function MidiEditorDialog({ trackName, clip, sampleRate, tempo, o
                   title={laneSource === 'pitch' ? `${point.value - 8192}` : `${point.value}`}
                   onPointerDown={event => beginLaneDrag(event, point)}
                   onDoubleClick={event => { event.stopPropagation(); deleteLanePoint(point.key); }}
+                  onKeyDown={event => {
+                    const horizontal = Math.max(1, Math.round(beatSamples / 4));
+                    if (event.key === 'Delete' || event.key === 'Backspace') {
+                      event.preventDefault();
+                      deleteLanePoint(point.key);
+                    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                      event.preventDefault();
+                      nudgeLanePoint(point, event.key === 'ArrowLeft' ? -horizontal : horizontal, 0);
+                    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                      event.preventDefault();
+                      const step = laneSource === 'pitch' ? 128 : 1;
+                      nudgeLanePoint(point, 0, event.key === 'ArrowUp' ? step : -step);
+                    }
+                  }}
                 />
               ))}
             </div>

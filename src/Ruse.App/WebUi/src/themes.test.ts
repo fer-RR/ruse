@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { THEME_OPTIONS, themeGraphDotColor, themeOption } from './themes';
 import { ensureThemeStyles } from './themeStyles';
 
-const baseCss = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+const baseCss = ['base', 'craft', 'shell', 'graph', 'effects', 'polish']
+  .map(section => readFileSync(new URL(`./styles/${section}.css`, import.meta.url), 'utf8'))
+  .join('\n');
 const themeCss = Object.fromEntries(
   THEME_OPTIONS.map(theme => [
     theme.id,

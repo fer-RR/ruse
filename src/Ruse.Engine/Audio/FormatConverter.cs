@@ -93,6 +93,18 @@ public sealed class FormatConverter
         _ratio = _nominalRatio * (1.0 + (ppm / 1_000_000.0));
     }
 
+    /// <summary>
+    /// Builds the resampler state ahead of time so the first drift correction
+    /// does not allocate on the capture callback.
+    /// </summary>
+    public void PrepareResampler()
+    {
+        if (_coefficients.Length == 0)
+        {
+            InitializeResampler();
+        }
+    }
+
     private void InitializeResampler()
     {
         if (_coefficients.Length != 0)

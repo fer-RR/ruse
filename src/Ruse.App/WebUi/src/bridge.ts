@@ -31,7 +31,11 @@ export function subscribe(handler: MessageHandler): () => void {
 
     const message = event.data as { type?: unknown; payload?: unknown };
     if (typeof message.type === 'string') {
-      handler(message.type, message.payload);
+      try {
+        handler(message.type, message.payload);
+      } catch {
+        // A malformed host payload must not take down the whole interface.
+      }
     }
   };
 

@@ -45,6 +45,10 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
   const [localError, setLocalError] = useState('');
   const messagesRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const mine = chat.ownerNodeId === nodeId;
+  const active = mine && chat.active;
+  const connected = mine && chat.connected;
+  const busy = chat.active && !mine;
 
   useEffect(() => subscribe((type, payload) => {
     if (type === 'chat-state') {
@@ -55,6 +59,21 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
   useEffect(() => {
     send('chat-status');
   }, []);
+
+  useEffect(() => {
+    if (mine && chat.connected) {
+      setSetupOpen(false);
+      setLocalError('');
+      composerRef.current?.focus();
+    }
+  }, [chat.connected, mine]);
+
+  useEffect(() => {
+    if (busy) {
+      setSetupOpen(false);
+      setLocalError('');
+    }
+  }, [busy]);
 
   useEffect(() => {
     try {
@@ -75,22 +94,10 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
   }, [peerHost]);
 
   useEffect(() => {
-    if (chat.connected) {
-      setSetupOpen(false);
-      setLocalError('');
-      composerRef.current?.focus();
-    }
-  }, [chat.connected]);
-
-  useEffect(() => {
     const list = messagesRef.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [chat.messages.length, chat.connected]);
 
-  const mine = chat.ownerNodeId === nodeId;
-  const active = mine && chat.active;
-  const connected = mine && chat.connected;
-  const busy = chat.active && !mine;
   const error = localError || (mine ? chat.error : '');
 
   const commitPort = () => {
@@ -106,6 +113,11 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
   };
 
   const startHost = () => {
+    if (busy) {
+      setLocalError(t('Text is already active on another network link.'));
+      return;
+    }
+
     const value = Number(portDraft);
     if (!Number.isInteger(value) || value < 1 || value > 65535) {
       setLocalError(t('Choose a port between 1 and 65535.'));
@@ -118,6 +130,11 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
   };
 
   const startJoin = () => {
+    if (busy) {
+      setLocalError(t('Text is already active on another network link.'));
+      return;
+    }
+
     const value = Number(portDraft);
     if (!host.trim()) {
       setLocalError(t('Enter the host address.'));
@@ -180,7 +197,7 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
           min={1}
           max={65535}
           value={portDraft}
-          disabled={active}
+          disabled={active || busy}
           onChange={event => setPortDraft(event.target.value)}
           onBlur={commitPort}
           onKeyDown={event => {
@@ -193,13 +210,13 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
 
       {error && <div className="network-chat-error" role="alert">{error}</div>}
 
-      {!active && !setupOpen && (
+      {!active && !busy && !setupOpen && (
         <button type="button" className="network-connect off" onClick={() => setSetupOpen(true)}>
           <MessageSquare size={13} /> {t('Connect text')}
         </button>
       )}
 
-      {!active && setupOpen && (
+      {!active && !busy && setupOpen && (
         <div
           className="network-chat-setup"
           id="network-chat-setup"

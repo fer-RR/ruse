@@ -3554,13 +3554,19 @@ internal sealed partial class WebShellController
             foreach (var source in sources)
             {
                 try { source.Stop(); }
-                catch { }
+                catch (Exception ex)
+                {
+                    AppLog.Warning($"Could not stop source '{source.Title}': {ex.Message}");
+                }
             }
 
             foreach (var output in outputs)
             {
                 try { output.Stop(); }
-                catch { }
+                catch (Exception ex)
+                {
+                    AppLog.Warning($"Could not stop output '{output.Title}': {ex.Message}");
+                }
             }
         });
 

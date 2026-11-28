@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { send } from '../bridge';
+import { useI18n } from '../i18n';
 import type { ParameterModel } from '../types';
 
 const MIN_DB = -12;
@@ -42,9 +43,20 @@ export default function GraphicEqualizerView({
   accent: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const { t } = useI18n();
   const [values, setValues] = useState<Record<number, number>>({});
   const dragging = useRef(false);
   const frequencies = useMemo(() => parameters.map(parameter => parseFrequency(parameter.name)), [parameters]);
+
+  const setBand = (parameter: ParameterModel, value: number) => {
+    setValues(current => ({ ...current, [parameter.parameterIndex]: value }));
+    send('param', {
+      id: nodeId,
+      processor: parameter.processorIndex,
+      parameter: parameter.parameterIndex,
+      value,
+    });
+  };
 
   useEffect(() => {
     if (dragging.current) return;
@@ -162,13 +174,7 @@ export default function GraphicEqualizerView({
     const parameter = parameters[nearest];
     if (!parameter) return;
     const value = dbFor(y, top, bottom);
-    setValues(current => ({ ...current, [parameter.parameterIndex]: value }));
-    send('param', {
-      id: nodeId,
-      processor: parameter.processorIndex,
-      parameter: parameter.parameterIndex,
-      value,
-    });
+    setBand(parameter, value);
   };
 
   return (
@@ -177,7 +183,7 @@ export default function GraphicEqualizerView({
         ref={canvas}
         width={356}
         height={176}
-        aria-label="Graphic equalizer"
+        aria-label={t('Graphic equalizer')}
         onPointerDown={event => {
           dragging.current = true;
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -192,6 +198,27 @@ export default function GraphicEqualizerView({
         }}
         onPointerCancel={() => { dragging.current = false; }}
       />
+      <div className="graphic-eq-bands">
+        {parameters.map((parameter, index) => {
+          const frequency = frequencies[index];
+          const value = values[parameter.parameterIndex] ?? 0;
+          return (
+            <label className="graphic-eq-band" key={`${parameter.processorIndex}:${parameter.parameterIndex}`}>
+              <span>{shortLabel(frequency)} Hz</span>
+              <input
+                type="range"
+                min={MIN_DB}
+                max={MAX_DB}
+                step={0.5}
+                value={value}
+                aria-label={`${shortLabel(frequency)} Hz`}
+                aria-valuetext={`${value > 0 ? '+' : ''}${value} dB`}
+                onChange={event => setBand(parameter, Number(event.target.value))}
+              />
+            </label>
+          );
+        })}
+      </div>
       <div className="graphic-eq-meta">
         <span>±12 dB</span>
         <span>31 Hz – 16 kHz</span>

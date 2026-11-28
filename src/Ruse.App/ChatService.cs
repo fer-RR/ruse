@@ -62,6 +62,15 @@ internal sealed class ChatService : IDisposable
         }
     }
 
+    public bool IsOwnedByAnotherNode(string ownerNodeId)
+    {
+        lock (_gate)
+        {
+            return _active &&
+                !string.Equals(_ownerNodeId, ownerNodeId ?? "", StringComparison.Ordinal);
+        }
+    }
+
     public void Host(string localName, int port, bool loopbackOnly, string ownerNodeId = "")
     {
         ThrowIfDisposed();

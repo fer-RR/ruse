@@ -13,7 +13,6 @@ namespace Ruse.App.Audio;
 public sealed class IsolatedVst3Processor : IVst3Processor
 {
     private const int MaxFrames = 2048;
-    private const int SampleRate = 48000;
     private const int Channels = 2;
     private const int ControlTimeoutMs = 1500;
 

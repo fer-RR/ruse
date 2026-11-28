@@ -61,7 +61,12 @@ public sealed class Vst3Processor : IVst3Processor
         if (!string.IsNullOrWhiteSpace(stateBase64))
         {
             try { _initialState = Convert.FromBase64String(stateBase64); }
-            catch { _initialState = null; }
+            catch (FormatException ex)
+            {
+                _initialState = null;
+                Ruse.App.Diagnostics.AppLog.Warning(
+                    $"VST3 state for '{identifier}' was not valid base64; starting clean. {ex.Message}");
+            }
         }
 
         _pendingParameters = pendingParameters;

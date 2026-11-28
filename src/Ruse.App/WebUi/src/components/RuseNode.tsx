@@ -368,26 +368,26 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
             <p className="file-analysis-error">{node.fileAnalysisError}</p>
           ) : analysis ? (
             <div className="file-analysis-grid">
-              <div><span>Format</span><b>{analysis.extension || '—'} · {analysis.encoding}</b></div>
-              <div><span>Duration</span><b>{formatTime(analysis.durationSeconds)}</b></div>
-              <div><span>Size</span><b>{formatBytes(analysis.fileSizeBytes)}</b></div>
-              <div><span>Bitrate</span><b>{analysis.bitrateKbps > 0 ? `${analysis.bitrateKbps} kbps` : '—'}</b></div>
-              <div><span>Sample rate</span><b>{analysis.sampleRate} Hz</b></div>
-              <div><span>Channels</span><b>{analysis.channels}</b></div>
-              <div><span>Bits</span><b>{analysis.bitsPerSample || '—'}</b></div>
-              <div><span>Frames</span><b>{analysis.frameCount.toLocaleString()}</b></div>
-              <div><span>Peak</span><b>{formatDb(analysis.peakDb)}</b></div>
-              <div><span>True peak</span><b>{formatDb(analysis.truePeakDb)}</b></div>
-              <div><span>RMS</span><b>{formatDb(analysis.rmsDb)}</b></div>
-              <div><span>Crest</span><b>{analysis.crestFactorDb.toFixed(1)} dB</b></div>
-              <div><span>Integrated</span><b>{analysis.integratedLufs.toFixed(1)} LUFS</b></div>
-              <div><span>Loudness range</span><b>{analysis.loudnessRange.toFixed(1)} LU</b></div>
-              <div><span>Silence</span><b>{analysis.silencePercent.toFixed(1)}%</b></div>
-              <div><span>Clipped</span><b>{analysis.clippedSamples.toLocaleString()}</b></div>
-              <div><span>DC L / R</span><b>{analysis.dcOffsetLeft.toFixed(4)} / {analysis.dcOffsetRight.toFixed(4)}</b></div>
-              <div><span>Correlation</span><b>{analysis.stereoCorrelation.toFixed(2)}</b></div>
-              <div><span>Balance</span><b>{analysis.stereoBalanceDb.toFixed(1)} dB</b></div>
-              {analysis.lastModifiedUtc && <div><span>Modified</span><b>{new Date(analysis.lastModifiedUtc).toLocaleDateString()}</b></div>}
+              <div><span>{t('Format')}</span><b>{analysis.extension || '—'} · {analysis.encoding}</b></div>
+              <div><span>{t('Duration')}</span><b>{formatTime(analysis.durationSeconds)}</b></div>
+              <div><span>{t('Size')}</span><b>{formatBytes(analysis.fileSizeBytes)}</b></div>
+              <div><span>{t('Bitrate')}</span><b>{analysis.bitrateKbps > 0 ? `${analysis.bitrateKbps} kbps` : '—'}</b></div>
+              <div><span>{t('Sample rate')}</span><b>{analysis.sampleRate} Hz</b></div>
+              <div><span>{t('Channels')}</span><b>{analysis.channels}</b></div>
+              <div><span>{t('Bits')}</span><b>{analysis.bitsPerSample || '—'}</b></div>
+              <div><span>{t('Frames')}</span><b>{analysis.frameCount.toLocaleString()}</b></div>
+              <div><span>{t('Peak')}</span><b>{formatDb(analysis.peakDb)}</b></div>
+              <div><span>{t('True peak')}</span><b>{formatDb(analysis.truePeakDb)}</b></div>
+              <div><span>{t('RMS')}</span><b>{formatDb(analysis.rmsDb)}</b></div>
+              <div><span>{t('Crest')}</span><b>{analysis.crestFactorDb.toFixed(1)} dB</b></div>
+              <div><span>{t('Integrated')}</span><b>{analysis.integratedLufs.toFixed(1)} LUFS</b></div>
+              <div><span>{t('Loudness range')}</span><b>{analysis.loudnessRange.toFixed(1)} LU</b></div>
+              <div><span>{t('Silence')}</span><b>{analysis.silencePercent.toFixed(1)}%</b></div>
+              <div><span>{t('Clipped')}</span><b>{analysis.clippedSamples.toLocaleString()}</b></div>
+              <div><span>{t('DC L / R')}</span><b>{analysis.dcOffsetLeft.toFixed(4)} / {analysis.dcOffsetRight.toFixed(4)}</b></div>
+              <div><span>{t('Correlation')}</span><b>{analysis.stereoCorrelation.toFixed(2)}</b></div>
+              <div><span>{t('Balance')}</span><b>{analysis.stereoBalanceDb.toFixed(1)} dB</b></div>
+              {analysis.lastModifiedUtc && <div><span>{t('Modified')}</span><b>{new Date(analysis.lastModifiedUtc).toLocaleDateString()}</b></div>}
             </div>
           ) : null}
         </div>
@@ -677,14 +677,15 @@ function NetworkLinkControls({ node }: { node: RuseFlowNode['data'] }) {
 }
 
 function NoteDetectorView({ telemetry }: { telemetry?: NodeTelemetry }) {
+  const { t } = useI18n();
   const active = telemetry?.noteActive === true && telemetry.noteName;
   const cents = telemetry?.noteCents ?? 0;
   return (
     <div className={`note-detector-view ${active ? 'active' : ''}`}>
       <strong>{active ? telemetry?.noteName : '--'}</strong>
-      <span>{active ? `${cents >= 0 ? '+' : ''}${cents.toFixed(1)} cents` : 'No stable note'}</span>
+      <span>{active ? `${cents >= 0 ? '+' : ''}${cents.toFixed(1)} cents` : t('No stable note')}</span>
       <span>{active ? `${(telemetry?.noteHz ?? 0).toFixed(1)} Hz` : ''}</span>
-      <small>{active ? `${Math.round((telemetry?.noteConfidence ?? 0) * 100)}% confidence` : '\u00A0'}</small>
+      <small>{active ? t('{percent}% confidence', { percent: Math.round((telemetry?.noteConfidence ?? 0) * 100) }) : '\u00A0'}</small>
     </div>
   );
 }
@@ -1322,6 +1323,13 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
   const spectrumCeiling = data.parameters.find(parameter => parameter.name === 'Ceiling')?.value ?? -30;
   const spectrumBars = (data.parameters.find(parameter => parameter.name === 'Mode')?.value ?? 0) >= 1;
   const waveformGain = data.parameters.find(parameter => parameter.name === 'Display gain')?.value ?? 12;
+  const doppler3D = data.flavor === 'doppler' &&
+    (data.parameters.find(parameter => parameter.name === 'Mode')?.value ?? 0) >= 0.5;
+  const visibleParameters = data.flavor !== 'doppler'
+    ? data.parameters
+    : data.parameters.filter(parameter => doppler3D
+      ? !['Speed', 'Direction', 'Loop', 'Elevation'].includes(parameter.name)
+      : !['Position X', 'Position Y', 'Position Z', 'Velocity X', 'Velocity Y', 'Velocity Z'].includes(parameter.name));
   const spectrogramContrast = data.parameters.find(parameter => parameter.name === 'Contrast')?.value ?? 1;
   const spectrogramPalette = Math.round(data.parameters.find(parameter => parameter.name === 'Palette')?.value ?? 0);
   const formatRateValue = data.sampleRate && data.sampleRate > 0 ? data.sampleRate : 48000;
@@ -1486,11 +1494,12 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
             bars={spectrumBars}
           />}
           {isSpectrogram && <SpectrogramView
-            values={telemetry?.spectrogram}
+            data={telemetry?.spectrogram}
             newColumns={telemetry?.spectrogramNewColumns}
             totalColumns={telemetry?.spectrogramTotalColumns}
             full={telemetry?.spectrogramFull}
             capacity={telemetry?.spectrogramColumns}
+            bands={telemetry?.spectrogramBands}
             windowSeconds={telemetry?.spectrogramWindowSeconds}
             peakHz={telemetry?.spectrogramPeakHz}
             floor={spectrumFloor}
@@ -1591,9 +1600,12 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
             <NodeParameterList
               nodeId={data.id}
               midiEnabled={data.midiEnabled === true}
-              parameters={data.parameters}
+              parameters={visibleParameters}
               onChange={updateParameter}
             />
+          )}
+          {data.flavor === 'doppler' && (
+            <p className="node-hint">{t('Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.')}</p>
           )}
           {data.flavor === 'chain' && <button className="disconnect-button nodrag" onClick={() => send('chain-open', { id: data.id })}>
             <Layers3 size={12} /> {t('Edit chain')}

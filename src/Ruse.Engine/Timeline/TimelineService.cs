@@ -2514,7 +2514,7 @@ public sealed partial class TimelineService : IDisposable
 
             }
 
-            track.Source?.PublishTimelineBlock(track.Block);
+            track.Source?.PublishTimelineBlock(track.Block.AsSpan(0, frames * 2));
             if (track.Track.GeneratorNodeId is { } generatorNodeId)
             {
                 bool generatorActive = playing && audible && targetGain > 0.0001f &&
@@ -2665,9 +2665,9 @@ public sealed partial class TimelineService : IDisposable
     private static void EnsureBlock(TrackPlayback track, int frames)
     {
         int needed = frames * 2;
-        if (track.Block.Length != needed)
+        if (track.Block.Length < needed)
         {
-            track.Block = new float[needed];
+            track.Block = new float[Math.Max(needed, AudioEngineConfig.MaxBlockFrames * 2)];
         }
     }
 
@@ -2774,7 +2774,8 @@ public sealed partial class TimelineService : IDisposable
         public TimelineTrack Track { get; }
         public SourceNode? Source { get; set; }
         public bool MidiGateOpen { get; set; }
-        public float[] Block { get; set; } = Array.Empty<float>();
+        public float[] Block { get; set; } =
+            new float[AudioEngineConfig.MaxBlockFrames * 2];
         public float CurrentGain { get; set; } = 1f;
         public ClipSnapshot ClipSnapshot => _clipSnapshot;
         public TimelineClip[] Clips => _clipSnapshot.Clips;

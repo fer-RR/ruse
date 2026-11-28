@@ -402,8 +402,9 @@ export interface NodeTelemetry {
   recordingError?: string;
   spectrum?: number[];
   spectrumPeakHz?: number;
-  spectrogram?: number[];
+  spectrogram?: string;
   spectrogramPeakHz?: number;
+  spectrogramBands?: number;
   spectrogramColumns?: number;
   spectrogramNewColumns?: number;
   spectrogramTotalColumns?: number;

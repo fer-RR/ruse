@@ -223,6 +223,12 @@ public static class AudioProcessorCatalog
             () => new VibratoProcessor()));
 
         Register(new Descriptor(
+            DopplerProcessor.Id,
+            "Doppler",
+            "Physical pass-by pitch shift and distance/pan movement from a moving source.",
+            () => new DopplerProcessor()));
+
+        Register(new Descriptor(
             RingModulatorProcessor.Id,
             "Ring mod",
             "Multiplies the signal by a sine carrier for metallic tones.",

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
@@ -85,7 +86,7 @@ public static class AppLog
 
     private static string Format(LogLevel level, string message, Exception? exception)
     {
-        string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
+        string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
         string text = $"{stamp} [{level.ToString().ToUpperInvariant()}] {message}";
 
         if (exception != null)

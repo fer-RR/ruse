@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { send } from '../bridge';
+import { useI18n } from '../i18n';
 import type { ParameterModel } from '../types';
 import { formatParameter } from './ParameterControl';
 import { Modal } from './Dialogs';
@@ -54,6 +55,8 @@ function EarCurve({ ear, nodeId, parameters, accent }: {
   parameters: ParameterModel[];
   accent: string;
 }) {
+  const { t } = useI18n();
+  const earLabel = ear === 'Left' ? t('Left ear') : t('Right ear');
   const canvas = useRef<HTMLCanvasElement>(null);
   const dragging = useRef(false);
   const [values, setValues] = useState<Record<number, number>>({});
@@ -63,6 +66,16 @@ function EarCurve({ ear, nodeId, parameters, accent }: {
   );
   const gainParameter = parameters.find(parameter => parameter.name === `${ear} gain`);
   const [gain, setGain] = useState(gainParameter?.value ?? 0);
+
+  const setBand = (parameter: ParameterModel, value: number) => {
+    setValues(current => ({ ...current, [parameter.parameterIndex]: value }));
+    send('param', {
+      id: nodeId,
+      processor: parameter.processorIndex,
+      parameter: parameter.parameterIndex,
+      value,
+    });
+  };
 
   useEffect(() => setGain(gainParameter?.value ?? 0), [gainParameter?.value]);
 
@@ -178,13 +191,7 @@ function EarCurve({ ear, nodeId, parameters, accent }: {
     const parameter = bandParameters[nearest];
     if (!parameter) return;
     const value = dbFor(y);
-    setValues(current => ({ ...current, [parameter.parameterIndex]: value }));
-    send('param', {
-      id: nodeId,
-      processor: parameter.processorIndex,
-      parameter: parameter.parameterIndex,
-      value,
-    });
+    setBand(parameter, value);
   };
 
   const updateGain = (value: number) => {
@@ -201,7 +208,7 @@ function EarCurve({ ear, nodeId, parameters, accent }: {
   return (
     <div className="hearing-ear">
       <div className="hearing-ear-head">
-        <strong>{ear} ear</strong>
+        <strong>{earLabel}</strong>
         <input
           type="range"
           min={-24}
@@ -232,6 +239,28 @@ function EarCurve({ ear, nodeId, parameters, accent }: {
         }}
         onPointerCancel={() => { dragging.current = false; }}
       />
+      <div className="hearing-bands">
+        {FREQUENCIES.map((frequency, index) => {
+          const parameter = bandParameters[index];
+          if (!parameter) return null;
+          const value = values[parameter.parameterIndex] ?? 0;
+          return (
+            <label className="hearing-band" key={frequency}>
+              <span>{shortLabel(frequency)}</span>
+              <input
+                type="range"
+                min={MIN_DB}
+                max={MAX_DB}
+                step={0.5}
+                value={value}
+                aria-label={`${ear} ${formatFrequency(frequency)} Hz`}
+                aria-valuetext={`${value > 0 ? '+' : ''}${value} dB`}
+                onChange={event => setBand(parameter, Number(event.target.value))}
+              />
+            </label>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -300,11 +329,12 @@ function ImportEarSummary({ label, profile, apply, onChange }: {
   apply: boolean;
   onChange: (value: boolean) => void;
 }) {
+  const { t } = useI18n();
   if (!profile) {
     return (
       <div className="hearing-import-ear missing">
         <strong>{label}</strong>
-        <span>No thresholds found</span>
+        <span>{t('No thresholds found')}</span>
       </div>
     );
   }
@@ -314,9 +344,9 @@ function ImportEarSummary({ label, profile, apply, onChange }: {
       <input type="checkbox" checked={apply} onChange={event => onChange(event.target.checked)} />
       <span>
         <strong>{label}</strong>
-        <small>{profile.points.length} point{profile.points.length === 1 ? '' : 's'} · PTA4 {profile.pta?.toFixed(1) ?? '—'} dB HL · overall {profile.perEarGain > 0 ? '+' : ''}{profile.perEarGain} dB</small>
+        <small>{t(profile.points.length === 1 ? '1 point' : '{count} points', { count: profile.points.length })} · PTA4 {profile.pta?.toFixed(1) ?? '—'} dB HL · {t('overall {gain} dB', { gain: `${profile.perEarGain > 0 ? '+' : ''}${profile.perEarGain}` })}</small>
       </span>
-      <b>{profile.severity}</b>
+      <b>{t(profile.severity)}</b>
     </label>
   );
 }
@@ -326,6 +356,7 @@ export default function HearingProfileView({ nodeId, parameters, accent }: {
   parameters: ParameterModel[];
   accent: string;
 }) {
+  const { t } = useI18n();
   const fileInput = useRef<HTMLInputElement>(null);
   const [importError, setImportError] = useState('');
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
@@ -420,31 +451,31 @@ export default function HearingProfileView({ nodeId, parameters, accent }: {
           accept=".csv,.json,text/csv,application/json"
           onChange={handleFile}
         />
-        <button type="button" className="small-button" onClick={() => fileInput.current?.click()}>Import audiogram</button>
-        <button type="button" className="small-button" onClick={resetProfile}>Reset profile</button>
-        <button type="button" className="small-button" onClick={() => copyEar('Left', 'Right')}>Copy L -&gt; R</button>
-        <button type="button" className="small-button" onClick={() => copyEar('Right', 'Left')}>Copy R -&gt; L</button>
+        <button type="button" className="small-button" onClick={() => fileInput.current?.click()}>{t('Import audiogram')}</button>
+        <button type="button" className="small-button" onClick={resetProfile}>{t('Reset profile')}</button>
+        <button type="button" className="small-button" onClick={() => copyEar('Left', 'Right')}>{t('Copy EQ L -> R')}</button>
+        <button type="button" className="small-button" onClick={() => copyEar('Right', 'Left')}>{t('Copy EQ R -> L')}</button>
       </div>
 
       {importError && <p className="hearing-profile-error">{importError}</p>}
 
       <div className="hearing-profile-controls">
-        <ProfileSlider label="Monitor delay" parameter={find('Monitor delay')} onChange={value => sendValue('Monitor delay', value)} />
-        <ProfileToggle label="Noise gate" parameter={gate} onChange={value => sendValue('Noise gate', value)} />
-        <ProfileSlider label="Gate threshold" parameter={find('Gate threshold')} onChange={value => sendValue('Gate threshold', value)} disabled={!gateEnabled} />
-        <ProfileToggle label="Loudness match" parameter={loudness} onChange={value => sendValue('Loudness match', value)} />
-        <ProfileSlider label="Target loudness" parameter={find('Target loudness')} onChange={value => sendValue('Target loudness', value)} disabled={!loudnessEnabled} />
-        <ProfileSlider label="Max boost" parameter={find('Max boost')} onChange={value => sendValue('Max boost', value)} disabled={!loudnessEnabled} />
-        <ProfileToggle label="Safety limiter" parameter={limiter} onChange={value => sendValue('Safety limiter', value)} />
-        <ProfileSlider label="Limiter ceiling" parameter={find('Limiter ceiling')} onChange={value => sendValue('Limiter ceiling', value)} disabled={!limiterEnabled} />
+        <ProfileSlider label={t('Monitor delay')} parameter={find('Monitor delay')} onChange={value => sendValue('Monitor delay', value)} />
+        <ProfileToggle label={t('Noise gate')} parameter={gate} onChange={value => sendValue('Noise gate', value)} />
+        <ProfileSlider label={t('Gate threshold')} parameter={find('Gate threshold')} onChange={value => sendValue('Gate threshold', value)} disabled={!gateEnabled} />
+        <ProfileToggle label={t('Loudness match')} parameter={loudness} onChange={value => sendValue('Loudness match', value)} />
+        <ProfileSlider label={t('Target loudness')} parameter={find('Target loudness')} onChange={value => sendValue('Target loudness', value)} disabled={!loudnessEnabled} />
+        <ProfileSlider label={t('Max boost')} parameter={find('Max boost')} onChange={value => sendValue('Max boost', value)} disabled={!loudnessEnabled} />
+        <ProfileToggle label={t('Safety limiter')} parameter={limiter} onChange={value => sendValue('Safety limiter', value)} />
+        <ProfileSlider label={t('Limiter ceiling')} parameter={find('Limiter ceiling')} onChange={value => sendValue('Limiter ceiling', value)} disabled={!limiterEnabled} />
       </div>
 
       <p className="hearing-profile-note">
-        Place this last before the hearing output. The ear slider adds overall gain to the curve. Delays the mix to match video. The noise gate mutes residual hiss when the input is silent; lower its threshold if quiet speech is cut. Not a medical device; start at a low volume.
+        {t('Place this last before the hearing output. The ear slider adds overall gain after this EQ curve; the curve shows band gains only. Delays the mix to match video. The noise gate mutes residual hiss when the input is silent; lower its threshold if quiet speech is cut. Not a medical device; start at a low volume.')}
       </p>
 
       {pendingImport && createPortal(
-        <Modal title="Import audiogram" onClose={() => setPendingImport(null)} className="hearing-import-modal">
+        <Modal title={t('Import audiogram')} onClose={() => setPendingImport(null)} className="hearing-import-modal">
           <div className="hearing-import-body">
             <div className="hearing-import-file">
               <strong>{pendingImport.fileName}</strong>
@@ -459,20 +490,20 @@ export default function HearingProfileView({ nodeId, parameters, accent }: {
             )}
 
             <div className="hearing-import-ears">
-              <ImportEarSummary label="Left ear" profile={pendingImport.profile.left} apply={applyLeft} onChange={setApplyLeft} />
-              <ImportEarSummary label="Right ear" profile={pendingImport.profile.right} apply={applyRight} onChange={setApplyRight} />
+              <ImportEarSummary label={t('Left ear')} profile={pendingImport.profile.left} apply={applyLeft} onChange={setApplyLeft} />
+              <ImportEarSummary label={t('Right ear')} profile={pendingImport.profile.right} apply={applyRight} onChange={setApplyRight} />
             </div>
 
             {pendingImport.profile.warnings.length > 0 && (
               <ul className="hearing-import-warnings">
-                {pendingImport.profile.warnings.map(warning => <li key={warning}>{warning}</li>)}
+                {pendingImport.profile.warnings.map(warning => <li key={warning}>{t(warning)}</li>)}
               </ul>
             )}
 
             <div className="hearing-import-table-wrap">
               <table className="hearing-import-table">
                 <thead>
-                  <tr><th>Hz</th><th>Left dB HL</th><th>Right dB HL</th><th>Left gain</th><th>Right gain</th></tr>
+                  <tr><th>Hz</th><th>{t('Left dB HL')}</th><th>{t('Right dB HL')}</th><th>{t('Left gain')}</th><th>{t('Right gain')}</th></tr>
                 </thead>
                 <tbody>
                   {FREQUENCIES.map((frequency, index) => (
@@ -489,12 +520,12 @@ export default function HearingProfileView({ nodeId, parameters, accent }: {
             </div>
 
             <p className="hearing-import-note">
-              dB HL thresholds are converted with a half-gain starting rule. Adjust by ear after import; this is not a clinical fitting.
+              {t('dB HL thresholds are converted with a half-gain starting rule. Adjust by ear after import; this is not a clinical fitting.')}
             </p>
           </div>
           <div className="modal-actions">
-            <button type="button" className="tool-button" onClick={() => setPendingImport(null)}>Cancel</button>
-            <button type="button" className="primary-button" disabled={!canApply} onClick={applyImport}>Apply profile</button>
+            <button type="button" className="tool-button" onClick={() => setPendingImport(null)}>{t('Cancel')}</button>
+            <button type="button" className="primary-button" disabled={!canApply} onClick={applyImport}>{t('Apply profile')}</button>
           </div>
         </Modal>,
         document.body,

@@ -12,7 +12,6 @@ public sealed class RnnoiseProcessor : IAudioProcessor, IParameterizedProcessor,
     public const string Id = "rnnoise";
 
     private const int FrameSize = 480;
-    private const int SampleRate = 48000;
 
     private readonly Denoiser _left = new();
     private readonly Denoiser _right = new();

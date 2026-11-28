@@ -105,6 +105,11 @@ export default function ParameterControl({ nodeId, midiEnabled, parameter, value
         max={logarithmic ? 1 : parameter.max}
         step={logarithmic ? 0.001 : parameter.isInteger ? 1 : (parameter.max - parameter.min) / 1000}
         value={sliderValue}
+        aria-label={parameter.name}
+        aria-valuemin={parameter.min}
+        aria-valuemax={parameter.max}
+        aria-valuenow={local}
+        aria-valuetext={formatParameter(parameter, local)}
         onChange={event => {
           const raw = Number(event.target.value);
           const next = logarithmic ? parameter.min * Math.pow(parameter.max / parameter.min, raw) : raw;

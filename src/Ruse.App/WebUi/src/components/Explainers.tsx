@@ -19,7 +19,7 @@ const COPY: Record<ExplainerId, { title: string; lead: string }> = {
   },
   native: {
     title: 'Native passthrough',
-    lead: 'Native passthrough sends a source straight to the device without the graph. Use it when the source already matches the output.',
+    lead: 'Native passthrough sends one eligible cable straight to its output device, bypassing the graph. Ruse turns it off automatically when the route is no longer native-safe.',
   },
 };
 

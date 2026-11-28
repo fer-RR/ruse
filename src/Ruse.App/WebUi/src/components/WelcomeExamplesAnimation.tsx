@@ -1,5 +1,5 @@
-import { useId } from 'react';
-import { translate, useI18n } from '../i18n';
+import { useEffect, useId, useState } from 'react';
+import { ensureLanguage, translate, useI18n } from '../i18n';
 import type { Language } from '../i18n';
 
 export default function WelcomeExamplesAnimation({ className = '' }: { className?: string }) {
@@ -17,7 +17,16 @@ export default function WelcomeExamplesAnimation({ className = '' }: { className
   const dots = `examples-dots-${uid}`;
   const targetLanguage: Language = language === 'en' ? 'es' : 'en';
   const transcript = t('Welcome to Ruse');
-  const translation = translate(targetLanguage, 'Welcome to Ruse');
+  const [translation, setTranslation] = useState(() => translate(targetLanguage, 'Welcome to Ruse'));
+  useEffect(() => {
+    let active = true;
+    void ensureLanguage(targetLanguage).then(() => {
+      if (active) setTranslation(translate(targetLanguage, 'Welcome to Ruse'));
+    });
+    return () => {
+      active = false;
+    };
+  }, [targetLanguage]);
 
   return (
     <div className={`welcome-drag ${className}`.trim()}>

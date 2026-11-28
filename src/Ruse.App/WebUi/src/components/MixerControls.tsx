@@ -35,22 +35,26 @@ export default function MixerControls({ node, telemetry }: { node: NodeModel; te
             <span className="mixer-input-title" title={input.title}>{input.title}</span>
             <button
               className={`mixer-tag${input.muted ? ' off' : ''}`}
-              title={t('Mute')}
+              title={input.muted ? t('Unmute') : t('Mute')}
+              aria-pressed={input.muted}
               onClick={() => send('link-enabled', { id: input.linkId, value: input.muted })}
             >{t('M')}</button>
             <button
               className={`mixer-tag${input.solo ? ' on' : ''}`}
               title={t('Solo')}
+              aria-pressed={input.solo}
               onClick={() => send('link-solo', { id: input.linkId, value: !input.solo })}
             >{t('S')}</button>
             <button
               className={`mixer-tag${input.busB ? ' b' : ''}`}
               title={input.busB ? t('Bus B') : t('Bus A')}
+              aria-pressed={input.busB}
               onClick={() => send('link-bus', { id: input.linkId, value: !input.busB })}
             >{input.busB ? 'B' : 'A'}</button>
             <button
               className={`mixer-tag phase${input.inverted ? ' on' : ''}`}
               title={t('Invert polarity')}
+              aria-pressed={input.inverted}
               onClick={() => send('link-polarity', { id: input.linkId, value: !input.inverted })}
             >{'\u00D8'}</button>
           </div>
@@ -62,6 +66,7 @@ export default function MixerControls({ node, telemetry }: { node: NodeModel; te
               max={1.5}
               step={0.01}
               value={input.gain}
+              aria-label={`${input.title} ${t('Level')}`}
               onChange={event => send('link-gain', { id: input.linkId, value: Number(event.target.value) })}
             />
             <span className="mixer-value">{Math.round(input.gain * 100)}%</span>
@@ -74,6 +79,7 @@ export default function MixerControls({ node, telemetry }: { node: NodeModel; te
               max={1}
               step={0.01}
               value={input.pan}
+              aria-label={`${input.title} ${t('Pan')}`}
               onChange={event => send('link-pan', { id: input.linkId, value: Number(event.target.value) })}
             />
             <span className="mixer-value">{input.pan === 0 ? 'C' : input.pan < 0 ? `L${Math.round(-input.pan * 100)}` : `R${Math.round(input.pan * 100)}`}</span>
@@ -101,6 +107,7 @@ export default function MixerControls({ node, telemetry }: { node: NodeModel; te
             max={2}
             step={0.01}
             value={width}
+            aria-label={t('Stereo width')}
             onChange={event => send('mixer-settings', {
               id: node.id,
               width: Number(event.target.value),
@@ -131,6 +138,7 @@ export default function MixerControls({ node, telemetry }: { node: NodeModel; te
             max={1}
             step={0.01}
             value={crossfade}
+            aria-label={t('A/B crossfade')}
             onChange={event => send('mixer-settings', {
               id: node.id,
               width,

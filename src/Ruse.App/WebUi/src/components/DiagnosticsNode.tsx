@@ -58,6 +58,9 @@ function metricValue(
     case 'skipped-frames': return diagnostics?.skippedFrames ?? null;
     case 'short-read-frames': return diagnostics?.shortReadFrames ?? null;
     case 'output-underruns': return diagnostics?.outputUnderruns ?? null;
+    case 'endpoint-starved-frames': return diagnostics?.endpointStarvedFrames ?? null;
+    case 'endpoint-dropped-frames': return diagnostics?.endpointDroppedFrames ?? null;
+    case 'tap-dropped-frames': return diagnostics?.tapDroppedFrames ?? null;
     case 'native-skipped-frames': return diagnostics?.nativeSkippedFrames ?? null;
     case 'render-allocations': return diagnostics ? diagnostics.renderAllocatedBytes / 1048576 : null;
     case 'capture-allocations': return diagnostics ? diagnostics.captureAllocatedBytes / 1048576 : null;
@@ -307,7 +310,7 @@ export default function DiagnosticsNode({ nodeId }: { nodeId: string }) {
           <span className="diag-title">{t('Audio')}</span>
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Sources')} value={diagnostics ? `${diagnostics.sourcesRunning}/${diagnostics.sourceCount}` : DASH} metric="sources" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Outputs')} value={diagnostics ? `${diagnostics.outputsRunning}/${diagnostics.outputCount}` : DASH} metric="outputs" />
-          <DiagRow {...rowProps} color="var(--cyan)" label={t('Latency')} value={formatMs(diagnostics?.worstLatencyMs)} metric="latency" />
+          <DiagRow {...rowProps} color="var(--cyan)" label={t('Worst latency')} value={formatMs(diagnostics?.worstLatencyMs)} metric="latency" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Engine block')} value={formatMs(diagnostics?.engineBlockMs)} metric="engine-block" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Output cushion')} value={formatMs(diagnostics?.outputTargetMs)} metric="output-cushion" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Endpoint latency')} value={formatMs(diagnostics?.endpointLatencyMs)} metric="endpoint-latency" />

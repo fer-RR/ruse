@@ -151,7 +151,7 @@ public sealed class ProcessLoopbackCapture : IDisposable
                     WaveFormat = candidate;
                     Ruse.App.Diagnostics.AppLog.Info(
                         $"Process loopback: {candidate.SampleRate} Hz/{candidate.BitsPerSample}-bit, " +
-                        $"buffer={(bufferDuration == 0 ? "default" : (bufferDuration / 10000.0).ToString("0.0") + " ms")}.");
+                        $"buffer={(bufferDuration == 0 ? "default" : (bufferDuration / 10000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms")}.");
                     if (candidate.BitsPerSample < 32)
                     {
                         Ruse.App.Diagnostics.AppLog.Info(

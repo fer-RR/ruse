@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { Activity, AudioLines, Cable, Check, ChevronRight, Copy, Download, Eye, EyeOff, Upload, FileText, FolderCog, FolderOpen, Gauge, Headphones, Keyboard, LayoutGrid, MonitorDown, RefreshCw, SlidersHorizontal, Volume2, X } from 'lucide-react';
+import { Activity, AudioLines, Cable, Check, Copy, Download, Eye, EyeOff, Upload, FileText, FolderCog, FolderOpen, Headphones, Keyboard, LayoutGrid, MonitorDown, RefreshCw, SlidersHorizontal, Volume2, X } from 'lucide-react';
 import { send } from '../bridge';
 import { LANGUAGES, normalizeLanguage, useI18n } from '../i18n';
 import { TRANSLATION_TARGETS } from '../languages';
@@ -13,10 +13,12 @@ import TranslationModelCatalog from './TranslationModelCatalog';
 import OpusModelCatalog from './OpusModelCatalog';
 import TtsModelCatalog from './TtsModelCatalog';
 import { formatBytes, useUpdates } from '../updates';
-import { useAudioOptimizer } from '../audioOptimizer';
 import { nextTabId } from '../tabs';
+import AudioEngineSettings from './AudioEngineSettings';
+import { SettingsSection, ToggleSetting } from './SettingsControls';
 
 const UI_SCALE_OPTIONS = [
+  { value: 0.75, label: '75%' },
   { value: 0.8, label: '80%' },
   { value: 0.9, label: '90%' },
   { value: 1, label: '100%' },
@@ -231,21 +233,6 @@ export function DuplicateAudioDialog({ warning, onClose }: {
   );
 }
 
-function ToggleSetting({ label, description, checked, onChange, disabled = false }: {
-  label: string;
-  description: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <label className="setting-row">
-      <span><strong>{label}</strong><small>{description}</small></span>
-      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
-    </label>
-  );
-}
-
 const SHORTCUT_LIST: ReadonlyArray<readonly [string, string]> = [
   [SHORTCUTS.undo, 'Undo'],
   [`${SHORTCUTS.redo} / ${SHORTCUTS.redoAlt}`, 'Redo'],
@@ -300,69 +287,13 @@ const SETTINGS_TABS = [
 export type SettingsTab = typeof SETTINGS_TABS[number]['id'];
 const SETTINGS_TAB_IDS = SETTINGS_TABS.map(({ id }) => id);
 
-const SETTINGS_SECTIONS_KEY = 'ruse.settingsSections';
-let sectionStates: Record<string, boolean> | null = null;
-
-function getSectionStates(): Record<string, boolean> {
-  if (sectionStates) return sectionStates;
-  try {
-    const raw = localStorage.getItem(SETTINGS_SECTIONS_KEY);
-    const parsed = raw ? JSON.parse(raw) as unknown : null;
-    if (parsed && typeof parsed === 'object') {
-      sectionStates = parsed as Record<string, boolean>;
-      return sectionStates;
-    }
-  } catch {
-    // Ignore malformed preferences and fall back to open sections.
-  }
-
-  sectionStates = {};
-  return sectionStates;
-}
-
-function rememberSection(title: string, open: boolean): void {
-  try {
-    const states = getSectionStates();
-    states[title] = open;
-    localStorage.setItem(SETTINGS_SECTIONS_KEY, JSON.stringify(states));
-  } catch {
-    // Preferences are optional; collapsing still works for this session.
-  }
-}
-
-function SettingsSection({ title, summary, children }: {
-  title: string;
-  summary?: ReactNode;
-  children: ReactNode;
-}) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(() => getSectionStates()[title] !== false);
-  return (
-    <div className="settings-section settings-collapse-section">
-      <button
-        type="button"
-        className="settings-collapse"
-        aria-expanded={open}
-        onClick={() => setOpen(value => {
-          rememberSection(title, !value);
-          return !value;
-        })}
-      >
-        <ChevronRight size={14} className="settings-collapse-chevron" />
-        <span className="eyebrow">{t(title)}</span>
-        {summary != null && <span className="settings-summary">{summary}</span>}
-      </button>
-      {open && <div className="settings-collapse-body">{children}</div>}
-    </div>
-  );
-}
-
-export function SettingsDialog({ settings, onChange, onClose, initialTab = 'behavior', outputs, virtualInputs = [], virtualOutputs = [], vstPlugins = [], onFirstRoute, onSendSupportReport }: {
+export function SettingsDialog({ settings, onChange, onClose, initialTab = 'behavior', outputs, graphOutputs = [], virtualInputs = [], virtualOutputs = [], vstPlugins = [], onFirstRoute, onSendSupportReport }: {
   settings: SettingsModel;
   onChange: (settings: SettingsModel) => void;
   onClose: () => void;
   initialTab?: SettingsTab;
   outputs: CatalogItem[];
+  graphOutputs?: CatalogItem[];
   virtualInputs?: CatalogItem[];
   virtualOutputs?: CatalogItem[];
   vstPlugins?: CatalogItem[];
@@ -375,8 +306,6 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
   const [showToken, setShowToken] = useState(false);
   const [glossaryDraft, setGlossaryDraft] = useState(settings.translationGlossary ?? '');
   const updates = useUpdates();
-  const optimizer = useAudioOptimizer();
-  const optimizerBusy = optimizer.state.status === 'running';
   const updateBusy = updates.state.status === 'checking' || updates.state.status === 'downloading' || updates.state.status === 'applying';
   useEffect(() => {
     if (tab === 'audio') send('vst3-scan-if-needed');
@@ -395,9 +324,15 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
   const selectedTranslator = installedTranslators.some(model => model.id === settings.translatorModel)
     ? settings.translatorModel
     : installedTranslators[0]?.id ?? '';
+  const closeSettings = () => {
+    if (glossaryDraft !== (settings.translationGlossary ?? '')) {
+      onChange({ ...settings, translationGlossary: glossaryDraft });
+    }
+    onClose();
+  };
 
   return (
-    <Modal title={t('Settings')} onClose={onClose} className="settings-modal" movable>
+    <Modal title={t('Settings')} onClose={closeSettings} className="settings-modal" movable>
       <div
         className="settings-tabs"
         role="tablist"
@@ -483,7 +418,9 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
             </SettingsSection>
             <SettingsSection
               title="Translation"
-              summary={`${t('{count} installed', { count: settings.installedTranslatorModelsCount ?? installedTranslators.length })} / ${settings.installedTranslatorModelsSize ?? '0 MB'}`}
+              summary={settings.translationProvider === 'opus'
+                ? `${t('{count} installed', { count: settings.installedOpusModelsCount ?? 0 })} / ${settings.installedOpusModelsSize ?? '0 MB'}`
+                : `${t('{count} installed', { count: settings.installedTranslatorModelsCount ?? installedTranslators.length })} / ${settings.installedTranslatorModelsSize ?? '0 MB'}`}
             >
               <label className="setting-row">
                 <span><strong>{t('Translation engine')}</strong><small>{t('Qwen is flexible and works for any language pair. OPUS-MT is smaller and runs on ONNX Runtime.')}</small></span>
@@ -501,7 +438,7 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
               </label>
               <label className="setting-row setting-row-stack">
                 <span><strong>{t('Glossary')}</strong><small>{t('One source=target term per line. Qwen translations preserve these terms.')}</small></span>
-                <textarea className="settings-textarea" rows={3} maxLength={4000} value={glossaryDraft} onChange={event => setGlossaryDraft(event.target.value)} onBlur={() => { if (glossaryDraft !== (settings.translationGlossary ?? '')) onChange({ ...settings, translationGlossary: glossaryDraft }); }} />
+                <textarea className="settings-textarea" rows={3} maxLength={4000} disabled={settings.translationProvider === 'opus'} value={glossaryDraft} onChange={event => setGlossaryDraft(event.target.value)} onBlur={() => { if (glossaryDraft !== (settings.translationGlossary ?? '')) onChange({ ...settings, translationGlossary: glossaryDraft }); }} />
               </label>
               <ToggleSetting
                 label={t('Translation memory')}
@@ -618,6 +555,9 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
               <ToggleSetting label={t('Reattach apps when they play')} description={t('When an app source restarts, reconnect it to its existing route automatically.')} checked={settings.followPlayingApps} onChange={value => onChange({ ...settings, followPlayingApps: value })} />
               <ToggleSetting label={t('Restore removed app routes')} description={t('When you add an app again, reconnect the cables it used before you removed it. The effect chain and output must still exist.')} checked={settings.restoreAppRoutes} onChange={value => onChange({ ...settings, restoreAppRoutes: value })} />
               <label className="setting-row"><span><strong>{t('Auto-add new apps to')}</strong><small>{t('Add a source and connect it to this output when an app starts playing.')}</small></span><select disabled={!settings.followPlayingApps} value={settings.followOutputId} onChange={event => onChange({ ...settings, followOutputId: event.target.value })}><option value="">{t('Do not auto-add')}</option>{outputs.map(output => <option key={output.id} value={output.id}>{output.name}</option>)}</select></label>
+              {!settings.followPlayingApps && (
+                <p className="settings-note">{t('Turn on Reattach apps when they play to enable Auto-add new apps.')}</p>
+              )}
             </SettingsSection>
 
             <SettingsSection title="Guided setup" summary={t('Recommended')}>
@@ -667,6 +607,7 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
                         className="settings-text-field"
                         type={showToken ? 'text' : 'password'}
                         readOnly
+                        aria-label={t('API token')}
                         value={settings.controlApiToken ?? ''}
                         onFocus={event => event.currentTarget.select()}
                       />
@@ -709,7 +650,10 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
                 <span><strong>{t('Bounce output')}</strong><small>{t('Render the graph through this output when bouncing or freezing the timeline. Its volume, mute and group state are applied.')}</small></span>
                 <select value={settings.timelineBounceOutputId} onChange={event => onChange({ ...settings, timelineBounceOutputId: event.target.value })}>
                   <option value="">{t('First device output')}</option>
-                  {outputs.map(output => <option key={output.id} value={output.id}>{output.name}</option>)}
+                  {settings.timelineBounceOutputId && !graphOutputs.some(output => output.id === settings.timelineBounceOutputId) && (
+                    <option value={settings.timelineBounceOutputId}>{t('Unavailable on this canvas (uses first output)')}</option>
+                  )}
+                  {graphOutputs.map(output => <option key={output.id} value={output.id}>{output.name}</option>)}
                 </select>
               </label>
               <label className="setting-row">
@@ -718,84 +662,7 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
               </label>
             </SettingsSection>
 
-            <SettingsSection title="Audio engine" summary={settings.audioAutoMode !== false ? t('Auto audio settings') : t('Manual')}>
-
-              <ToggleSetting label={t('Low-latency WASAPI')} description={t('Try Windows low-latency shared mode before falling back to normal shared mode. Takes effect the next time routing starts.')} checked={settings.lowLatencyWasapi !== false} onChange={value => onChange({ ...settings, lowLatencyWasapi: value })} />
-              <ToggleSetting label={t('Exclusive output')} description={t('Give Ruse sole access to the output device. Other applications and system sounds may stop playing; falls back to shared mode if unavailable.')} checked={settings.exclusiveOutput === true} onChange={value => onChange({ ...settings, exclusiveOutput: value })} />
-              <ToggleSetting label={t('Native passthrough')} description={t('Native passthrough sends a source straight to the device without the graph. Use it when the source already matches the output.')} checked={settings.preferNativePassthrough !== false} onChange={value => onChange({ ...settings, preferNativePassthrough: value })} />
-              <ToggleSetting label={t('Auto audio settings')} description={t('Choose block size and buffer profiles automatically for the current machine.')} checked={settings.audioAutoMode !== false} onChange={value => onChange({ ...settings, audioAutoMode: value })} />
-              <ToggleSetting
-                label={`${t('Low-latency mode')} (${t('Experimental')})`}
-                description={t('Use 2.5 ms blocks and a larger safety ring. May cause dropouts on some PCs. Turns auto audio settings off.')}
-                checked={settings.lowLatencyMode === true}
-                onChange={value => onChange({ ...settings, lowLatencyMode: value, audioAutoMode: value ? false : settings.audioAutoMode })}
-              />
-              <div className="setting-row settings-row-tight">
-                <span>
-                  <strong>{t('Find best audio settings')}</strong>
-                  <small>{t('Tests audio settings for this PC. Takes about 20-30 seconds. Routing pauses and a quiet test tone plays.')}</small>
-                </span>
-                <button className="tool-button" onClick={optimizer.run} disabled={optimizerBusy}>
-                  <Gauge size={14} /> {optimizerBusy ? t('Testing audio...') : t('Test')}
-                </button>
-              </div>
-              {optimizerBusy && (
-                <>
-                  <p className="settings-note" aria-live="polite">{optimizer.state.message || t('Testing audio...')}</p>
-                  <div className="update-progress"><span style={{ width: `${Math.round((optimizer.state.progress ?? 0) * 100)}%` }} /></div>
-                </>
-              )}
-              {optimizer.state.status === 'done' && optimizer.state.result && (
-                <p className="settings-note settings-note-stack">
-                  {optimizer.state.message} {optimizer.state.result.maxLatencyMs.toFixed(1)} ms
-                  {!optimizer.state.result.clean && ` - ${optimizer.state.result.underruns} underrun(s)`}
-                </p>
-              )}
-              {optimizer.state.status === 'error' && (
-                <p className="settings-note update-error">{optimizer.state.error ?? optimizer.state.message}</p>
-              )}
-              <label className="setting-row">
-                <span><strong>{t('Block size')}</strong><small>{t('Smaller blocks lower latency but increase CPU and underrun risk.')}</small></span>
-                <select disabled={settings.audioAutoMode !== false} value={settings.audioBlockSizeMs ?? 5} onChange={event => onChange({ ...settings, audioBlockSizeMs: Number(event.target.value) })}>
-                  <option value={2.5}>2.5 ms</option>
-                  <option value={5}>5 ms</option>
-                  <option value={7.5}>7.5 ms</option>
-                  <option value={10}>10 ms</option>
-                </select>
-              </label>
-              <label className="setting-row">
-                <span><strong>{t('Device buffer')}</strong><small>{t('More buffer protects against dropouts; less buffer lowers latency.')}</small></span>
-                <select disabled={settings.audioAutoMode !== false} value={settings.outputBufferMode ?? 'balanced'} onChange={event => onChange({ ...settings, outputBufferMode: event.target.value })}>
-                  <option value="low">{t('Low')}</option>
-                  <option value="balanced">{t('Balanced')}</option>
-                  <option value="safe">{t('Safe')}</option>
-                  <option value="manual">{t('Manual')}</option>
-                </select>
-              </label>
-              {settings.audioAutoMode === false && settings.outputBufferMode === 'manual' && (
-                <label className="setting-row"><span><strong>{t('Manual buffer')}</strong><small>{t('Target device buffer in milliseconds.')}</small></span><NumberField value={settings.outputBufferManualMs ?? 10} min={2} max={40} step={1} onChange={value => onChange({ ...settings, outputBufferManualMs: value })} ariaLabel={t('Manual buffer')} /></label>
-              )}
-              <label className="setting-row">
-                <span><strong>{t('Engine cushion')}</strong><small>{t('Audio queued between the renderer and the output pump.')}</small></span>
-                <select disabled={settings.audioAutoMode !== false} value={settings.engineCushionMode ?? 'auto'} onChange={event => onChange({ ...settings, engineCushionMode: event.target.value })}>
-                  <option value="auto">{t('Auto (2 blocks)')}</option>
-                  <option value="manual">{t('Manual')}</option>
-                </select>
-              </label>
-              {settings.audioAutoMode === false && settings.engineCushionMode === 'manual' && (
-                <label className="setting-row"><span><strong>{t('Manual cushion')}</strong><small>{t('Engine queue target in milliseconds.')}</small></span><NumberField value={settings.engineCushionManualMs ?? 10} min={2} max={50} step={1} onChange={value => onChange({ ...settings, engineCushionManualMs: value })} ariaLabel={t('Manual cushion')} /></label>
-              )}
-              {settings.audioAutoMode === false && (
-                <ToggleSetting
-                  label={t('Elastic ring buffer')}
-                  description={t('Start with one block and grow the engine queue only after underruns. The cushion setting is the maximum.')}
-                  checked={settings.elasticRing === true}
-                  onChange={value => onChange({ ...settings, elasticRing: value })}
-                />
-              )}
-              <p className="settings-note">{t('Audio engine changes restart routing when applied.')}</p>
-            </SettingsSection>
-
+            <AudioEngineSettings settings={settings} onChange={onChange} />
 
             <SettingsSection
               title="Virtual buses"
@@ -871,9 +738,8 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
               <ToggleSetting
                 label={t('Isolate VST3 plugins')}
                 description={t('Run each VST3 in a separate process so a crashing plugin cannot close Ruse. New VST3 nodes use this setting.')}
-                checked
-                disabled
-                onChange={() => {}}
+                checked={settings.isolateVst3 !== false}
+                onChange={value => onChange({ ...settings, isolateVst3: value })}
               />
               <div className="settings-actions">
                 <button className="tool-button" onClick={() => send('vst3-rescan')}><FolderOpen size={14} /> {t('Rescan VST3 plugins')}</button>

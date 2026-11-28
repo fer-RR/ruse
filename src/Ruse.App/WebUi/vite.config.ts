@@ -16,6 +16,9 @@ export default defineConfig({
           if (id.includes('@xyflow')) return 'flow';
           if (id.includes('@dnd-kit')) return 'dnd';
           if (id.includes('lucide-react')) return 'icons';
+          if (id.includes('/react/') || id.includes('react-dom') || id.includes('scheduler')) {
+            return 'react';
+          }
         },
       },
     },

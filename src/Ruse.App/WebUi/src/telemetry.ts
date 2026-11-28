@@ -74,8 +74,9 @@ export function sameNode(a: NodeTelemetry | undefined, b: NodeTelemetry | undefi
     a.networkStreamResets === b.networkStreamResets &&
     sameArray(a.spectrum, b.spectrum) &&
     a.spectrumPeakHz === b.spectrumPeakHz &&
-    sameArray(a.spectrogram, b.spectrogram) &&
+    a.spectrogram === b.spectrogram &&
     a.spectrogramPeakHz === b.spectrogramPeakHz &&
+    a.spectrogramBands === b.spectrogramBands &&
     a.spectrogramColumns === b.spectrogramColumns &&
     a.spectrogramNewColumns === b.spectrogramNewColumns &&
     a.spectrogramTotalColumns === b.spectrogramTotalColumns &&

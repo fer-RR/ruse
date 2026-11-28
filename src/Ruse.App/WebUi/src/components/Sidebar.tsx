@@ -197,9 +197,8 @@ function loadHiddenItems(): Set<string> {
   return new Set();
 }
 const DEFAULT_SECTION_ORDER = [
-  'applications', 'generators', 'samples', 'media', 'network', 'physicalOutputs', 'physicalInputs',
   'applications', 'generators', 'media', 'network', 'physicalOutputs', 'physicalInputs',
-  'plugins', 'chains', 'templates',
+  'recording', 'virtualBuses', 'virtualInputs', 'effects', 'plugins', 'chains', 'templates',
 ] as const;
 
 function loadSectionOrder(): string[] {
@@ -614,7 +613,10 @@ function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveform
                           event.dataTransfer.setData('application/ruse-media', paths[0]);
                           event.dataTransfer.effectAllowed = 'copy';
                         }}
-                        onDoubleClick={() => send('add-file-player', { path: file.path })}
+                        onDoubleClick={event => {
+                          if ((event.target as Element).closest('button, input, select, textarea')) return;
+                          send('add-file-player', { path: file.path });
+                        }}
                         title={file.path + ' · ' + t('Drag to the timeline, double-click to add a file player')}
                       >
                         <input
@@ -640,7 +642,7 @@ function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveform
                               }}
                             />
                           ) : <strong>{file.name}</strong>}
-                          <small>{file.extension} � {formatMediaSize(file.sizeBytes)} � {new Date(file.modifiedUtc).toLocaleDateString()}</small>
+                          <small>{file.extension} · {formatMediaSize(file.sizeBytes)} · {new Date(file.modifiedUtc).toLocaleDateString()}</small>
                         </span>
                         <svg className="media-waveform" viewBox="0 0 64 18" aria-hidden="true">
                           <path d={mediaWaveformPath(waveforms[file.path])} />
@@ -805,7 +807,7 @@ function Sidebar({ catalog, searchRef, aliases, usedDeviceIds, media, waveforms,
       recording: { id: 'recording', label: 'Record & Play', items: [recorderItem, filePlayerItem] },
       media: { id: 'media', label: 'Media & Samples', items: [] },
       virtualBuses: { id: 'virtualBuses', label: 'Virtual buses', items: virtualInputs },
-      virtualInputs: { id: 'virtualInputs', label: 'Virtual inputs', items: catalog.virtuals },
+      virtualInputs: { id: 'virtualInputs', label: 'Virtual outputs', items: catalog.virtuals },
       effects: { id: 'effects', label: 'Effects', items: effects },
       plugins: { id: 'plugins', label: 'VST3 plugins', items: catalog.vst3Plugins },
       chains: { id: 'chains', label: 'Saved chains', items: catalog.chains },
@@ -818,6 +820,7 @@ function Sidebar({ catalog, searchRef, aliases, usedDeviceIds, media, waveforms,
       title: 'Sources',
       sections: ordered([
         catalogSections.applications,
+        catalogSections.network,
         catalogSections.generators,
         catalogSections.media,
         catalogSections.physicalInputs,
@@ -1066,20 +1069,6 @@ function Sidebar({ catalog, searchRef, aliases, usedDeviceIds, media, waveforms,
                         if (willExpand && key === 'plugins') onEnsurePlugins();
                       }}
                     >
-                      {section.id === 'samples' && (
-                        <div className="library-section-actions">
-                          <button type="button" className="library-action" onClick={() => send('samples-import')} title={t('Add sample files')}>
-                            <Upload size={13} /> {t('Add samples')}
-                          </button>
-                          <button type="button" className="library-action" onClick={() => send('samples-open-folder')} title={t('Open samples folder')}>
-                            <FolderOpen size={13} /> {t('Open folder')}
-                          </button>
-                          <button type="button" className="library-action" onClick={() => send('samples-refresh')} title={t('Refresh samples')}>
-                            <RefreshCw size={13} /> {t('Refresh')}
-                          </button>
-                          <span className="sample-hint">{t('Drop audio files here or open the folder.')}</span>
-                        </div>
-                      )}
                       {section.id === 'media' && <MediaBin media={media} waveforms={waveforms} query={deferredQuery} />}
                       {section.label === 'Saved chains' && (
                         <div className="library-section-actions">

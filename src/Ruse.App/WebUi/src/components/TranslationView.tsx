@@ -86,28 +86,33 @@ export default function TranslationView({
       </div>
       <div className="translation-pane">
         <span className="translation-label">{sourceLabel}</span>
-        <div className="transcription-text" aria-live="polite" ref={sourceScroll.ref} onScroll={sourceScroll.onScroll}>
+        <div className="transcription-text" ref={sourceScroll.ref} onScroll={sourceScroll.onScroll}>
           {source || <span className="transcription-placeholder">
             {error
               ? t('The original text is unavailable. See the error below.')
-              : hasAudio ? t('Listening for speech…') : t('Waiting for audio. Connect an input to this node.')}
+              : status === 'No speech model installed'
+                ? t('Install a speech model in Settings, then press Retry.')
+                : hasAudio ? t('Listening for speech.') : t('Waiting for audio. Connect an input to this node.')}
           </span>}
           {sourcePartial && <span className="transcription-partial"> {sourcePartial}</span>}
         </div>
       </div>
       <div className="translation-pane translated">
         <span className="translation-label">{targetLabel}</span>
-        <div className="transcription-text" aria-live="polite" ref={translationScroll.ref} onScroll={translationScroll.onScroll}>
+        <div className="transcription-text" ref={translationScroll.ref} onScroll={translationScroll.onScroll}>
           {translated || <span className="transcription-placeholder">
-            {status === 'No translation model installed'
-              ? t('Install a translation model in Settings, then press Retry.')
-              : status === 'No speech model installed'
-                ? t('Install a speech model in Settings, then press Retry.')
-                : t('Waiting for a phrase to translate.')}
+            {error
+              ? t('Translation unavailable. See the error below.')
+              : status === 'No translation model installed'
+                ? t('Install a translation model in Settings, then press Retry.')
+                : status === 'No speech model installed'
+                  ? t('Install a speech model in Settings, then press Retry.')
+                  : t('Waiting for a phrase to translate.')}
           </span>}
           {translatedPartial && <span className="transcription-partial"> {translatedPartial}</span>}
         </div>
       </div>
+      <div className="sr-only" role="status" aria-live="polite">{source} {translated}</div>
       {error && <div className="node-error" role="alert">{error}</div>}
       <div className="transcription-actions nodrag">
         <button className="small-button" disabled={!hasText} onClick={() => send('translator-clear', { id })}>

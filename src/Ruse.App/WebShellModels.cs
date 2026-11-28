@@ -436,8 +436,9 @@ internal sealed class NodeTelemetryDto
     public string? RecordingError { get; set; }
     public float[]? Spectrum { get; set; }
     public float? SpectrumPeakHz { get; set; }
-    public int[]? Spectrogram { get; set; }
+    public byte[]? Spectrogram { get; set; }
     public float? SpectrogramPeakHz { get; set; }
+    public int? SpectrogramBands { get; set; }
     public int? SpectrogramColumns { get; set; }
     public int? SpectrogramNewColumns { get; set; }
     public long? SpectrogramTotalColumns { get; set; }
@@ -513,6 +514,7 @@ internal sealed class NodeTelemetryDto
         SpectrumPeakHz = null;
         Spectrogram = null;
         SpectrogramPeakHz = null;
+        SpectrogramBands = null;
         SpectrogramColumns = null;
         SpectrogramNewColumns = null;
         SpectrogramTotalColumns = null;

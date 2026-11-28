@@ -26,14 +26,33 @@ export default function RouteCheckDialog({ nodes, links, warnings, running, onOp
   const invalid = [...sources, ...modifiers, ...outputs].filter(node => node.data.invalid);
   const faulted = modifiers.filter(node => node.data.faulted);
   const networkDown = [...sources, ...outputs].filter(node =>
-    node.data.isNetworkInput && !node.data.muted && Boolean(node.data.networkError));
+    (node.data.isNetworkInput || node.data.isNetworkOutput) &&
+    !node.data.muted && Boolean(node.data.networkError));
   const sourceActive = sources.some(node => audible(node.data.id));
   const outputActive = outputs.some(node => audible(node.data.id));
-  const noRoute = sources.length === 0 || outputs.length === 0 || links.length === 0;
+  const hasEnabledLink = links.some(link => link.enabled !== false);
+  const noRoute = sources.length === 0 || outputs.length === 0 || !hasEnabledLink;
   const warningsList = warnings ?? [];
   const healthy = running && !telemetry.masterMuted && !noRoute && muted.length === 0 &&
     sourceActive && outputActive && warningsList.length === 0 && invalid.length === 0 &&
     faulted.length === 0 && networkDown.length === 0;
+  const summary = healthy
+    ? t('Signal detected')
+    : !running
+      ? t('Start routing to check audio.')
+      : noRoute
+        ? t('Add a source and an output, then drag from OUT to IN. Processing nodes sit between them.')
+        : telemetry.masterMuted
+          ? t('Master output is muted.')
+          : muted.length > 0
+            ? t('Unmute the highlighted nodes.')
+            : invalid.length > 0 || faulted.length > 0 || networkDown.length > 0 || warningsList.length > 0
+              ? t('Fix the highlighted issues below.')
+              : !sourceActive
+                ? t('Play something in the source or use the Test tone to check the route.')
+                : !outputActive
+                  ? t('The signal stops between the source and the output.')
+                  : t('Check the output node volume and Windows volume.');
 
   const unmute = (id: string) => send('mute', { id, value: false });
   const retryFaulted = () => faulted.forEach(node => send('retry-effects', { id: node.data.id }));
@@ -45,7 +64,7 @@ export default function RouteCheckDialog({ nodes, links, warnings, running, onOp
           <span className="route-check-summary-icon">{healthy ? <CheckCircle2 size={22} /> : <CircleHelp size={22} />}</span>
           <div>
             <strong>{healthy ? t('Good to go') : t('Check route')}</strong>
-            <small>{healthy ? t('Signal detected') : invalid.length || faulted.length || networkDown.length ? t('Fix the highlighted issues below.') : t('Check the output node volume and Windows volume.')}</small>
+            <small>{summary}</small>
           </div>
         </div>
 
@@ -81,7 +100,7 @@ export default function RouteCheckDialog({ nodes, links, warnings, running, onOp
           <div className="route-check-row">
             <span className="route-check-dot bad" />
             <div>
-              <strong>{t('Network inputs are disconnected')}</strong>
+              <strong>{t('Network links are disconnected')}</strong>
               <small>{networkDown.map(node => `${node.data.title}: ${node.data.networkError}`).join(' · ')}</small>
             </div>
             <div className="route-check-actions">

@@ -8,8 +8,6 @@ public sealed class ExciterProcessor : IAudioProcessor, IParameterizedProcessor
 {
     public const string Id = "exciter";
 
-    private const int SampleRate = 48000;
-
     private readonly BiquadProcessor _highPass;
     private readonly AudioParameter[] _parameters;
 

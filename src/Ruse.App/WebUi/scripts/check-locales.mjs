@@ -69,7 +69,33 @@ function placeholders(text) {
   return new Set([...text.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(match => match[1]));
 }
 
+const LANGUAGE_NEUTRAL = new Set([
+  'LIVE', 'CLIP', 'RAM', 'GPU', 'VRAM', 'M', 'S', 'A', 'B', 'RMS', 'DC L / R',
+  'WAV, MP3, FLAC', 'OPUS-MT (ONNX)', 'DeepFilterNet (optional)', '20 Hz - 20 kHz',
+  'Ruse', 'Ruse Recordings', 'Ruse Samples', 'Control API',
+  'Routing', 'Master', 'Info', 'Navigation', 'System', 'Test', 'Optional', 'Amplitude',
+  'Audio', 'Threads', 'Original', 'Solo', 'Sends', 'Mixer', 'Loop', 'Hardware', 'Pause',
+  'Position', 'Plugins', 'Updates', 'Port', 'Timeline', 'Automation', 'Tempo', 'Count-in',
+  'Samples', 'Offline', 'Marker', 'Region', 'Host', 'Chat', 'Text', 'Controller',
+  'Auto ({ms} ms)', 'Bitrate', 'Bits', 'Frames', 'Balance', 'Support', 'Name', 'total',
+  'Manual', 'Experimental', 'Timbre', 'Pitch bend', 'Pre', 'Post', 'Sources', 'Applications',
+  'Destinations', 'Microphone - capture', 'Source', 'Destination', 'Gain (0-200%)',
+  'Diagnostics', 'Licences', 'Actions', 'Max', 'Capture (sources)', 'Application',
+  'Microphone', 'Interface', 'Triangle', 'Auto-tune', 'Message', 'notes',
+  'GPU: {device}', 'GPU: ~{size} GB VRAM', 'Bus A', 'Bus B', 'API URL', 'Crest', 'Note',
+  'Silence', 'Date', 'Type', 'Pan', 'Mix', 'Fine',
+]);
+
 const keys = sourceKeys();
+for (const key of [
+  'Network',
+  'Live speech',
+  'Guided setup',
+  'Show the timeline',
+  'Start or stop the timeline',
+]) {
+  keys.add(key);
+}
 const locales = fs.readdirSync(localeRoot)
   .filter(name => name.endsWith('.ts'))
   .map(name => ({ name: name.replace(/\.ts$/, ''), ...localeEntries(path.join(localeRoot, name)) }));
@@ -97,6 +123,10 @@ for (const locale of locales) {
     for (const key of placeholderErrors) console.log(`  placeholders: ${JSON.stringify(key)}`);
   } else {
     console.log(`${locale.name}: OK (${locale.entries.size} entries)`);
+  }
+  const untranslated = [...keys].filter(key => !LANGUAGE_NEUTRAL.has(key) && locale.entries.get(key) === key);
+  if (untranslated.length > 0) {
+    console.log(`  note: ${untranslated.length} value(s) still match English: ${untranslated.join(' | ')}`);
   }
 }
 

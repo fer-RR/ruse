@@ -14,6 +14,7 @@ import { send } from '../bridge';
 import { readTimelinePalette } from '../timelinePalette';
 import { formatGainDb, nextVolumeValue } from '../gain';
 import { withShortcut } from '../shortcuts';
+import { getTimelinePlayhead, subscribeTimelinePlayhead, useTimelinePlayhead } from '../timelinePlayhead';
 import { ConfirmDialog, PromptDialog } from './Dialogs';
 import TimelineContextMenu from './TimelineContextMenu';
 import TimelineLabelOverlay, { type TimelineStickyLabel } from './TimelineLabelOverlay';
@@ -51,6 +52,66 @@ export interface TimelineClipUpdate {
   pitchSemitones?: number;
   fadeInSamples?: number;
   fadeOutSamples?: number;
+}
+
+function TimelinePositionReadout({
+  fallback,
+  sampleRate,
+  beatSeconds,
+  beatsPerBar,
+}: {
+  fallback: number;
+  sampleRate: number;
+  beatSeconds: number;
+  beatsPerBar: number;
+}) {
+  const { t } = useI18n();
+  const sample = useTimelinePlayhead(fallback);
+  const beats = sample / sampleRate / beatSeconds;
+  const bar = Math.floor(beats / beatsPerBar) + 1;
+  const beat = Math.floor(beats % beatsPerBar) + 1;
+  const tick = Math.floor((beats % 1) * 1000);
+  return (
+    <span className="timeline-position" title={t('Bar, beat and time')}>
+      {bar}.{beat}.{String(tick).padStart(3, '0')}
+      <small>{(sample / sampleRate).toFixed(2)}s</small>
+    </span>
+  );
+}
+
+function TimelinePlayheadLine({
+  fallback,
+  sampleRate,
+  pixelsPerSecond,
+  color,
+}: {
+  fallback: number;
+  sampleRate: number;
+  pixelsPerSecond: number;
+  color: string;
+}) {
+  const sample = useTimelinePlayhead(fallback);
+  const x = (sample / sampleRate) * pixelsPerSecond;
+  return <div className="timeline-playhead" style={{ transform: `translateX(${x}px)`, color }} aria-hidden="true" />;
+}
+
+function TimelineSplitButton({
+  fallback,
+  clip,
+  onSplit,
+}: {
+  fallback: number;
+  clip: TimelineClipModel;
+  onSplit: (sample: number) => void;
+}) {
+  const { t } = useI18n();
+  const sample = useTimelinePlayhead(fallback);
+  const canSplit = sample > clip.startSample && sample < clip.startSample + clip.lengthSamples;
+  return (
+    <button className="tool-button" disabled={!canSplit} title={t('Split')} onClick={() => onSplit(sample)}>
+      {t('Split')}
+    </button>
+  );
 }
 
 export default function TimelinePanel({
@@ -173,6 +234,16 @@ export default function TimelinePanel({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const playheadRef = useRef(state.playheadSample);
+  playheadRef.current = getTimelinePlayhead(state.playheadSample);
+  const currentPlayhead = () => playheadRef.current;
+  useEffect(() => {
+    const update = () => {
+      playheadRef.current = getTimelinePlayhead(state.playheadSample);
+    };
+    update();
+    return subscribeTimelinePlayhead(update);
+  }, [state.playheadSample]);
 
   useEffect(() => {
     if (!showIntro) return;
@@ -196,6 +267,8 @@ export default function TimelinePanel({
   }, []);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const viewportRaf = useRef<number | null>(null);
+  const [viewport, setViewport] = useState({ start: 0, end: 1200, top: 0, bottom: 800 });
   const panRef = useRef<{ clientX: number; clientY: number; scrollLeft: number; scrollTop: number } | null>(null);
   const [zoom, setZoom] = useState(1);
   const [rowZoom, setRowZoom] = useState(() => {
@@ -226,9 +299,39 @@ export default function TimelinePanel({
   const [follow, setFollow] = useState(() => localStorage.getItem('ruse.timelineFollow') !== '0');
   const [dockHeight, setDockHeight] = useState(() => {
     const saved = Number(localStorage.getItem('ruse.timelineHeight'));
-    return Number.isFinite(saved) && saved >= 180 ? Math.min(saved, Math.max(220, window.innerHeight - 160)) : 340;
+    const maxHeight = Math.max(180, window.innerHeight - 160);
+    return Number.isFinite(saved) && saved >= 180 ? Math.min(saved, maxHeight) : Math.min(340, maxHeight);
   });
   const [loopDrag, setLoopDrag] = useState<{ startSample: number; currentSample: number } | null>(null);
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const updateViewport = () => {
+      if (viewportRaf.current != null) return;
+      viewportRaf.current = requestAnimationFrame(() => {
+        viewportRaf.current = null;
+        setViewport(current => {
+          const start = Math.max(0, element.scrollLeft);
+          const end = start + Math.max(1, element.clientWidth);
+          const top = Math.max(0, element.scrollTop);
+          const bottom = top + Math.max(1, element.clientHeight);
+          return current.start === start && current.end === end && current.top === top && current.bottom === bottom
+            ? current
+            : { start, end, top, bottom };
+        });
+      });
+    };
+    updateViewport();
+    element.addEventListener('scroll', updateViewport, { passive: true });
+    const observer = new ResizeObserver(updateViewport);
+    observer.observe(element);
+    return () => {
+      element.removeEventListener('scroll', updateViewport);
+      observer.disconnect();
+      if (viewportRaf.current != null) cancelAnimationFrame(viewportRaf.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!clipMenu && !timelineMenu && !markerMenu) return;
@@ -268,14 +371,13 @@ export default function TimelinePanel({
   const orderedClips = useMemo(() => tracks
     .flatMap((track, trackIndex) => track.clips.map(clip => ({ track, clip, trackIndex })))
     .sort((a, b) => a.clip.startSample - b.clip.startSample || a.trackIndex - b.trackIndex), [tracks]);
-  const canSplitSelected = selectedClipModel != null &&
-    state.playheadSample > selectedClipModel.clip.startSample &&
-    state.playheadSample < selectedClipModel.clip.startSample + selectedClipModel.clip.lengthSamples;
-  const canCrossfadeSelected = selectedClipModel != null && tracks.some(track =>
+  const playheadNow = currentPlayhead();
+  const canCrossfadeSelected = useMemo(() => selectedClipModel != null && tracks.some(track =>
     track.id === selectedClipModel.track.id && track.clips.some(other =>
       other.id !== selectedClipModel.clip.id &&
       other.startSample < selectedClipModel.clip.startSample + selectedClipModel.clip.lengthSamples &&
-      other.startSample + other.lengthSamples > selectedClipModel.clip.startSample));
+      other.startSample + other.lengthSamples > selectedClipModel.clip.startSample)),
+    [selectedClipModel, tracks]);
   const canPitchSelected = selectedClipModel != null &&
     !selectedClipModel.track.generatorNodeId &&
     Boolean(selectedClipModel.clip.sourcePath);
@@ -285,14 +387,16 @@ export default function TimelinePanel({
     const clip = track?.clips.find(item => item.id === clipMenu.clipId);
     return track && clip ? { track, clip } : null;
   }, [clipMenu, tracks]);
-  const canSplitMenu = menuClipModel != null &&
-    state.playheadSample > menuClipModel.clip.startSample &&
-    state.playheadSample < menuClipModel.clip.startSample + menuClipModel.clip.lengthSamples;
-  const canCrossfadeMenu = menuClipModel != null && tracks.some(track =>
+  const canSplitMenu = useMemo(() => menuClipModel != null &&
+    playheadNow > menuClipModel.clip.startSample &&
+    playheadNow < menuClipModel.clip.startSample + menuClipModel.clip.lengthSamples,
+    [menuClipModel, playheadNow]);
+  const canCrossfadeMenu = useMemo(() => menuClipModel != null && tracks.some(track =>
     track.id === menuClipModel.track.id && track.clips.some(other =>
       other.id !== menuClipModel.clip.id &&
       other.startSample < menuClipModel.clip.startSample + menuClipModel.clip.lengthSamples &&
-      other.startSample + other.lengthSamples > menuClipModel.clip.startSample));
+      other.startSample + other.lengthSamples > menuClipModel.clip.startSample)),
+    [menuClipModel, tracks]);
   const canPitchMenu = menuClipModel != null &&
     !menuClipModel.track.generatorNodeId &&
     Boolean(menuClipModel.clip.sourcePath);
@@ -375,7 +479,7 @@ export default function TimelinePanel({
     const placements = clipboard.items.flatMap(item => {
       const trackId = trackIds.has(item.trackId) ? item.trackId : fallbackTrack;
       return trackId
-        ? [{ trackId, startSample: Math.max(0, state.playheadSample + item.offset) }]
+        ? [{ trackId, startSample: Math.max(0, currentPlayhead() + item.offset) }]
         : [];
     });
     if (placements.length > 0) onPasteClips(placements);
@@ -490,30 +594,44 @@ export default function TimelinePanel({
     return [];
   }), [automationTargets, rows, t]);
 
-  const maxEnd = Math.max(
+  const maxEnd = useMemo(() => Math.max(
     sampleRate * 2,
     tracks.reduce((max, track) => track.clips.reduce((clipMax, clip) =>
       Math.max(clipMax, clip.startSample + clip.lengthSamples), max), 0),
     tracks.reduce((max, track) => (track.automation ?? []).reduce((laneMax, lane) =>
       lane.points.reduce((pointMax, point) => Math.max(pointMax, point.sample), laneMax), max), 0),
+  ), [sampleRate, tracks]);
+  const seconds = useMemo(() => Math.max(12, maxEnd / sampleRate + 2), [maxEnd, sampleRate]);
+  const pixelsPerSecond = useMemo(
+    () => Math.min(BASE_PIXELS_PER_SECOND * zoom, MAX_CANVAS_WIDTH / seconds),
+    [seconds, zoom],
   );
-  const seconds = Math.max(12, maxEnd / sampleRate + 2);
-  const pixelsPerSecond = Math.min(BASE_PIXELS_PER_SECOND * zoom, MAX_CANVAS_WIDTH / seconds);
 
   useEffect(() => {
     if (!follow || !state.playing) return;
     const element = scrollRef.current;
     if (!element) return;
-    const x = (state.playheadSample / sampleRate) * pixelsPerSecond;
-    const margin = 48;
-    if (x < element.scrollLeft + margin || x > element.scrollLeft + element.clientWidth - margin) {
-      element.scrollLeft = Math.max(0, x - element.clientWidth * 0.25);
-    }
+    const followPlayhead = () => {
+      const x = (getTimelinePlayhead(state.playheadSample) / sampleRate) * pixelsPerSecond;
+      const margin = 48;
+      if (x < element.scrollLeft + margin || x > element.scrollLeft + element.clientWidth - margin) {
+        element.scrollLeft = Math.max(0, x - element.clientWidth * 0.25);
+      }
+    };
+    followPlayhead();
+    return subscribeTimelinePlayhead(followPlayhead);
   }, [follow, pixelsPerSecond, sampleRate, state.playheadSample, state.playing]);
-  const width = Math.max(320, Math.ceil(seconds * pixelsPerSecond));
+  const width = useMemo(() => Math.max(320, Math.ceil(seconds * pixelsPerSecond)), [pixelsPerSecond, seconds]);
+  const viewWidth = useMemo(
+    () => Math.min(width, Math.max(1, viewport.end - viewport.start)),
+    [viewport.end, viewport.start, width],
+  );
+  const viewOffset = useMemo(
+    () => Math.min(viewport.start, Math.max(0, width - viewWidth)),
+    [viewport.start, viewWidth, width],
+  );
   const height = Math.max(RULER_HEIGHT + trackHeight,
     rows.length > 0 ? rows[rows.length - 1].y + rows[rows.length - 1].height : RULER_HEIGHT);
-  const playheadX = (state.playheadSample / sampleRate) * pixelsPerSecond;
   const loopActive = state.project.loopEndSample > state.project.loopStartSample;
   const displayLoopStart = loopDrag ? Math.min(loopDrag.startSample, loopDrag.currentSample) : state.project.loopStartSample;
   const displayLoopEnd = loopDrag ? Math.max(loopDrag.startSample, loopDrag.currentSample) : state.project.loopEndSample;
@@ -522,10 +640,6 @@ export default function TimelinePanel({
   const beatsPerBar = Math.max(1, Math.round(state.project.timeSignatureNumerator || 4));
   const timeSignatureDenominator = Math.max(1, Math.round(state.project.timeSignatureDenominator || 4));
   const beatSeconds = (60 / tempo) * (4 / timeSignatureDenominator);
-  const playheadBeats = state.playheadSample / sampleRate / beatSeconds;
-  const positionBar = Math.floor(playheadBeats / beatsPerBar) + 1;
-  const positionBeat = Math.floor(playheadBeats % beatsPerBar) + 1;
-  const positionTick = Math.floor((playheadBeats % 1) * 1000);
   const snapSamples = snap === 'off'
     ? 0
     : snap === 'beat'
@@ -557,7 +671,7 @@ export default function TimelinePanel({
         consider(clip.startSample + clip.lengthSamples);
       }
     }
-    consider(state.playheadSample);
+    consider(currentPlayhead());
     return best;
   };
 
@@ -704,13 +818,19 @@ export default function TimelinePanel({
         automationDrag,
         automationTargets,
         markers: state.project.markers ?? [],
-        playheadX,
+        playheadX: 0,
         drawPlayhead: false,
+        viewportStart: viewport.start,
+        viewportEnd: viewport.end,
+        viewportTop: viewport.top,
+        viewportBottom: viewport.bottom,
+        viewWidth: Math.max(1, viewport.end - viewport.start),
+        offsetX: viewport.start,
         audioClipLabel: t('Audio clip'),
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [automationDrag, automationTargets, beatsPerBar, beatSeconds, drag, displayLoopActive, displayLoopEnd, displayLoopStart, height, palette, pixelsPerSecond, rows, sampleRate, seconds, selectedClipKeys, selectedClipModel, state.project.markers, t, tracks, width]);
+  }, [automationDrag, automationTargets, beatsPerBar, beatSeconds, drag, displayLoopActive, displayLoopEnd, displayLoopStart, height, palette, pixelsPerSecond, rows, sampleRate, seconds, selectedClipKeys, selectedClipModel, state.project.markers, t, tracks, viewOffset, viewWidth, viewport.bottom, viewport.end, viewport.start, viewport.top, width]);
 
 
   const locate = (clientX: number, clientY: number) => {
@@ -729,7 +849,7 @@ export default function TimelinePanel({
     const canvas = canvasRef.current;
     if (!canvas) return 0;
     const rect = canvas.getBoundingClientRect();
-    return Math.max(0, ((clientX - rect.left) / pixelsPerSecond) * sampleRate);
+    return Math.max(0, ((clientX - rect.left + viewOffset) / pixelsPerSecond) * sampleRate);
   };
 
   const markerAtX = (clientX: number) => {
@@ -884,10 +1004,12 @@ export default function TimelinePanel({
 
       <header className="timeline-header">
         <strong>{t('Timeline')}</strong>
-        <span className="timeline-position" title={t('Bar, beat and time')}>
-          {positionBar}.{positionBeat}.{String(positionTick).padStart(3, '0')}
-          <small>{(state.playheadSample / sampleRate).toFixed(2)}s</small>
-        </span>
+        <TimelinePositionReadout
+          fallback={state.playheadSample}
+          sampleRate={sampleRate}
+          beatSeconds={beatSeconds}
+          beatsPerBar={beatsPerBar}
+        />
         <div className="timeline-header-end">
           <div className="timeline-zoom" role="group" aria-label={t('Timeline zoom')}>
             <button className="icon-button compact" onClick={() => zoomBy(0.5)} title={t('Zoom out')} aria-label={t('Zoom out')}>-</button>
@@ -928,7 +1050,7 @@ export default function TimelinePanel({
           <button className="icon-button compact" onClick={onPause} disabled={!state.playing} title={withShortcut(t('Pause'), 'timelinePlay')} aria-label={t('Pause')}>
             <Pause size={13} fill="currentColor" />
           </button>
-          <button className="icon-button compact" onClick={onStop} disabled={!state.playing && state.playheadSample <= 0} title={t('Stop')} aria-label={t('Stop')}>
+          <button className="icon-button compact" onClick={onStop} disabled={!state.playing && currentPlayhead() <= 0} title={t('Stop')} aria-label={t('Stop')}>
             <Square size={12} fill="currentColor" />
           </button>
           <label className="timeline-tempo">
@@ -967,7 +1089,7 @@ export default function TimelinePanel({
               {[1, 2, 4, 8, 16].map(value => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
-          <button className="icon-button compact" onClick={() => onAddMarker(state.playheadSample)} title={t('Add marker at playhead')} aria-label={t('Marker')}><Flag size={13} /></button>
+          <button className="icon-button compact" onClick={() => onAddMarker(currentPlayhead())} title={t('Add marker at playhead')} aria-label={t('Marker')}><Flag size={13} /></button>
           <button className="icon-button compact" disabled={!loopActive} onClick={() => onAddMarker(Math.min(displayLoopStart, displayLoopEnd), Math.max(displayLoopStart, displayLoopEnd))} title={loopActive ? t('Add region from loop range') : t('Set a loop range first')} aria-label={t('Region')}><Square size={13} /></button>
           {selectedClipModel && !selectedClipModel.clip.isMidi && (
             <label className="timeline-clip-gain">
@@ -984,7 +1106,7 @@ export default function TimelinePanel({
                   onChange={event => queueClipGain(Number(event.target.value))}
                   onDoubleClick={() => queueClipGain(1, true)}
                   onKeyDown={event => {
-                    const next = nextVolumeValue(event, clipGain);
+                    const next = nextVolumeValue(event, clipGain, 4);
                     if (next !== null) {
                       event.preventDefault();
                       queueClipGain(next, true);
@@ -996,7 +1118,11 @@ export default function TimelinePanel({
             </label>
           )}
           {selectedClipModel && <>
-            <button className="tool-button" disabled={!canSplitSelected} title={t('Split')} onClick={() => onSplitClip(selectedClipModel.track.id, selectedClipModel.clip.id, state.playheadSample)}>{t('Split')}</button>
+            <TimelineSplitButton
+              fallback={state.playheadSample}
+              clip={selectedClipModel.clip}
+              onSplit={sample => onSplitClip(selectedClipModel.track.id, selectedClipModel.clip.id, sample)}
+            />
             <button className="tool-button" onClick={() => onDuplicateClip(selectedClipModel.track.id, selectedClipModel.clip.id)}>{t('Duplicate')}</button>
             {selectedClipModel.clip.isMidi && <button className="tool-button" onClick={() => setMidiEditor({ trackId: selectedClipModel.track.id, clipId: selectedClipModel.clip.id })}>{t('Edit notes')}</button>}
             {!selectedClipModel.clip.isMidi && <button className="tool-button" disabled={!canCrossfadeSelected} onClick={() => onCrossfadeClip(selectedClipModel.track.id, selectedClipModel.clip.id)}>{t('Crossfade')}</button>}
@@ -1004,7 +1130,7 @@ export default function TimelinePanel({
             <label className="timeline-clip-length">
               <span>{t('Length')}</span>
               <input
-                key={selectedClipModel.clip.id}
+                key={`${selectedClipModel.clip.id}-${selectedClipModel.clip.lengthSamples}`}
                 type="number"
                 min={10}
                 step={10}
@@ -1256,7 +1382,7 @@ export default function TimelinePanel({
           </div>
         ) : (
           <>
-          <div className="timeline-canvas-wrap">
+          <div className="timeline-canvas-wrap" style={{ width }}>
           <TimelineLabelOverlay labels={stickyLabels} />
           <div className="sr-only" role="status" aria-live="polite">
             {selectedClipModel
@@ -1321,7 +1447,7 @@ export default function TimelinePanel({
               } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                 event.preventDefault();
                 const delta = sampleRate * 0.1 * (event.key === 'ArrowLeft' ? -1 : 1);
-                onSeek(snapSample(Math.max(0, state.playheadSample + delta)));
+                onSeek(snapSample(Math.max(0, currentPlayhead() + delta)));
               } else if (event.key === 'Home') {
                 event.preventDefault();
                 onSeek(0);
@@ -1563,10 +1689,11 @@ export default function TimelinePanel({
               }
             }}
           />
-          <div
-            className="timeline-playhead"
-            style={{ transform: `translateX(${playheadX}px)`, color: palette.playhead }}
-            aria-hidden="true"
+          <TimelinePlayheadLine
+            fallback={state.playheadSample}
+            sampleRate={sampleRate}
+            pixelsPerSecond={pixelsPerSecond}
+            color={palette.playhead}
           />
           </div>
           </>
@@ -1599,7 +1726,7 @@ export default function TimelinePanel({
               id: 'split',
               label: t('Split'),
               disabled: !canSplitMenu,
-              onClick: () => onSplitClip(menuClipModel.track.id, menuClipModel.clip.id, state.playheadSample),
+              onClick: () => onSplitClip(menuClipModel.track.id, menuClipModel.clip.id, currentPlayhead()),
             },
             {
               id: 'duplicate',

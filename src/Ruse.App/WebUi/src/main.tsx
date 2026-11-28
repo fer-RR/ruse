@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { ReactFlowProvider } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import App from './App';
+import AppErrorBoundary from './components/AppErrorBoundary';
 import './themes/dark.css';
 import './styles.css';
 import { ensureLanguage, normalizeLanguage } from './i18n';
@@ -36,7 +37,9 @@ function render(theme: ThemeId) {
   root.render(
     <React.StrictMode>
       <ReactFlowProvider>
-        <App />
+        <AppErrorBoundary>
+          <App />
+        </AppErrorBoundary>
       </ReactFlowProvider>
     </React.StrictMode>,
   );

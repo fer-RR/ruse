@@ -918,7 +918,9 @@ public sealed class OutputNode : IDisposable
             {
             }
         }
+        var buffer = _buffer;
         _buffer = null;
+        buffer?.Dispose();
         _directProvider = null;
         _directMix = Array.Empty<float>();
         _directBytes = Array.Empty<byte>();
@@ -1039,16 +1041,32 @@ public sealed class OutputNode : IDisposable
                 }
                 else
                 {
-                    double waitMs = buffer == null
+                    if (buffer != null)
+                    {
+                        // The endpoint drains the queue on its own thread, so
+                        // wait for real consumption instead of polling around
+                        // the cushion target (Sleep(0) here used to peg a core
+                        // whenever the queue hovered at its target).
+                        int waitMs = (int)Math.Clamp(
+                            Math.Ceiling(buffer.BufferedDuration.TotalMilliseconds - RenderTargetBufferMs),
+                            1, 8);
+                        if (buffer.WaitForConsumption(waitMs))
+                        {
+                            continue;
+                        }
+                    }
+
+                    double waitMsFallback = buffer == null
                         ? 1.0
                         : buffer.BufferedDuration.TotalMilliseconds - RenderTargetBufferMs - 0.5;
-                    long waitTicks = (long)(Math.Max(0.0, waitMs) * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+                    long waitTicks = (long)(Math.Max(0.0, waitMsFallback) *
+                        System.Diagnostics.Stopwatch.Frequency / 1000.0);
                     if (waitTicks > 0 && timer != null && timer.Wait(waitTicks))
                     {
                         continue;
                     }
 
-                    Thread.Sleep(waitMs > 0 ? 1 : 0);
+                    Thread.Sleep(1);
                 }
             }
         }
@@ -2169,7 +2187,9 @@ public sealed class OutputNode : IDisposable
             _testSink = null;
         }
 
+        var outputBuffer = _buffer;
         _buffer = null;
+        outputBuffer?.Dispose();
         _directProvider = null;
         _meterLevel = 0;
         _meterLevelLeft = 0;

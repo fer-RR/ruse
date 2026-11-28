@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
+import { SpectrogramGlRenderer } from '../spectrogramGl';
+import { base64ToBytes } from '../spectrogramCodec';
 
-const BANDS = 256;
 const WIDTH = 556;
 const HEIGHT = 270;
-const DATA_HEIGHT = BANDS;
+const DATA_HEIGHT = 256;
 const LEGEND_WIDTH = 44;
 const DATA_WIDTH = WIDTH - LEGEND_WIDTH;
 const FREQUENCY_REFS = [
@@ -155,11 +156,12 @@ function buildAxis(
 }
 
 export default function SpectrogramView({
-  values,
+  data,
   newColumns,
   totalColumns,
   full,
   capacity = 256,
+  bands = 256,
   windowSeconds,
   peakHz,
   floor = -100,
@@ -167,11 +169,12 @@ export default function SpectrogramView({
   contrast = 1,
   palette = 0,
 }: {
-  values?: number[];
+  data?: string;
   newColumns?: number;
   totalColumns?: number;
   full?: boolean;
   capacity?: number;
+  bands?: number;
   windowSeconds?: number;
   peakHz?: number;
   floor?: number;
@@ -188,64 +191,119 @@ export default function SpectrogramView({
   const axisKeyRef = useRef('');
   const historyRef = useRef<Uint8Array | null>(null);
   const capacityRef = useRef(0);
+  const bandsRef = useRef(0);
   const lastTotalRef = useRef(-1);
+  const glRendererRef = useRef<SpectrogramGlRenderer | null>(null);
+  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = DATA_WIDTH;
+    canvas.height = DATA_HEIGHT;
+    glCanvasRef.current = canvas;
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      glRendererRef.current?.Dispose();
+      glRendererRef.current = null;
+      glCanvasRef.current = null;
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    try {
+      glRendererRef.current = new SpectrogramGlRenderer(canvas);
+    } catch {
+      glRendererRef.current = null;
+      glCanvasRef.current = null;
+    }
+
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      glRendererRef.current?.Dispose();
+      glRendererRef.current = null;
+      glCanvasRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = ref.current;
     const context = canvas?.getContext('2d');
     if (!canvas || !context) return;
 
-    const lut = PALETTE_LUTS[Math.max(0, Math.min(PALETTE_LUTS.length - 1, Math.round(palette)))];
+    const bandCount = Math.max(1, Math.floor(bands));
     const cap = Math.max(1, Math.floor(capacity));
-    let offscreen = offscreenRef.current;
-    if (!offscreen || capacityRef.current !== cap) {
-      offscreen = document.createElement('canvas');
-      offscreen.width = cap;
-      offscreen.height = BANDS;
-      offscreenRef.current = offscreen;
-      historyRef.current = new Uint8Array(cap * BANDS);
-      capacityRef.current = cap;
-      lastTotalRef.current = -1;
-    }
-
-    const history = historyRef.current!;
-    const data = values ?? [];
+    const structureChanged = cap !== capacityRef.current || bandCount !== bandsRef.current;
+    const bytes = base64ToBytes(data);
     const total = totalColumns ?? 0;
-    const isFull = full === true || lastTotalRef.current < 0 || total < lastTotalRef.current;
-    const offContext = offscreen.getContext('2d');
-    if (!offContext) return;
+    let isFull = full === true || lastTotalRef.current < 0 || total < lastTotalRef.current || structureChanged;
+    const glRenderer = glRendererRef.current;
+    const glCanvas = glCanvasRef.current;
+    const paletteLut = PALETTE_LUTS[
+      Math.max(0, Math.min(PALETTE_LUTS.length - 1, Math.round(palette)))
+    ];
 
-    const clampByte = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
-    const drawColumns = (columns: number, startColumn: number) => {
-      const image = offContext.createImageData(columns, BANDS);
-      const pixels = new Uint32Array(image.data.buffer);
-      for (let row = 0; row < BANDS; row++) {
-        const band = BANDS - 1 - row;
-        const rowOffset = row * columns;
-        for (let column = 0; column < columns; column++) {
-          const value = history[(startColumn + column) * BANDS + band];
-          pixels[rowOffset + column] = lut[value];
+    if (glRenderer && glCanvas) {
+      glRenderer.Ensure(cap, bandCount);
+      glRenderer.SetPalette(palette, paletteLut);
+      if (bytes && bytes.length > 0) {
+        if (isFull) {
+          glRenderer.UploadFull(bytes);
+        } else {
+          const count = Math.max(0, Math.min(newColumns ?? 0, cap));
+          const available = Math.min(count, Math.floor(bytes.length / bandCount));
+          if (available > 0) glRenderer.UploadColumns(bytes, available);
         }
+      } else if (isFull) {
+        glRenderer.Clear();
       }
 
-      offContext.putImageData(image, startColumn, 0);
-    };
-
-    if (isFull) {
-      history.fill(0);
-      const length = Math.min(data.length, cap * BANDS);
-      for (let index = 0; index < length; index++) {
-        history[index] = clampByte(data[index]);
-      }
-
-      drawColumns(cap, 0);
+      glRenderer.Render();
+      context.clearRect(0, 0, WIDTH, HEIGHT);
+      context.drawImage(glCanvas, 0, 0);
       lastTotalRef.current = total;
     } else {
-      const count = Math.max(0, Math.min(newColumns ?? 0, cap));
-      if (count > 0) {
-        const available = Math.min(count, Math.floor(data.length / BANDS));
+      let offscreen = offscreenRef.current;
+      if (!offscreen || structureChanged) {
+        offscreen = document.createElement('canvas');
+        offscreen.width = cap;
+        offscreen.height = bandCount;
+        offscreenRef.current = offscreen;
+        historyRef.current = new Uint8Array(cap * bandCount);
+        lastTotalRef.current = -1;
+        isFull = true;
+      }
+
+      const history = historyRef.current!;
+      const offContext = offscreen.getContext('2d');
+      if (!offContext) return;
+
+      const drawColumns = (columns: number, startColumn: number) => {
+        const image = offContext.createImageData(columns, bandCount);
+        const pixels = new Uint32Array(image.data.buffer);
+        for (let row = 0; row < bandCount; row++) {
+          const band = bandCount - 1 - row;
+          const rowOffset = row * columns;
+          for (let column = 0; column < columns; column++) {
+            const value = history[(startColumn + column) * bandCount + band];
+            pixels[rowOffset + column] = paletteLut[value];
+          }
+        }
+
+        offContext.putImageData(image, startColumn, 0);
+      };
+
+      if (isFull) {
+        history.fill(0);
+        if (bytes) {
+          const length = Math.min(bytes.length, cap * bandCount);
+          history.set(bytes.subarray(0, length));
+        }
+
+        drawColumns(cap, 0);
+        lastTotalRef.current = total;
+      } else if (bytes) {
+        const count = Math.max(0, Math.min(newColumns ?? 0, cap));
+        const available = Math.min(count, Math.floor(bytes.length / bandCount));
         if (available > 0) {
-          const samples = available * BANDS;
+          const samples = available * bandCount;
           if (available < cap) {
             history.copyWithin(0, samples);
             offContext.drawImage(offscreen, -available, 0);
@@ -253,22 +311,22 @@ export default function SpectrogramView({
             history.fill(0);
           }
 
-          const destination = (cap - available) * BANDS;
-          for (let index = 0; index < samples; index++) {
-            history[destination + index] = clampByte(data[index]);
-          }
-
+          const destination = (cap - available) * bandCount;
+          history.set(bytes.subarray(0, samples), destination);
           drawColumns(available, cap - available);
         }
 
         lastTotalRef.current = total;
       }
+
+      context.clearRect(0, 0, WIDTH, HEIGHT);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(offscreen, 0, 0, cap, bandCount, 0, 0, DATA_WIDTH, DATA_HEIGHT);
     }
 
-    context.clearRect(0, 0, WIDTH, HEIGHT);
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(offscreen, 0, 0, cap, BANDS, 0, 0, DATA_WIDTH, DATA_HEIGHT);
+    capacityRef.current = cap;
+    bandsRef.current = bandCount;
 
     if (!overlayRef.current || overlayLanguageRef.current !== language) {
       overlayRef.current = buildOverlay();
@@ -291,14 +349,14 @@ export default function SpectrogramView({
     if (axisRef.current) {
       context.drawImage(axisRef.current, 0, 0);
     }
-  }, [values, newColumns, totalColumns, full, capacity, language, t, floor, ceiling, contrast, palette]);
+  }, [data, newColumns, totalColumns, full, capacity, bands, language, t, floor, ceiling, contrast, palette]);
 
   const seconds = windowSeconds && Number.isFinite(windowSeconds)
     ? windowSeconds
     : Math.max(1, capacity) / 31.25;
 
   return (
-    <div className="spectrogram-view">
+    <div className={`spectrogram-view ${bands >= 1024 ? 'spectrogram-ultra' : bands >= 512 ? 'spectrogram-tall' : ''}`}>
       <canvas ref={ref} width={WIDTH} height={HEIGHT} aria-label={t('Live spectrogram')} />
       <div className="spectrum-meta">
         <span>{t('{seconds} s window', { seconds: seconds.toFixed(1) })}</span>

@@ -56,7 +56,7 @@ download them.
 
 ### Effects and plugins
 
-- **67 built-in effects**, including EQ and filters, dynamics, gates,
+- **68 built-in effects**, including EQ and filters, dynamics, gates,
   saturation, pitch and auto-tune, vocoder, delays, reverbs, convolution and
   character processors.
 - Optional **DeepFilterNet3** full-band speech cleanup, **RNNoise**, and
@@ -216,7 +216,7 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 
 - [Backlog](docs/BACKLOG.md)
 - [Control API](docs/CONTROL-API.md)
-- [Release notes](docs/RELEASE-0.9.24.md)
+- [Release notes](docs/RELEASE-0.9.25.md)
 - [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 ## Contributing

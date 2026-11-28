@@ -1079,9 +1079,13 @@ public sealed class SourceNode : IDisposable
         _sourceIsFloat = isFloat;
         _sourceBitsPerSample = bitsPerSample > 0 ? bitsPerSample : isFloat ? 32 : 16;
         _converter = new FormatConverter(channels, sampleRate);
+        _converter.PrepareResampler();
         _driftFrames = 0;
-        _driftLastTicks = Stopwatch.GetTimestamp();
-        _driftLastPacketTicks = _driftLastTicks;
+        // Start the drift window on the first delivered packet, not now: the
+        // time between format setup and capture startup would otherwise be
+        // counted as missing audio and read as a large false clock error.
+        _driftLastTicks = 0;
+        _driftLastPacketTicks = 0;
         _driftPpm = 0;
         if (formatChanged)
         {

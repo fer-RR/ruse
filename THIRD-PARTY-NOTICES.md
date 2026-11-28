@@ -37,6 +37,8 @@ the Ruse installer or portable ZIP.
   Copyright (c) Mark Heath. https://github.com/naudio/NAudio
 - **YellowDogMan.RRNoise.NET** — Copyright (c) Yellow Dog Man Studios S.r.o.
   MIT wrapper for RNNoise. https://github.com/Yellow-Dog-Man/RNNoise.Net
+- **FftFlat** — Copyright (c) sinshu. MIT. Real/ complex FFT used by the
+  spectrum and spectrogram taps. https://github.com/sinshu/fftflat
 - **Signalsmith Stretch and SignalsmithStretch-CS** — Copyright (c) 2022
   Geraint Luff / Signalsmith Audio Ltd.; C# wrapper by Estrol.
   MIT. https://github.com/Signalsmith-Audio/signalsmith-stretch,

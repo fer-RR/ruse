@@ -1,4 +1,5 @@
 import type { CatalogSnapshot, GraphSnapshot, SettingsModel, TelemetrySnapshot } from './types';
+import { bytesToBase64 } from './spectrogramCodec';
 
 export const demoCatalog: CatalogSnapshot = {
   apps: [
@@ -47,7 +48,7 @@ export const demoGraph: GraphSnapshot = {
       { processorIndex: 0, parameterIndex: 1, name: 'Ratio', min: 1, max: 20, value: 4, unit: ':1', logarithmic: false, isToggle: false, isInteger: false, isChoice: false, options: [] },
     ], isRecorder: false, recordingPath: '', recordingFormat: 'Wav24' },
     { id: 'spectrum', kind: 'modifier', flavor: 'analysis', title: 'Spectrum', subtitle: 'FFT analyser', accent: '#65D6D0', x: 750, y: 30, volume: 1, muted: false, isSpectrum: true, parameters: [{ processorIndex: 0, parameterIndex: 1, name: 'Smoothing', min: 0, max: 95, value: 55, unit: '%', logarithmic: false, isToggle: false, isInteger: false, isChoice: false, options: [] }, { processorIndex: 0, parameterIndex: 2, name: 'Floor', min: -100, max: -20, value: -100, unit: 'dB', logarithmic: false, isToggle: false, isInteger: false, isChoice: false, options: [] }, { processorIndex: 0, parameterIndex: 3, name: 'Ceiling', min: -40, max: 0, value: -30, unit: 'dB', logarithmic: false, isToggle: false, isInteger: false, isChoice: false, options: [] }], isRecorder: false, recordingPath: '', recordingFormat: 'Wav24' },
-    { id: 'spectrogram', kind: 'modifier', flavor: 'analysis', title: 'Spectrogram', subtitle: 'FFT history', accent: '#65D6D0', x: 750, y: 250, volume: 1, muted: false, isSpectrogram: true, parameters: [{ processorIndex: 0, parameterIndex: 1, name: 'Contrast', min: 0.5, max: 2.5, value: 1, unit: 'x', logarithmic: false, isToggle: false, isInteger: false, isChoice: false, options: [] }, { processorIndex: 0, parameterIndex: 2, name: 'Floor', min: -100, max: -30, value: -100, unit: 'dB', logarithmic: false, isToggle: false, isInteger: false, isChoice: false, options: [] }, { processorIndex: 0, parameterIndex: 3, name: 'Ceiling', min: -40, max: 0, value: -30, unit: 'dB', logarithmic: false, isToggle: false, isInteger: false, isChoice: false, options: [] }], isRecorder: false, recordingPath: '', recordingFormat: 'Wav24' },
+    { id: 'spectrogram', kind: 'modifier', flavor: 'analysis', title: 'Spectrogram', subtitle: 'FFT history', accent: '#65D6D0', x: 750, y: 250, volume: 1, muted: false, isSpectrogram: true, parameters: [{ processorIndex: 0, parameterIndex: 1, name: 'Contrast', min: 0.5, max: 2.5, value: 1, unit: 'x', logarithmic: false, isToggle: false, isInteger: false, isChoice: false, options: [] }, { processorIndex: 0, parameterIndex: 2, name: 'Quality', min: 0, max: 2, value: 0, unit: '', logarithmic: false, isToggle: false, isInteger: true, isChoice: true, options: ['Standard', 'High', 'Ultra'] }, { processorIndex: 0, parameterIndex: 3, name: 'Floor', min: -140, max: -20, value: -100, unit: 'dB', logarithmic: false, isToggle: false, isInteger: false, isChoice: false, options: [] }, { processorIndex: 0, parameterIndex: 4, name: 'Ceiling', min: -60, max: 0, value: -30, unit: 'dB', logarithmic: false, isToggle: false, isInteger: false, isChoice: false, options: [] }, { processorIndex: 0, parameterIndex: 5, name: 'Palette', min: 0, max: 1, value: 0, unit: '', logarithmic: false, isToggle: false, isInteger: true, isChoice: true, options: ['Classic', 'Viridis'] }], isRecorder: false, recordingPath: '', recordingFormat: 'Wav24' },
     { id: 'waveform', kind: 'modifier', flavor: 'analysis', title: 'Waveform', subtitle: 'Time domain', accent: '#65D6D0', x: 40, y: 870, volume: 1, muted: false, isWaveform: true, parameters: [{ processorIndex: 0, parameterIndex: 1, name: 'Trigger', min: 0, max: 2, value: 0, unit: '', logarithmic: false, isToggle: false, isInteger: true, isChoice: true, options: ['Rising', 'Falling', 'Off'] }], isRecorder: false, recordingPath: '', recordingFormat: 'Wav24' },
     { id: 'headphones', kind: 'output', flavor: 'output', title: 'Headphones', subtitle: 'Output device', accent: '#43E39A', x: 940, y: 80, volume: 1, muted: false, parameters: [], isRecorder: false, recordingPath: '', recordingFormat: 'Wav24' },
     { id: 'virtual', kind: 'output', flavor: 'virtual', title: 'Voicemeeter Input', subtitle: 'Virtual output', accent: '#D9A8FF', x: 970, y: 580, volume: 1, muted: false, micHint: 'Voicemeeter Out B1', parameters: [], isRecorder: false, recordingPath: '', recordingFormat: 'Wav24' },
@@ -146,13 +147,13 @@ export function createDemoTelemetry(time: number): TelemetrySnapshot {
         })
       : undefined;
     const spectrogram = node.isSpectrogram
-      ? Array.from({ length: 256 * 256 }, (_, index) => {
+      ? bytesToBase64(Uint8Array.from({ length: 256 * 256 }, (_, index) => {
           const column = Math.floor(index / 256);
           const band = index % 256;
           const peak = 210 * Math.exp(-Math.pow((band - 144) / 26, 2));
           const pulse = 28 * Math.abs(Math.sin(phase * 0.8 + column * 0.2));
           return Math.max(0, Math.min(255, Math.round(peak + pulse - 26)));
-        })
+        }))
       : undefined;
     const waveform = node.isWaveform
       ? Array.from({ length: 256 }, (_, index) => {
@@ -172,6 +173,7 @@ export function createDemoTelemetry(time: number): TelemetrySnapshot {
       ...(waveform ? { waveform, waveformPeak: 0.44 } : {}),
       ...(spectrogram ? {
         spectrogram,
+        spectrogramBands: 256,
         spectrogramColumns: 256,
         spectrogramNewColumns: 256,
         spectrogramTotalColumns: Math.floor(time / 100) + 1,

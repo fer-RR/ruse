@@ -7,13 +7,14 @@ public static class GeneratorLoopRenderer
         frames = Math.Max(1, frames);
         if (source.IsMetronome)
         {
-            var metronome = new MetronomeCapture(source.MetronomeBpm, source.MetronomeBeatsPerBar);
+            using var metronome = new MetronomeCapture(
+                source.MetronomeBpm, source.MetronomeBeatsPerBar);
             return metronome.RenderOffline(frames);
         }
 
         if (source.Kind == SourceKind.Synth)
         {
-            var synth = new SynthGeneratorCapture(source.Synth);
+            using var synth = new SynthGeneratorCapture(source.Synth);
             return synth.RenderOffline(frames);
         }
 

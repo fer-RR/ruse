@@ -1369,12 +1369,17 @@ internal sealed partial class WebShellController
         OutputNode.LowLatencyWasapi = _settings.LowLatencyWasapi;
         _settings.ExclusiveOutput = settings.ExclusiveOutput;
         OutputNode.ExclusiveMode = _settings.ExclusiveOutput;
+        bool nativePreferenceChanged = _settings.PreferNativePassthrough != settings.PreferNativePassthrough;
         _settings.PreferNativePassthrough = settings.PreferNativePassthrough;
+        if (nativePreferenceChanged)
+        {
+            ApplyNativePassthroughPreference();
+        }
         bool gpuChanged = _settings.UseGpu != settings.UseGpu;
         _settings.UseGpu = settings.UseGpu;
         ModelRuntime.UseGpu = _settings.UseGpu;
-        _settings.IsolateVst3 = true;
-        Vst3ProcessorFactory.UseIsolation = true;
+        _settings.IsolateVst3 = settings.IsolateVst3;
+        Vst3ProcessorFactory.UseIsolation = _settings.IsolateVst3;
         bool midiChanged =
             _settings.MidiEnabled != settings.MidiEnabled ||
             !string.Equals(

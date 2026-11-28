@@ -20,10 +20,41 @@ Keep this short. Nothing is started unless noted.
   phase-vocoder resample path as a fallback.
 - [x] Added an optional **DeepFilterNet3** pack: pinned runtime/model download,
   native 48 kHz speech cleanup, 40 ms latency, install/remove UI and a node
-  warning when the model is absent. Catalog is 67.
+  warning when the model is absent. Catalog is 68.
+- [x] Fixed compressor clicks: smoothed fractional lookahead delay and
+  per-sample smoothing for threshold, ratio, knee, makeup, mix, sidechain HPF
+  and peak/RMS detector changes; added a lookahead-change regression.
 - [ ] Revisit the remaining NAudio dynamics/modulation types after listening to
   the new native voice path.
 - [ ] Benign signed-ID watermark research (not started).
+
+## Doppler + spectrogram phase 1 - 2026-11-25
+
+- [x] Added **Doppler**: physical pass-by with a Catmull-Rom fractional delay,
+  distance gain, equal-power pan, loop fades, speed/closest/doppler/level/mix/
+  width/direction controls and a pitch-direction regression test.
+- [x] Spectrogram quality modes **Standard/High/Ultra** (4096/8192/16384-point
+  windows, 1536/1600/2048 hop), MIT **FftFlat** real FFT, Blackman-Harris for
+  High/Ultra, and a floor down to -140 dB.
+- [x] Spectrogram phase 2: High 512 bands and Ultra 1024 bands, base64 byte
+  deltas, and a WebGL2 data renderer with a Canvas2D fallback and linear
+  vertical filtering.
+- [x] Targeted empty-catch cleanup: routing-stop failures and invalid VST3
+  state log warnings; lifecycle cleanup stays silent.
+- [x] Remaining-findings pass: codec/base64 and ring-slot unit tests, React
+  vendor chunk split below the 500 KB warning, duplicate inline codec removed.
+- [x] Spectrogram phase 3a: configurable column history (128/256/512/1024),
+  including native/tap-worker and telemetry capacity updates.
+- [x] Spectrogram phase 3b partial: taller 512/1024-band view (340/440 px)
+  and two-copy ring snapshots instead of per-column copies.
+- [ ] Spectrogram phase 3c: reassigned or constant-Q analysis, a higher-rate
+  (20-30 Hz) visible-only channel, and eager full-snapshot sync.
+- [x] Doppler phase 2a: elevation (vertical pass-by distance) and air absorption
+  with a distance-dependent one-pole low-pass; default pass-by behavior and
+  controls are unchanged.
+- [x] Doppler phase 2b: free 3D mode with Position X/Y/Z and Velocity X/Y/Z,
+  distance/pan/delay from the listener at the origin, and block-rate air
+  absorption. The default pass-by mode is unchanged.
 
 ## Dubbing latency + speech runtime - 2026-11-25
 

@@ -23,6 +23,9 @@ function OpusTier({ model, download, pendingDelete, setPendingDelete }: {
   const error = !isDownloading && download?.id === progressId && download.phase === 'error'
     ? download.message
     : '';
+  const otherDownloadActive = download != null &&
+    download.id !== progressId &&
+    (download.phase === 'downloading' || download.phase === 'installing');
 
   return (
     <article className={`model-tier tier-opus ${model.installed ? 'installed' : ''} ${isDownloading ? 'downloading' : ''}`} aria-busy={isDownloading || undefined}>
@@ -35,7 +38,7 @@ function OpusTier({ model, download, pendingDelete, setPendingDelete }: {
       {model.installed && model.installedSize && <small className="model-tier-disk">{model.installedSize} {t('on disk')}</small>}
       {isDownloading && (
         <>
-          <div className="model-progress" title={download?.message} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
+          <div className="model-progress" title={download?.message} role="progressbar" aria-label={t('Download progress for {name}', { name: model.name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
             <span style={{ width: `${percent}%` }} />
           </div>
           <div className="model-tier-status">
@@ -55,7 +58,7 @@ function OpusTier({ model, download, pendingDelete, setPendingDelete }: {
           ) : model.installed ? (
             <button className="icon-button compact" title={t('Delete {name}', { name: model.name })} aria-label={t('Delete {name}', { name: model.name })} onClick={() => setPendingDelete(progressId)}><Trash2 size={12} /></button>
           ) : (
-            <button className="small-button" onClick={() => send('opus-download', { id: model.id })}>{t('Download')}</button>
+            <button className="small-button" disabled={otherDownloadActive} onClick={() => send('opus-download', { id: model.id })}>{t('Download')}</button>
           )}
         </div>
       )}

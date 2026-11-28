@@ -6,13 +6,16 @@ import {
 import type { Connection, Edge, EdgeChange, NodeChange } from '@xyflow/react';
 import {
   AlertTriangle, ArrowUpDown, AudioLines, ChevronLeft, ChevronRight, Copy, Info, LayoutGrid, Maximize2,
-  LayoutTemplate, Minus, Pencil, Plus, RefreshCw, Snowflake, Trash2, Unplug, Volume2, VolumeX, X, Zap,
+  Minus, Pencil, Plus, RefreshCw, Snowflake, Trash2, Unplug, Volume2, VolumeX, X, Zap,
 } from 'lucide-react';
 import { isHosted, send, subscribe } from './bridge';
-import { createDemoTelemetry, demoCatalog, demoGraph, demoSettings } from './demo';
+import { createDemoTelemetry, demoCatalog, demoGraph } from './demo';
 import { I18nProvider, ensureLanguage, isLanguageLoaded, normalizeLanguage, translate } from './i18n';
 import type { RuseFlowNode } from './flow';
+import { EMPTY_NODES, createDiagnosticsNode, emptyCatalog, initialSettings, systemItem } from './appConfig';
+import type { CanvasMenu, FrameRemoval, RecorderRemoval, RenamePrompt } from './appConfig';
 import { audioLinkDirection, chainLayout, clampPositionToRect, isAudioNode, nearestFreePosition } from './layout';
+import { handleGraphDrop } from './graphDrop';
 import { catalogKey } from './library';
 import { SHORTCUTS, hasOpenDialog, shouldIgnoreShortcut } from './shortcuts';
 import { themeGraphDotColor } from './themes';
@@ -22,6 +25,7 @@ import { setMotionMode, useReducedMotion } from './useReducedMotion';
 import RuseNode from './components/RuseNode';
 import RuseEdge from './components/RuseEdge';
 import RuseConnectionLine from './components/RuseConnectionLine';
+import FrameLayer, { type FrameHandle } from './components/FrameLayer';
 import RouteHintOverlay from './components/RouteHintOverlay';
 import Sidebar from './components/Sidebar';
 import { StatusBar, TitleBar, Toolbar } from './components/Chrome';
@@ -34,15 +38,25 @@ import TimelineBoundary from './components/TimelineBoundary';
 import { DIAGNOSTICS_NODE_ID, loadDiagnosticsLayout, saveDiagnosticsLayout } from './diagnostics';
 import type {
   CatalogItem, CatalogSnapshot, ChainEditorRequest, FileAnalysis, FirstRouteResult, FrameModel, GraphSnapshot, HistorySnapshot,
-  LinkStateUpdate, MediaListModel, MixerInputStateUpdate, MixerStateUpdate, NodeModel, NodeStateUpdate, SettingsModel, StatusMessage,
+  LinkStateUpdate, MediaListModel, MixerInputStateUpdate, MixerStateUpdate, NodeStateUpdate, SettingsModel, StatusMessage,
   TelemetrySnapshot,
 } from './types';
+import {
+  isCatalogSnapshot,
+  isGraphSnapshot,
+  isMediaList,
+  isMediaWaveform,
+  isSettingsModel,
+  isTelemetrySnapshot,
+  isTimelineState,
+} from './ipcValidation';
 import {
   applyLinkState, applyMixerInputStateToFlow, applyMixerInputStateToGraph,
   applyMixerStateToFlow, applyMixerStateToGraph, applyNodeStateToFlow,
   applyNodeStateToGraph, applyParameterUpdate, applySourceState,
 } from './bridgeUpdates';
 import type { TimelineAutomationTarget, TimelineState } from './timeline';
+import { publishTimelinePlayhead, resetTimelinePlayhead } from './timelinePlayhead';
 
 const TimelinePanel = lazy(() => import('./components/TimelinePanel'));
 const ExplainerDialog = lazy(() => import('./components/Explainers'));
@@ -53,56 +67,12 @@ const SupportReportDialog = lazy(() => import('./components/SupportReportDialog'
 const ProcessPickerDialog = lazy(() => import('./components/ProcessPickerDialog'));
 const nodeTypes = { ruseNode: RuseNode };
 const edgeTypes = { ruseEdge: RuseEdge };
-const FRAME_HANDLES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const;
-type FrameHandle = typeof FRAME_HANDLES[number];
-const emptyCatalog: CatalogSnapshot = {
-  apps: [], outputs: [], inputs: [], virtuals: [], effects: [], chains: [], vst3Plugins: [], frameTemplates: [], samples: [],
-  defaultOutputId: '', defaultOutputName: '', perAppCaptureAvailable: true,
-};
-const initialSettings: SettingsModel = demoSettings;
-const EMPTY_NODES: NodeModel[] = [];
-const systemItem: CatalogItem = {
-  id: 'system', kind: 'system', name: 'System audio', subtitle: 'Windows loopback',
-  details: 'Capture everything playing through the default output',
-};
 
-function createDiagnosticsNode(): RuseFlowNode {
-  const layout = loadDiagnosticsLayout();
-  return {
-    id: DIAGNOSTICS_NODE_ID,
-    type: 'ruseNode',
-    position: { x: layout.x, y: layout.y },
-    data: {
-      id: DIAGNOSTICS_NODE_ID,
-      kind: 'modifier',
-      flavor: 'diagnostics',
-      title: 'Diagnostics',
-      subtitle: 'Live engine telemetry',
-      accent: '#65D6D0',
-      x: layout.x,
-      y: layout.y,
-      volume: 1,
-      muted: false,
-      parameters: [],
-      isRecorder: false,
-      recordingPath: '',
-      recordingFormat: 'Wav24',
-      highlightMuted: false,
-      diagnostics: true,
-    },
-  };
-}
-
-interface RenamePrompt { id: string; title: string }
-interface FrameRemoval { frame: FrameModel; nodeIds: string[] }
-interface RecorderRemoval { id: string; title: string; resolve?: (ok: boolean) => void }
-interface CanvasMenu {
-  x: number;
-  y: number;
-  kind: 'node' | 'edge' | 'pane';
-  id?: string;
-  flowX?: number;
-  flowY?: number;
+function sendSettings(next: SettingsModel): void {
+  const rest: Record<string, unknown> = { ...next };
+  delete rest.controlApiUrl;
+  delete rest.controlApiToken;
+  send('settings', rest);
 }
 
 export default function App() {
@@ -332,7 +302,7 @@ export default function App() {
     const next = { ...settingsRef.current, showDiagnostics: show };
     settingsRef.current = next;
     setSettings(next);
-    send('settings', next);
+    sendSettings(next);
   }, []);
   const toggleDiagnostics = useCallback(() => {
     applyDiagnostics(!settingsRef.current.showDiagnostics);
@@ -346,6 +316,7 @@ export default function App() {
     localStorage.setItem(`ruse.explainer.${id}`, '1');
     setExplainer(id);
   }, []);
+  const explainMixer = useCallback(() => openExplainer('mixer'), [openExplainer]);
   useEffect(() => {
     const onPickProcess = (event: Event) => setProcessPicker((event as CustomEvent).detail);
     window.addEventListener('ruse-pick-process', onPickProcess);
@@ -687,10 +658,16 @@ export default function App() {
   };
   useEffect(() => subscribe((type, payload) => {
     switch (type) {
-      case 'catalog': setCatalog(payload as CatalogSnapshot); break;
-      case 'media-list': setMedia(payload as MediaListModel); break;
-      case 'media-waveform': { const update = payload as { path: string; peaks: number[] }; setMediaWaveforms(current => ({ ...current, [update.path]: update.peaks })); break; }
-      case 'graph': setGraph(payload as GraphSnapshot); break;
+      case 'catalog': if (isCatalogSnapshot(payload)) setCatalog(payload as CatalogSnapshot); break;
+      case 'media-list': if (isMediaList(payload)) setMedia(payload as MediaListModel); break;
+      case 'media-waveform': {
+        if (isMediaWaveform(payload)) {
+          const update = payload as { path: string; peaks: number[] };
+          setMediaWaveforms(current => ({ ...current, [update.path]: update.peaks }));
+        }
+        break;
+      }
+      case 'graph': if (isGraphSnapshot(payload)) setGraph(payload as GraphSnapshot); break;
       case 'node-state': {
         const update = payload as NodeStateUpdate;
         setGraph(current => applyNodeStateToGraph(current, update));
@@ -748,6 +725,7 @@ export default function App() {
         break;
       }
       case 'telemetry':
+        if (!isTelemetrySnapshot(payload)) break;
         if (connectingRef.current || draggingRef.current) {
           pendingTelemetry.current = payload as TelemetrySnapshot;
         } else {
@@ -755,6 +733,7 @@ export default function App() {
         }
         break;
       case 'settings':
+        if (!isSettingsModel(payload)) break;
         setSettingsReady(true);
         setSettings(payload as SettingsModel);
         break;
@@ -779,7 +758,9 @@ export default function App() {
       case 'tray-open-mixer': setMixerOpen(true); break;
       case 'tray-open-timeline': setTimelineOpen(true); break;
       case 'timeline': {
+        if (!isTimelineState(payload)) break;
         const incoming = payload as TimelineState;
+        resetTimelinePlayhead(incoming.playheadSample ?? 0);
         setTimeline(current => {
           const peaks = new Map(current.project.tracks.flatMap(track =>
             track.clips.map(clip => [clip.id, clip.peaks] as const)));
@@ -796,9 +777,10 @@ export default function App() {
       }
       case 'timeline-playhead': {
         const update = payload as { playheadSample: number; playing: boolean };
-        setTimeline(current => current.playheadSample === update.playheadSample && current.playing === update.playing
+        publishTimelinePlayhead(update.playheadSample);
+        setTimeline(current => current.playing === update.playing
           ? current
-          : { ...current, playheadSample: update.playheadSample, playing: update.playing });
+          : { ...current, playing: update.playing });
         break;
       }
       case 'history': setHistory(payload as HistorySnapshot); break;
@@ -1387,7 +1369,7 @@ export default function App() {
 
   const fitGraph = () => flow.fitView({ padding: 0.18, duration: reducedMotion ? 0 : 180 });
   const modalOpen = showSettings || showAudioHelp || welcomeOpen || firstRouteOpen || showRouteCheck || processPicker != null || explainer != null ||
-    showClear || removeInvalidIds != null || showSupportReport || trayPrompt || renamePrompt != null || chainEditor != null ||
+    timelineIntroVisible || showClear || removeInvalidIds != null || showSupportReport || trayPrompt || renamePrompt != null || chainEditor != null ||
     renameLibrary != null || libraryRemoval != null || canvasMenu != null;
 
   useEffect(() => {
@@ -1493,7 +1475,7 @@ export default function App() {
           '1': 'Applications',
           '2': 'Speakers & headphones',
           '3': 'Microphones & inputs',
-          '4': 'Virtual inputs',
+          '4': 'Virtual outputs',
           '5': 'Effects',
         };
         window.dispatchEvent(new CustomEvent('ruse-focus-section', { detail: { label: sections[event.key] } }));
@@ -1612,6 +1594,28 @@ export default function App() {
     () => nodes.filter(node => !(node.data as { diagnostics?: boolean }).diagnostics).length,
     [nodes],
   );
+  const graphOutputs = useMemo<CatalogItem[]>(() => {
+    const seen = new Set<string>();
+    return nodes
+      .filter(node =>
+        node.data.kind === 'output' &&
+        !(node.data as { diagnostics?: boolean }).diagnostics &&
+        node.data.isRecorder !== true &&
+        node.data.isNetworkOutput !== true &&
+        Boolean(node.data.deviceId))
+      .map(node => ({
+        id: node.data.deviceId!,
+        kind: 'output' as const,
+        name: node.data.title,
+        subtitle: node.data.subtitle,
+        details: '',
+      }))
+      .filter(output => {
+        if (seen.has(output.id)) return false;
+        seen.add(output.id);
+        return true;
+      });
+  }, [nodes]);
   const showMiniMap = graphNodeCount > 0 && settings.minimapMode !== 1 && anyNodeOffscreen;
   const audioPlaying = catalog.apps.some(item => item.active === true);
   const audibleSourceSignature = useMemo(() => {
@@ -1866,112 +1870,14 @@ export default function App() {
           ref={graphElement}
           aria-label={t('Graph')}
           onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }}
-          onDrop={event => {
-            event.preventDefault();
-            const files = Array.from(event.dataTransfer.files ?? []);
-            if (files.length > 0) {
-              const position = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
-              const output = nodesRef.current.find(node => {
-                if (node.data.kind !== 'output' && node.data.isNetworkOutput !== true) return false;
-                const width = node.measured?.width ?? node.data.width ?? 204;
-                const height = node.measured?.height ?? 140;
-                return position.x >= node.position.x && position.x <= node.position.x + width &&
-                  position.y >= node.position.y && position.y <= node.position.y + height;
-              });
-              const spot = output
-                ? { x: Math.max(0, output.position.x - 240), y: output.position.y }
-                : findFreeSpot({ x: position.x - 102, y: position.y - 60 });
-              window.chrome?.webview?.postMessageWithAdditionalObjects?.(
-                { type: 'file-drop', payload: { x: spot.x, y: spot.y, connectTo: output?.id } },
-                files,
-              );
-              return;
-            }
-
-            const mediaListRaw = event.dataTransfer.getData('application/ruse-media-list');
-            const mediaPath = event.dataTransfer.getData('application/ruse-media');
-            let mediaPaths: string[] = [];
-            if (mediaListRaw) {
-              try {
-                const parsed: unknown = JSON.parse(mediaListRaw);
-                if (Array.isArray(parsed)) {
-                  mediaPaths = parsed.filter((path): path is string => typeof path === 'string' && path.length > 0);
-                }
-              } catch {
-                mediaPaths = [];
-              }
-            } else if (mediaPath) {
-              mediaPaths = [mediaPath];
-            }
-            if (mediaPaths.length > 0) {
-              const position = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
-              const output = nodesRef.current.find(node => {
-                if (node.data.kind !== 'output' && node.data.isNetworkOutput !== true) return false;
-                const width = node.measured?.width ?? node.data.width ?? 204;
-                const height = node.measured?.height ?? 140;
-                return position.x >= node.position.x && position.x <= node.position.x + width &&
-                  position.y >= node.position.y && position.y <= node.position.y + height;
-              });
-              const spot = output
-                ? { x: Math.max(0, output.position.x - 240), y: output.position.y }
-                : findFreeSpot({ x: position.x - 102, y: position.y - 60 });
-              mediaPaths.forEach((path, index) => {
-                send('add-file-player', {
-                  path,
-                  x: output ? Math.max(0, spot.x - (index % 3) * 220) : spot.x + (index % 3) * 220,
-                  y: spot.y + Math.floor(index / 3) * 170,
-                  connectTo: output?.id,
-                });
-              });
-              return;
-            }
-
-            const raw = event.dataTransfer.getData('application/ruse-item');
-            if (!raw) return;
-            const item = JSON.parse(raw) as CatalogItem;
-            const position = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
-            if (item.kind === 'template') {
-              send('insert-template', {
-                id: item.id,
-                x: Math.round((position.x - 180) / 20) * 20,
-                y: Math.round((position.y - 100) / 20) * 20,
-              });
-              return;
-            }
-
-            const canInsert = item.kind === 'effect' || item.kind === 'chain' ||
-              (item.kind === 'vst3' && !item.isVst3Instrument);
-            const linkId = canInsert ? findLinkAtPoint(position) : undefined;
-            const halfWidth = item.kind === 'vst3' ? 170 : 102;
-            let addPosition = linkId
-              ? { x: position.x - halfWidth, y: position.y - 60 }
-              : findFreeSpot({ x: position.x, y: position.y }, halfWidth * 2);
-            let connectTo = '';
-            if (!linkId) {
-              const hit = nodesRef.current.find(node => {
-                if (!isAudioNode(node.data)) return false;
-                const width = node.measured?.width ?? node.data.width ?? 204;
-                const height = node.measured?.height ?? 140;
-                return position.x >= node.position.x && position.x <= node.position.x + width &&
-                  position.y >= node.position.y && position.y <= node.position.y + height;
-              });
-              if (hit) connectTo = hit.id;
-            }
-            if (item.kind === 'sample' && item.filePath) {
-              const output = nodesRef.current.find(node => {
-                if (node.data.kind !== 'output' && node.data.isNetworkOutput !== true) return false;
-                const width = node.measured?.width ?? node.data.width ?? 204;
-                const height = node.measured?.height ?? 140;
-                return position.x >= node.position.x && position.x <= node.position.x + width &&
-                  position.y >= node.position.y && position.y <= node.position.y + height;
-              });
-              if (output) {
-                addPosition = { x: Math.max(0, output.position.x - 240), y: output.position.y };
-                connectTo = output.id;
-              }
-            }
-            sendAdd(item, addPosition, linkId, connectTo);
-          }}
+          onDrop={event => handleGraphDrop({
+            event,
+            screenToFlowPosition: point => flow.screenToFlowPosition(point),
+            nodes: nodesRef.current,
+            findFreeSpot,
+            findLinkAtPoint,
+            sendAdd,
+          })}
         >
           <ReactFlow
             nodes={nodes}
@@ -2034,41 +1940,17 @@ export default function App() {
           >
             <Background variant={BackgroundVariant.Dots} gap={24} size={1.15} color={themeGraphDotColor(theme)} />
             <ViewportPortal>
-              <div className={`ruse-frame-layer ${altPressed ? 'alt' : ''}` }>
-                {frameDraft && <div className="ruse-frame draft" style={{ left: frameDraft.x, top: frameDraft.y, width: frameDraft.width, height: frameDraft.height }} />}
-                {frames.map(frame => (
-                  <div className="ruse-frame" key={frame.id} style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height } }>
-                    <div className="ruse-frame-header" onPointerDown={event => moveFrame(event, frame)}>
-                      <span
-                        className="ruse-frame-title"
-                        title={t('Double-click to rename')}
-                        onDoubleClick={event => { event.stopPropagation(); setFrameRename(frame); }}
-                      >{frame.name || t('Group')}</span>
-                      <button
-                        className="ruse-frame-remove ruse-frame-save"
-                        title={t('Save as template')}
-                        aria-label={t('Save {name} as template', { name: frame.name })}
-                        onPointerDown={event => event.stopPropagation()}
-                        onClick={event => { event.stopPropagation(); send('save-frame-template', { id: frame.id }); }}
-                      ><LayoutTemplate size={11} /></button>
-                      <button
-                        className="ruse-frame-remove"
-                        title={t('Remove group')}
-                        aria-label={t('Remove {name}', { name: frame.name })}
-                        onPointerDown={event => event.stopPropagation()}
-                        onClick={event => { event.stopPropagation(); requestRemoveFrame(frame); }}
-                      ><X size={11} /></button>
-                    </div>
-                    {FRAME_HANDLES.map(handle => (
-                      <div
-                        key={handle}
-                        className={`ruse-frame-handle ${handle}`}
-                        onPointerDown={event => resizeFrame(event, frame, handle)}
-                      />
-                    ))}
-                  </div>
-                ))}
-              </div>
+              <FrameLayer
+                frames={frames}
+                frameDraft={frameDraft}
+                altPressed={altPressed}
+                t={t}
+                onMove={moveFrame}
+                onResize={resizeFrame}
+                onRename={setFrameRename}
+                onSaveTemplate={frame => send('save-frame-template', { id: frame.id })}
+                onRemove={requestRemoveFrame}
+              />
             </ViewportPortal>            <Panel position="top-left" className="graph-caption"><span>{t('Routing canvas')}</span><strong>{t('{nodes} nodes · {cables} cables', { nodes: graphNodeCount, cables: edges.length })}</strong></Panel>
             {!frameTipDismissed && frames.length === 0 && graphNodeCount >= 2 && (
               <Panel position="bottom-center" className="frame-tip">
@@ -2111,7 +1993,7 @@ export default function App() {
           modifiers={mixerModifiers}
           links={graph.links}
           onClose={closeMixer}
-          onExplain={() => openExplainer('mixer')}
+          onExplain={explainMixer}
           onResizeStart={startMixerResize}
           onFocusNode={focusMixerNode}
         />}
@@ -2195,7 +2077,7 @@ export default function App() {
         )}
       </div>
       <StatusBar status={status} showDiagnostics={settings.showDiagnostics} />
-      {showSettings && <SettingsDialog settings={settings} initialTab={settingsTab} outputs={[...catalog.outputs, ...catalog.virtuals]} virtualInputs={catalog.inputs.filter(item => item.virtual)} virtualOutputs={catalog.virtuals} vstPlugins={catalog.vst3Plugins} onFirstRoute={openFirstRoute} onSendSupportReport={() => { setShowSettings(false); setShowSupportReport(true); }} onChange={next => { setSettings(next); send('settings', { ...next }); }} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDialog settings={settings} initialTab={settingsTab} outputs={[...catalog.outputs, ...catalog.virtuals]} graphOutputs={graphOutputs} virtualInputs={catalog.inputs.filter(item => item.virtual)} virtualOutputs={catalog.virtuals} vstPlugins={catalog.vst3Plugins} onFirstRoute={openFirstRoute} onSendSupportReport={() => { setShowSettings(false); setShowSupportReport(true); }} onChange={next => { setSettings(next); sendSettings(next); }} onClose={() => setShowSettings(false)} />}
       {trayPrompt && <TrayPromptDialog
         onKeep={() => { setTrayPrompt(false); send('close-to-tray-result', { keep: true }); }}
         onQuit={() => { setTrayPrompt(false); send('close-to-tray-result', { keep: false }); }}
@@ -2317,7 +2199,7 @@ export default function App() {
           </>}
           {canvasMenu.kind === 'edge' && menuLink && <>
             {menuLink.kind === 'direct' && <>
-              <button role="menuitem" tabIndex={-1} aria-pressed={menuLink.native === true} title={menuLink.nativeBlockedReason || undefined} onClick={() => { send('link-native', { id: menuLink.id, value: menuLink.native !== true }); setCanvasMenu(null); } }><Zap size={14} /> <span className="menu-label">{t('Native passthrough')}{menuLink.native === true ? ' ✓' : ''}</span></button>
+              <button role="menuitem" tabIndex={-1} aria-pressed={menuLink.native === true} title={menuLink.nativeBlockedReason || undefined} onClick={() => { send('link-native', { id: menuLink.id, value: menuLink.native !== true }); setCanvasMenu(null); } }><Zap size={14} /> <span className="menu-label">{t('Native passthrough (this cable)')}{menuLink.native === true ? ' ✓' : ''}</span></button>
               {menuLink.nativeFallback && <button role="menuitem" tabIndex={-1} onClick={() => { send('link-native-cancel-restore', { id: menuLink.id }); setCanvasMenu(null); } }><Zap size={14} /> <span className="menu-label">{t('Cancel native restore')}</span></button>}
               <button role="menuitem" tabIndex={-1} onClick={() => { openExplainer('native'); setCanvasMenu(null); } }><Info size={14} /> <span className="menu-label">{t('About native passthrough')}</span></button>
             </>}
@@ -2365,7 +2247,7 @@ export default function App() {
       {welcomeOpen && <Suspense fallback={null}><WelcomeWizard
         settings={settings}
         firstRun={welcomeFirstRun}
-        onChange={next => { setSettings(next); send('settings', { ...next }); }}
+        onChange={next => { setSettings(next); sendSettings(next); }}
         onClose={() => { setWelcomeOpen(false); setWelcomeFirstRun(false); send('onboarding-complete'); }}
         onOpenFirstRoute={() => { setWelcomeOpen(false); setWelcomeFirstRun(false); send('onboarding-complete'); openFirstRoute(); }}
         onCreateDesktopShortcut={() => send('create-desktop-shortcut')}

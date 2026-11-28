@@ -28,8 +28,6 @@ internal sealed partial class WebShellController
     private volatile AudioFileRecorder? _timelineRecorder;
     private string? _timelineRecordingPath;
     private volatile OutputNode? _timelineRecordingOutput;
-    private volatile FormatConverter? _timelineRecordingConverter;
-    private List<float> _timelineRecordingConverted = new();
     private long _timelineRecordingStartSample;
     private int _timelineRecordingLatencyFrames;
     private volatile bool _timelineRecordingActive;
@@ -148,10 +146,16 @@ internal sealed partial class WebShellController
         // An instrument is a live node when the timeline is stopped: it should
         // still respond to the controller even if it owns timeline tracks.
         if (!(_timeline?.IsPlayingNow ?? false) &&
-            _timelineInstruments.TryGetValue(nodeId, out var instruments) &&
-            instruments.Any(instrument => instrument.IsInstrument))
+            _timelineInstruments.TryGetValue(nodeId, out var instruments))
         {
-            gain = 1f;
+            for (int index = 0; index < instruments.Length; index++)
+            {
+                if (instruments[index].IsInstrument)
+                {
+                    gain = 1f;
+                    break;
+                }
+            }
         }
 
         // An instrument take needs the node open regardless of clip boundaries,
@@ -1183,8 +1187,6 @@ internal sealed partial class WebShellController
 
             _timelineRecordingPath = path;
             _timelineRecordingOutput = output.Output;
-            _timelineRecordingConverter = null;
-            _timelineRecordingConverted = new List<float>();
             _timelineRecordingStartSample = _timeline.PlayheadSample;
             _timelineRecordingLatencyFrames = Math.Clamp(
                 (int)Math.Round(output.Output.EstimatedLatencyMs * AudioEngineConfig.SampleRate / 1000.0),
@@ -1204,7 +1206,7 @@ internal sealed partial class WebShellController
 
     private void OnTimelineRecordMix(float[] mix, int channels)
     {
-        if (!_timelineRecordingActive || _timelineRecorder == null || mix.Length == 0)
+        if (!_timelineRecordingActive || channels != 2 || mix.Length == 0)
         {
             return;
         }
@@ -1215,19 +1217,12 @@ internal sealed partial class WebShellController
             return;
         }
 
+        // OutputNode mixes 48 kHz stereo and the recorder is created at the
+        // same rate, so the audio thread can write the ring directly. No
+        // converter or list growth belongs in this callback.
         try
         {
-            var converter = _timelineRecordingConverter;
-            if (converter == null)
-            {
-                converter = new FormatConverter(channels, AudioEngineConfig.SampleRate);
-                _timelineRecordingConverter = converter;
-            }
-
-            _timelineRecordingConverted.Clear();
-            converter.Convert(mix.AsSpan(), _timelineRecordingConverted);
-            recorder.Write(
-                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_timelineRecordingConverted));
+            recorder.Write(mix.AsSpan());
         }
         catch
         {
@@ -1249,11 +1244,9 @@ internal sealed partial class WebShellController
 
         _timelineRecorder?.Stop();
         _timelineRecorder = null;
-        _timelineRecordingConverter = null;
         _timelineRecordingPath = null;
         _timelineRecordingOutput = null;
         _timelineRecordingLatencyFrames = 0;
-        _timelineRecordingConverted = new List<float>();
     }
 
     private void StopTimelineRecording()
@@ -1272,8 +1265,6 @@ internal sealed partial class WebShellController
         var recorder = _timelineRecorder;
         recorder?.Stop(TimeSpan.FromSeconds(10));
         _timelineRecorder = null;
-        _timelineRecordingConverter = null;
-        _timelineRecordingConverted = new List<float>();
 
         string path = _timelineRecordingPath ?? "";
         long start = _timelineRecordingStartSample;

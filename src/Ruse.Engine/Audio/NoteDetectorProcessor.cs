@@ -485,24 +485,6 @@ internal sealed class NotePitchTracker : IPitchTracker
         hz = (float)(crossings * _sampleRate / (last - first));
         return hz >= 200f && hz <= 1100f;
     }
-    private double Correlation(int lag)
-    {
-        double correlation = 0;
-        double energyA = 0;
-        double energyB = 0;
-        int limit = _windowSize - lag;
-        for (int i = 0; i < limit; i++)
-        {
-            float a = _window[i];
-            float b = _window[i + lag];
-            correlation += a * b;
-            energyA += a * a;
-            energyB += b * b;
-        }
-
-        double denominator = Math.Sqrt(energyA * energyB);
-        return denominator <= 1e-12 ? 0 : correlation / denominator;
-    }
 }
 public readonly record struct NoteReading(
     int Midi,

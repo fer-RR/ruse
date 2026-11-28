@@ -2,8 +2,6 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 
 namespace Ruse.App.Audio;
 
@@ -50,10 +48,30 @@ public static class NetworkPcm
 /// <summary>Sends interleaved stereo float blocks as UDP PCM packets.</summary>
 public sealed class NetworkPcmSender : IDisposable
 {
+    private const int MaxPacketBytes =
+        NetworkPcm.HeaderBytes + NetworkPcm.BlockFrames * NetworkPcm.Channels * 2;
+    private const int MaxQueuedPackets = 16;
+    private const int TightQueuedPackets = 8;
+    private const int RingCapacity =
+        MaxPacketBytes * MaxQueuedPackets + sizeof(int) * MaxQueuedPackets;
+
     private readonly UdpClient _client;
     private readonly IPEndPoint _target;
-    private readonly byte[] _packet = new byte[NetworkPcm.HeaderBytes + NetworkPcm.BlockFrames * NetworkPcm.Channels * 2];
+    private readonly byte[] _packet = new byte[MaxPacketBytes];
+    private readonly byte[] _ring = new byte[RingCapacity];
+    private readonly byte[] _sendBuffer = new byte[MaxPacketBytes];
+    private readonly AutoResetEvent _wake = new(false);
+    private readonly Thread _thread;
     private readonly ushort _session = (ushort)Random.Shared.Next(0, ushort.MaxValue + 1);
+    private int _read;
+    private int _write;
+    private int _queuedPackets;
+    private int _maxQueuedPackets = TightQueuedPackets;
+    private int _overflowDrops;
+    private long _lastOverflowTick;
+    private long _droppedPackets;
+    private volatile string? _lastError;
+    private volatile bool _running = true;
     private uint _sequence;
     private long _frames;
 
@@ -68,12 +86,24 @@ public sealed class NetworkPcmSender : IDisposable
         _target = new IPEndPoint(address, Math.Clamp(port, 1, 65535));
         _client = new UdpClient(address.AddressFamily);
         _client.Client.SendBufferSize = 1 << 20;
+        _thread = new Thread(SenderLoop)
+        {
+            IsBackground = true,
+            Name = "NetworkPcmSender",
+        };
+        _thread.Start();
     }
 
-    public string? LastError { get; private set; }
+    public string? LastError => _lastError;
+    public long DroppedPackets => Interlocked.Read(ref _droppedPackets);
 
     public void Send(float[] samples, int count)
     {
+        if (!_running)
+        {
+            return;
+        }
+
         // The engine block can be any size (2.5-10 ms). Split it into packets
         // instead of clamping: clamping silently dropped everything past the
         // first 5 ms, which made any larger block sound like constant dropouts.
@@ -113,14 +143,147 @@ public sealed class NetworkPcmSender : IDisposable
         }
 
         _frames += frames;
+        if (!TryEnqueue(_packet.AsSpan(0, bytes)))
+        {
+            Interlocked.Increment(ref _droppedPackets);
+            int overflow = Interlocked.Increment(ref _overflowDrops);
+            Interlocked.Exchange(ref _lastOverflowTick, Environment.TickCount64);
+            if (overflow >= TightQueuedPackets &&
+                Volatile.Read(ref _maxQueuedPackets) < MaxQueuedPackets)
+            {
+                Volatile.Write(ref _maxQueuedPackets, MaxQueuedPackets);
+                Interlocked.Exchange(ref _overflowDrops, 0);
+                AudioFaultLog.ReportWarning(
+                    "The network sender queue overflowed; raising the queue from 8 to 16 packets.");
+            }
+
+            return;
+        }
+
         try
         {
-            _client.Send(_packet, bytes, _target);
-            LastError = null;
+            _wake.Set();
         }
-        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        catch (ObjectDisposedException)
         {
-            LastError = ex.Message;
+        }
+    }
+
+    private bool TryEnqueue(ReadOnlySpan<byte> packet)
+    {
+        if (Volatile.Read(ref _queuedPackets) >= Volatile.Read(ref _maxQueuedPackets))
+        {
+            return false;
+        }
+
+        int write = Volatile.Read(ref _write);
+        int read = Volatile.Read(ref _read);
+        int used = write - read;
+        if (used < 0) used += RingCapacity;
+        int needed = sizeof(int) + packet.Length;
+        if (needed > RingCapacity - 1 - used)
+        {
+            return false;
+        }
+
+        Span<byte> header = stackalloc byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(header, packet.Length);
+        write = WriteRing(write, header);
+        Volatile.Write(ref _write, WriteRing(write, packet));
+        Interlocked.Increment(ref _queuedPackets);
+        return true;
+    }
+
+    private int WriteRing(int write, ReadOnlySpan<byte> data)
+    {
+        int first = Math.Min(data.Length, RingCapacity - write);
+        data[..first].CopyTo(_ring.AsSpan(write));
+        if (data.Length > first)
+        {
+            data[first..].CopyTo(_ring);
+        }
+
+        int next = write + data.Length;
+        if (next >= RingCapacity) next -= RingCapacity;
+        return next;
+    }
+
+    private bool TryDequeue(Span<byte> destination, out int length)
+    {
+        int read = Volatile.Read(ref _read);
+        int write = Volatile.Read(ref _write);
+        int used = write - read;
+        if (used < 0) used += RingCapacity;
+        if (used < sizeof(int))
+        {
+            length = 0;
+            return false;
+        }
+
+        Span<byte> header = stackalloc byte[sizeof(int)];
+        ReadRing(read, header);
+        length = BinaryPrimitives.ReadInt32LittleEndian(header);
+        if (length <= 0 || length > destination.Length || used < sizeof(int) + length)
+        {
+            length = 0;
+            return false;
+        }
+
+        int payloadStart = read + sizeof(int);
+        if (payloadStart >= RingCapacity) payloadStart -= RingCapacity;
+        ReadRing(payloadStart, destination[..length]);
+        int next = payloadStart + length;
+        if (next >= RingCapacity) next -= RingCapacity;
+        Volatile.Write(ref _read, next);
+        return true;
+    }
+
+    private void ReadRing(int read, Span<byte> destination)
+    {
+        int first = Math.Min(destination.Length, RingCapacity - read);
+        _ring.AsSpan(read, first).CopyTo(destination);
+        if (destination.Length > first)
+        {
+            _ring.AsSpan(0, destination.Length - first).CopyTo(destination[first..]);
+        }
+    }
+
+    private void SenderLoop()
+    {
+        while (_running)
+        {
+            try
+            {
+                if (!_wake.WaitOne(10))
+                {
+                    continue;
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+
+            while (_running && TryDequeue(_sendBuffer, out int length))
+            {
+                Interlocked.Decrement(ref _queuedPackets);
+                try
+                {
+                    _client.Send(_sendBuffer, length, _target);
+                    _lastError = null;
+                }
+                catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+                {
+                    _lastError = ex.Message;
+                }
+            }
+
+            if (Volatile.Read(ref _maxQueuedPackets) == MaxQueuedPackets &&
+                Volatile.Read(ref _queuedPackets) < TightQueuedPackets &&
+                Environment.TickCount64 - Interlocked.Read(ref _lastOverflowTick) >= 30_000)
+            {
+                Volatile.Write(ref _maxQueuedPackets, TightQueuedPackets);
+            }
         }
     }
 
@@ -130,7 +293,24 @@ public sealed class NetworkPcmSender : IDisposable
         return (short)MathF.Round(value * short.MaxValue);
     }
 
-    public void Dispose() => _client.Dispose();
+    public void Dispose()
+    {
+        _running = false;
+        try
+        {
+            _wake.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _client.Dispose();
+        bool stopped = _thread == Thread.CurrentThread || _thread.Join(500);
+        if (stopped)
+        {
+            _wake.Dispose();
+        }
+    }
 }
 
 /// <summary>Receives UDP PCM, reorders packets, and exposes a real-time stereo stream.</summary>
@@ -669,68 +849,3 @@ public sealed class NetworkPcmCapture : IDisposable
 /// which otherwise makes the pump drain several jitter-buffer blocks in one
 /// burst and then underrun. Falls back to Sleep when the OS does not support it.
 /// </summary>
-internal sealed class HighResolutionTimer : IDisposable
-{
-    private const uint CreateWaitableTimerHighResolution = 0x00000002;
-    private const uint TimerAllAccess = 0x001F0003;
-
-    private readonly SafeWaitHandle? _handle;
-
-    private HighResolutionTimer(SafeWaitHandle? handle) => _handle = handle;
-
-    public static HighResolutionTimer? TryCreate()
-    {
-        try
-        {
-            IntPtr handle = CreateWaitableTimerExW(
-                IntPtr.Zero, null, CreateWaitableTimerHighResolution, TimerAllAccess);
-            return handle == IntPtr.Zero ? null : new HighResolutionTimer(new SafeWaitHandle(handle, true));
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    /// <summary>Waits until <paramref name="remainingTicks"/> Stopwatch ticks have elapsed.</summary>
-    public bool Wait(long remainingTicks)
-    {
-        if (_handle is null || _handle.IsInvalid || remainingTicks <= 0)
-        {
-            return false;
-        }
-
-        // SetWaitableTimer uses 100 ns units; negative values are relative.
-        long due = -(remainingTicks * 10_000_000L / System.Diagnostics.Stopwatch.Frequency);
-        if (due >= 0)
-        {
-            due = -1;
-        }
-
-        if (!SetWaitableTimer(_handle.DangerousGetHandle(), ref due, 0, IntPtr.Zero, IntPtr.Zero, false))
-        {
-            return false;
-        }
-
-        // A finite timeout keeps the thread from hanging if the timer is
-        // cancelled or the handle becomes invalid during shutdown.
-        double milliseconds = remainingTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        uint timeout = (uint)Math.Clamp(Math.Ceiling(milliseconds) + 5, 1, 1000);
-        WaitForSingleObject(_handle.DangerousGetHandle(), timeout);
-        return true;
-    }
-
-    public void Dispose() => _handle?.Dispose();
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern IntPtr CreateWaitableTimerExW(
-        IntPtr lpTimerAttributes, string? lpTimerName, uint dwFlags, uint dwDesiredAccess);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool SetWaitableTimer(
-        IntPtr hTimer, ref long lpDueTime, int lPeriod,
-        IntPtr pfnCompletionRoutine, IntPtr lpArgToCompletionRoutine, bool fResume);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
-}

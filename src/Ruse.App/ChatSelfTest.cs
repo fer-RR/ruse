@@ -24,6 +24,10 @@ internal static class ChatSelfTest
                 host, state => state.Hosting && state.Port > 0, "host start");
             Check("host listens on a pairing port", hostState.Port > 0);
             Check("host reports its owner node", hostState.OwnerNodeId == "host-node");
+            Check("host allows its owner to reconnect",
+                !host.IsOwnedByAnotherNode("host-node"));
+            Check("host rejects another node while active",
+                host.IsOwnedByAnotherNode("guest-node"));
             Check("host exposes a six-digit code",
                 hostState.PairCode.Length == 6 && hostState.PairCode.All(char.IsDigit));
 

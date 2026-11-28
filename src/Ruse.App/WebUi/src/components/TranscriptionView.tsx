@@ -74,7 +74,7 @@ export default function TranscriptionView({
       <div className="transcription-level" title={t('Input level')} aria-label={t('Transcription input level {level}%', { level: Math.round(meter * 100) })}>
         <span style={{ width: `${Math.round(meter * 100)}%` }} />
       </div>
-      <div className="transcription-text" aria-live="polite" ref={textScroll.ref} onScroll={textScroll.onScroll}>
+      <div className="transcription-text" ref={textScroll.ref} onScroll={textScroll.onScroll}>
         {transcript
           ? transcript
           : <span className="transcription-placeholder">
@@ -83,11 +83,12 @@ export default function TranscriptionView({
                 : status === 'No speech model installed'
                   ? t('Install a speech model in Settings, then press Retry.')
                   : hasAudio
-                    ? t('Listening for speech…')
+                    ? t('Listening for speech.')
                     : t('Waiting for audio. Connect an input to this node.')}
             </span>}
         {partial && <span className="transcription-partial"> {partial}</span>}
       </div>
+      <div className="sr-only" role="status" aria-live="polite">{transcript}</div>
       {error && <div className="node-error" role="alert">{error}</div>}
       <div className="transcription-actions nodrag">
         <button className="small-button" disabled={!hasText} onClick={() => send('transcriber-clear', { id })}>

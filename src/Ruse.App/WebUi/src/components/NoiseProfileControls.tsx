@@ -58,7 +58,7 @@ export default function NoiseProfileControls({ node }: { node: RuseFlowNode['dat
         {calibrating
           ? <button className="small-button" onClick={cancelCalibration}>{t('Cancel')} · {Math.ceil(remainingMs / 1000)}s</button>
           : <button className="small-button" title={t('Keep the room quiet for 3 seconds.')} onClick={calibrate}>{t('Calibrate from live noise')}</button>}
-        {node.noiseProfilePath && <button className="small-button" onClick={() => send('noise-profile-clear', { id: node.id })}>{t('Clear')}</button>}
+        {(node.noiseProfilePath || node.noiseProfileName) && <button className="small-button" onClick={() => send('noise-profile-clear', { id: node.id })}>{t('Clear')}</button>}
       </div>
       {node.noiseProfileError && <div className="node-error">{node.noiseProfileError}</div>}
     </div>

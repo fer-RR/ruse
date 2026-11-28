@@ -157,6 +157,11 @@ internal sealed partial class WebShellController
 
     private void StartChatHost(BridgeMessage message)
     {
+        if (RejectChatOwnershipConflict(message))
+        {
+            return;
+        }
+
         try
         {
             ClearNetworkChatText();
@@ -180,6 +185,11 @@ internal sealed partial class WebShellController
 
     private void StartChatJoin(BridgeMessage message)
     {
+        if (RejectChatOwnershipConflict(message))
+        {
+            return;
+        }
+
         try
         {
             ClearNetworkChatText();
@@ -197,6 +207,20 @@ internal sealed partial class WebShellController
             ShowToast(ex.Message, isError: true);
             PostChatState(_chat.Snapshot());
         }
+    }
+
+    private bool RejectChatOwnershipConflict(BridgeMessage message)
+    {
+        if (!_chat.IsOwnedByAnotherNode(String(message, "nodeId")))
+        {
+            return false;
+        }
+
+        const string reason = "Text is already active on another network link.";
+        SetStatus(reason, isError: true);
+        ShowToast(reason, isError: true);
+        PostChatState(_chat.Snapshot());
+        return true;
     }
 
     private void SendChatMessage(BridgeMessage message)

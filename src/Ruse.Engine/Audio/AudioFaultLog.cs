@@ -19,6 +19,7 @@ internal static class AudioFaultLog
     private struct Entry
     {
         public string Title;
+        public string? Message;
         public Exception? Exception;
         public bool Warning;
         public bool OutputPump;
@@ -30,6 +31,9 @@ internal static class AudioFaultLog
 
     public static void ReportEffectWarning(string title) =>
         Enqueue(new Entry { Title = title, Warning = true });
+
+    public static void ReportWarning(string message) =>
+        Enqueue(new Entry { Message = message });
 
     public static void ReportOutputPumpFault(string title, Exception exception) =>
         Enqueue(new Entry { Title = title, Exception = exception, OutputPump = true });
@@ -77,7 +81,11 @@ internal static class AudioFaultLog
             while (read != write)
             {
                 Entry entry = Entries[read];
-                if (entry.Warning)
+                if (entry.Message != null)
+                {
+                    AppLog.Warning(entry.Message);
+                }
+                else if (entry.Warning)
                 {
                     AppLog.Warning($"Effect chain '{entry.Title}' produced non-finite samples; state was reset.");
                 }

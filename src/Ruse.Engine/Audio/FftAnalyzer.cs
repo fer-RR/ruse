@@ -1,64 +1,84 @@
+using FftFlat;
+
 namespace Ruse.App.Audio;
 
 /// <summary>
-/// Small radix-2 FFT used by the display taps. It keeps the latest window of
-/// mono audio, applies a Hann window and produces log-spaced band levels.
+/// Real-input FFT used by the display taps. It keeps the latest window of mono
+/// audio, applies a window and produces log-spaced band levels.
 /// </summary>
 internal sealed class FftAnalyzer
 {
     public const int DefaultSampleRate = 48000;
-    private readonly int _sampleRate;
     public const int FftSize = 4096;
     public const int Bands = 256;
     internal const int HopSize = 1536;
 
-    private readonly float[] _ring = new float[FftSize];
-    private readonly float[] _window = new float[FftSize];
-    private readonly float[] _real = new float[FftSize];
-    private readonly float[] _imag = new float[FftSize];
-    private readonly float[] _levels = new float[Bands];
-    private readonly int[] _reverse = new int[FftSize];
-    private readonly (int Start, int End)[] _edges = new (int, int)[Bands];
+    private readonly int _sampleRate;
+    private readonly int _fftSize;
+    private readonly int _bands;
+    private readonly int _hopSize;
+    private readonly int _binCount;
+    private readonly RealFourierTransform _transform;
+    private readonly float[] _ring;
+    private readonly double[] _window;
+    private readonly double[] _fftBuffer;
+    private readonly float[] _levels;
+    private readonly (int Start, int End)[] _edges;
+    private readonly double _powerScale;
 
     private int _write;
     private int _filled;
     private int _since;
     private float _peakHz;
 
-    public FftAnalyzer(int sampleRate = DefaultSampleRate)
+    public FftAnalyzer(
+        int sampleRate = DefaultSampleRate,
+        int fftSize = FftSize,
+        int bands = Bands,
+        int? hopSize = null,
+        bool blackmanHarris = false)
     {
         _sampleRate = sampleRate > 0 ? sampleRate : DefaultSampleRate;
-        for (int i = 0; i < FftSize; i++)
+        _fftSize = Math.Max(256, (int)Math.Pow(2, Math.Round(Math.Log2(fftSize))));
+        _bands = Math.Max(1, bands);
+        _hopSize = Math.Clamp(hopSize ?? HopSize, 1, _fftSize);
+        _binCount = (_fftSize / 2) + 1;
+        _transform = new RealFourierTransform(_fftSize);
+        _ring = new float[_fftSize];
+        _window = new double[_fftSize];
+        _fftBuffer = new double[_fftSize + 2];
+        _levels = new float[_bands];
+        _edges = new (int, int)[_bands];
+
+        double sum = 0;
+        for (int i = 0; i < _fftSize; i++)
         {
-            _window[i] = 0.5f - 0.5f * MathF.Cos(2f * MathF.PI * i / (FftSize - 1));
+            double x = 2.0 * Math.PI * i / (_fftSize - 1);
+            double value = blackmanHarris
+                ? 0.35875 - (0.48829 * Math.Cos(x)) + (0.14128 * Math.Cos(2.0 * x)) -
+                  (0.01168 * Math.Cos(3.0 * x))
+                : 0.5 - (0.5 * Math.Cos(x));
+            _window[i] = value;
+            sum += value;
         }
 
-        int bits = 0;
-        while ((1 << bits) < FftSize) bits++;
-        for (int i = 0; i < FftSize; i++)
-        {
-            int value = i;
-            int reversed = 0;
-            for (int bit = 0; bit < bits; bit++)
-            {
-                reversed = (reversed << 1) | (value & 1);
-                value >>= 1;
-            }
-
-            _reverse[i] = reversed;
-        }
+        double coherentGain = sum / _fftSize;
+        _powerScale = 4.0 / (_fftSize * (double)_fftSize * coherentGain * coherentGain);
 
         double ratio = 20000.0 / 20.0;
-        for (int band = 0; band < Bands; band++)
+        for (int band = 0; band < _bands; band++)
         {
-            double low = 20.0 * Math.Pow(ratio, band / (double)Bands);
-            double high = 20.0 * Math.Pow(ratio, (band + 1) / (double)Bands);
-            int start = Math.Clamp((int)Math.Floor(low * FftSize / _sampleRate), 1, FftSize / 2 - 1);
-            int end = Math.Clamp((int)Math.Ceiling(high * FftSize / _sampleRate), start + 1, FftSize / 2);
+            double low = 20.0 * Math.Pow(ratio, band / (double)_bands);
+            double high = 20.0 * Math.Pow(ratio, (band + 1) / (double)_bands);
+            int start = Math.Clamp((int)Math.Floor(low * _fftSize / _sampleRate), 1, _binCount - 2);
+            int end = Math.Clamp((int)Math.Ceiling(high * _fftSize / _sampleRate), start + 1, _binCount - 1);
             _edges[band] = (start, end);
         }
     }
 
+    public int FftLength => _fftSize;
+    public int BandCount => _bands;
+    public int HopFrames => _hopSize;
     public ReadOnlySpan<float> Levels => _levels;
     public float PeakHz => _peakHz;
 
@@ -72,12 +92,12 @@ internal sealed class FftAnalyzer
             float mono = (samples[index] + samples[index + 1]) * 0.5f;
             _ring[_write] = mono;
             _write++;
-            if (_write == FftSize) _write = 0;
-            if (_filled < FftSize) _filled++;
+            if (_write == _fftSize) _write = 0;
+            if (_filled < _fftSize) _filled++;
             _since++;
         }
 
-        if (_filled < FftSize || _since < HopSize) return false;
+        if (_filled < _fftSize || _since < _hopSize) return false;
         _since = 0;
         Analyze();
         return true;
@@ -85,24 +105,25 @@ internal sealed class FftAnalyzer
 
     private void Analyze()
     {
-        int offset = _write;
-        int index = offset;
-        for (int i = 0; i < FftSize; i++)
+        int index = _write;
+        for (int i = 0; i < _fftSize; i++)
         {
-            _real[i] = _ring[index] * _window[i];
-            _imag[i] = 0f;
+            _fftBuffer[i] = _ring[index] * _window[i];
             index++;
-            if (index == FftSize) index = 0;
+            if (index == _fftSize) index = 0;
         }
 
-        Transform();
+        _fftBuffer[_fftSize] = 0.0;
+        _fftBuffer[_fftSize + 1] = 0.0;
+        var spectrum = _transform.Forward(_fftBuffer);
 
         int peakBin = 1;
         double peakPower = 0.0;
-        for (int bin = 1; bin < FftSize / 2; bin++)
+        for (int bin = 1; bin < spectrum.Length - 1; bin++)
         {
-            double power = ((double)_real[bin] * _real[bin]) +
-                           ((double)_imag[bin] * _imag[bin]);
+            double real = spectrum[bin].Real;
+            double imaginary = spectrum[bin].Imaginary;
+            double power = (real * real) + (imaginary * imaginary);
             if (power > peakPower)
             {
                 peakPower = power;
@@ -111,8 +132,8 @@ internal sealed class FftAnalyzer
         }
 
         _peakHz = peakHz(peakBin);
-        double powerScale = 16.0 / ((double)FftSize * FftSize);
-        for (int band = 0; band < Bands; band++)
+
+        for (int band = 0; band < _bands; band++)
         {
             var (start, end) = _edges[band];
             // The peak bin keeps a narrow tone visible in a wide log band; an
@@ -120,9 +141,9 @@ internal sealed class FftAnalyzer
             double bandPeak = 0.0;
             for (int bin = start; bin < end; bin++)
             {
-                double power = powerScale *
-                    (((double)_real[bin] * _real[bin]) +
-                     ((double)_imag[bin] * _imag[bin]));
+                double real = spectrum[bin].Real;
+                double imaginary = spectrum[bin].Imaginary;
+                double power = _powerScale * ((real * real) + (imaginary * imaginary));
                 if (power > bandPeak) bandPeak = power;
             }
 
@@ -130,44 +151,5 @@ internal sealed class FftAnalyzer
         }
     }
 
-    private void Transform()
-    {
-        for (int i = 0; i < FftSize; i++)
-        {
-            int j = _reverse[i];
-            if (j <= i) continue;
-            (_real[i], _real[j]) = (_real[j], _real[i]);
-            (_imag[i], _imag[j]) = (_imag[j], _imag[i]);
-        }
-
-        for (int length = 2; length <= FftSize; length <<= 1)
-        {
-            float angle = -2f * MathF.PI / length;
-            float wlReal = MathF.Cos(angle);
-            float wlImag = MathF.Sin(angle);
-            int half = length >> 1;
-            for (int start = 0; start < FftSize; start += length)
-            {
-                float wr = 1f;
-                float wi = 0f;
-                for (int j = 0; j < half; j++)
-                {
-                    int even = start + j;
-                    int odd = even + half;
-                    float tr = wr * _real[odd] - wi * _imag[odd];
-                    float ti = wr * _imag[odd] + wi * _real[odd];
-                    _real[odd] = _real[even] - tr;
-                    _imag[odd] = _imag[even] - ti;
-                    _real[even] += tr;
-                    _imag[even] += ti;
-
-                    float next = wr * wlReal - wi * wlImag;
-                    wi = wr * wlImag + wi * wlReal;
-                    wr = next;
-                }
-            }
-        }
-    }
-
-    private float peakHz(int bin) => bin * _sampleRate / (float)FftSize;
+    private float peakHz(int bin) => bin * _sampleRate / (float)_fftSize;
 }

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Threading;
-using Ruse.App.Diagnostics;
 
 namespace Ruse.App.Audio;
 
@@ -83,7 +82,8 @@ internal sealed class Vst3MidiQueue
                 if (now - Interlocked.Read(ref _lastDropLog) >= 5000)
                 {
                     Interlocked.Exchange(ref _lastDropLog, now);
-                    AppLog.Warning("The VST3 MIDI queue is full; dropping MIDI events.");
+                    AudioFaultLog.ReportWarning(
+                        "The VST3 MIDI queue is full; dropping MIDI events.");
                 }
 
                 return false;

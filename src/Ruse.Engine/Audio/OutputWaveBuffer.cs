@@ -8,9 +8,10 @@ namespace Ruse.App.Audio;
 /// underrun is returned as silence instead of leaving the device buffer
 /// undefined.
 /// </summary>
-internal sealed class OutputWaveBuffer : IWaveProvider
+internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
 {
     private readonly byte[] _buffer;
+    private readonly AutoResetEvent _consumed = new(false);
     private int _read;
     private int _write;
     private long _droppedBytes;
@@ -109,6 +110,14 @@ internal sealed class OutputWaveBuffer : IWaveProvider
             int next = read + copied;
             if (next >= _buffer.Length) next -= _buffer.Length;
             Volatile.Write(ref _read, next);
+            try
+            {
+                _consumed.Set();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The pump is tearing down while the endpoint finishes a read.
+            }
         }
 
         // Always give the endpoint a full buffer; missing samples are silence.
@@ -128,4 +137,23 @@ internal sealed class OutputWaveBuffer : IWaveProvider
         Volatile.Write(ref _read, 0);
         Volatile.Write(ref _write, 0);
     }
+
+    /// <summary>
+    /// Waits until the endpoint consumes audio or <paramref name="milliseconds"/>
+    /// elapses. The output pump uses this instead of polling, so a queue sitting
+    /// at its cushion target does not spin a core.
+    /// </summary>
+    public bool WaitForConsumption(int milliseconds)
+    {
+        try
+        {
+            return _consumed.WaitOne(Math.Max(1, milliseconds));
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    public void Dispose() => _consumed.Dispose();
 }

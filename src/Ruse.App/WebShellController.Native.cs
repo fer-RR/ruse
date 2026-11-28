@@ -186,6 +186,12 @@ internal sealed partial class WebShellController
 
             foreach (var processor in modifier.Processors)
             {
+                if (processor is ITapProcessor)
+                {
+                    reason = $"'{processor.DisplayName}' is an analysis node and cannot run in native passthrough; use the normal graph route.";
+                    return false;
+                }
+
                 if (processor is not INativeProcessor)
                 {
                     reason = $"'{processor.DisplayName}' does not support native-rate processing.";
@@ -550,6 +556,46 @@ internal sealed partial class WebShellController
                 link.Native = false;
                 SetStatus($"Native passthrough unavailable for {to.Title}: {error}", isError: true);
             }
+        }
+    }
+
+    private void ApplyNativePassthroughPreference()
+    {
+        if (_settings.PreferNativePassthrough)
+        {
+            AutoEnableNativeRoutes();
+            PublishGraph();
+            PublishTelemetry(force: true);
+            return;
+        }
+
+        bool changed = false;
+        foreach (var link in _links.Where(item => item.Native).ToList())
+        {
+            link.Native = false;
+            changed = true;
+            if (!TryFindOutputForLink(link, out var output) || output == null)
+            {
+                continue;
+            }
+
+            var outputEntry = _nodes.Values.FirstOrDefault(item => ReferenceEquals(item.Output, output));
+            if (outputEntry != null)
+            {
+                _nativeFallbackSources.Remove(outputEntry.Id);
+            }
+
+            ClearNativeFlagsIntoOutput(output);
+            if (output.NativeSource != null)
+            {
+                _graph.SetNativePassthrough(output, output.NativeSource, false);
+            }
+        }
+
+        if (changed)
+        {
+            PublishGraph();
+            PublishTelemetry(force: true);
         }
     }
 }

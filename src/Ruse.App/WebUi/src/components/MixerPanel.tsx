@@ -1,4 +1,4 @@
-import { Profiler, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowUpDown, GripVertical, Link2, SlidersHorizontal, Volume2, VolumeX, X } from 'lucide-react';
 import { send } from '../bridge';
@@ -710,8 +710,6 @@ function MixerPanel({ sources, outputs, modifiers, links, onClose, onExplain, on
 }) {
   const { t } = useI18n();
   const [vertical, setVertical] = useState(() => localStorage.getItem('ruse.mixerVertical') === '1');
-  const perfRef = useRef<HTMLSpanElement>(null);
-  const perfAt = useRef(0);
 
   useEffect(() => {
     localStorage.setItem('ruse.mixerVertical', vertical ? '1' : '0');
@@ -727,21 +725,11 @@ function MixerPanel({ sources, outputs, modifiers, links, onClose, onExplain, on
   );
 
   return (
-    <Profiler
-      id="ruse-mixer"
-      onRender={(_id, _phase, actualDuration) => {
-        const now = performance.now();
-        if (now - perfAt.current < 500) return;
-        perfAt.current = now;
-        if (perfRef.current) perfRef.current.textContent = `${actualDuration.toFixed(2)} ms`;
-      }}
-    >
-      <aside className={`mixer-panel ${vertical ? 'vertical' : ''}`} aria-label={t('Mixer')}>
-        <div className="mixer-resizer" role="separator" aria-label={t('Resize mixer')} onPointerDown={onResizeStart} />
-        <div className="mixer-head">
-          <span className="mixer-title"><SlidersHorizontal size={14} /><span className="eyebrow">{t('Mixer')}</span></span>
-          <span className="mixer-perf" ref={perfRef} title={t('Performance')}>{'\u2014'}</span>
-          <button
+    <aside className={`mixer-panel ${vertical ? 'vertical' : ''}`} aria-label={t('Mixer')}>
+      <div className="mixer-resizer" role="separator" aria-label={t('Resize mixer')} onPointerDown={onResizeStart} />
+      <div className="mixer-head">
+        <span className="mixer-title"><SlidersHorizontal size={14} /><span className="eyebrow">{t('Mixer')}</span></span>
+        <button
             className="icon-button compact"
             title={`${t('Help')}: ${t('Mixer')}`}
             aria-label={`${t('Help')}: ${t('Mixer')}`}
@@ -865,7 +853,6 @@ function MixerPanel({ sources, outputs, modifiers, links, onClose, onExplain, on
           </section>
         </div>
       </aside>
-    </Profiler>
   );
 }
 

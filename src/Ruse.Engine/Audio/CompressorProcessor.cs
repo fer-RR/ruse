@@ -11,9 +11,10 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
 
     private const int SampleRate = 48000;
     private const int MaxLookahead = 480; // 10 ms
+    private const int DelayLength = MaxLookahead + 4;
 
-    private readonly float[] _delayLeft = new float[MaxLookahead + 1];
-    private readonly float[] _delayRight = new float[MaxLookahead + 1];
+    private readonly float[] _delayLeft = new float[DelayLength];
+    private readonly float[] _delayRight = new float[DelayLength];
     private readonly AudioParameter[] _parameters;
 
     private volatile float _thresholdDb = -18f;
@@ -32,6 +33,14 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
     private float _highPassOutput;
     private float _rmsPower;
     private volatile float _gainReductionDb;
+    private float _currentThresholdDb = -18f;
+    private float _currentRatio = 4f;
+    private float _currentKneeDb = 6f;
+    private float _currentMakeupDb;
+    private float _currentMix = 1f;
+    private float _currentLookaheadFrames;
+    private float _currentHighPassCoefficient;
+    private float _currentRmsBlend;
     private bool _initialized;
 
     public CompressorProcessor()
@@ -156,55 +165,91 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
 
     public void Process(Span<float> samples, int frames)
     {
-        int lookahead = LookaheadSamples;
-        float threshold = _thresholdDb;
-        float ratio = Math.Max(1f, _ratio);
-        float knee = _kneeDb;
-        float makeup = _makeupDb;
-        float mix = _mix;
-        bool rms = _rmsDetector;
+        float targetThreshold = _thresholdDb;
+        float targetRatio = Math.Max(1f, _ratio);
+        float targetKnee = _kneeDb;
+        float targetMakeup = _makeupDb;
+        float targetMix = _mix;
+        float targetHighPassHz = _sidechainHpfHz;
+        float targetRms = _rmsDetector ? 1f : 0f;
+        float targetLookaheadFrames = Math.Clamp(
+            _lookaheadMs * SampleRate / 1000f, 0f, MaxLookahead);
+        float targetHighPassCoefficient =
+            MathF.Exp(-2f * MathF.PI * targetHighPassHz / SampleRate);
 
         double attack = TimeCoefficient(_attackMs);
         double release = TimeCoefficient(_releaseMs);
         float rmsCoefficient = (float)(1.0 - Math.Exp(-1.0 / (0.010 * SampleRate)));
-        float highPassCoefficient = MathF.Exp(-2f * MathF.PI * _sidechainHpfHz / SampleRate);
 
         if (!_initialized)
         {
+            _currentThresholdDb = targetThreshold;
+            _currentRatio = targetRatio;
+            _currentKneeDb = targetKnee;
+            _currentMakeupDb = targetMakeup;
+            _currentMix = targetMix;
+            _currentLookaheadFrames = targetLookaheadFrames;
+            _currentHighPassCoefficient = targetHighPassCoefficient;
+            _currentRmsBlend = targetRms;
             _gainReductionDb = 0f;
             _initialized = true;
         }
 
         for (int frame = 0; frame < frames; frame++)
         {
+            _currentThresholdDb = ParameterSmoothing.Approach(
+                _currentThresholdDb, targetThreshold, ParameterSmoothing.FastAlpha);
+            _currentRatio = ParameterSmoothing.Approach(
+                _currentRatio, targetRatio, ParameterSmoothing.FastAlpha);
+            _currentKneeDb = ParameterSmoothing.Approach(
+                _currentKneeDb, targetKnee, ParameterSmoothing.FastAlpha);
+            _currentMakeupDb = ParameterSmoothing.Approach(
+                _currentMakeupDb, targetMakeup, ParameterSmoothing.FastAlpha);
+            _currentMix = ParameterSmoothing.Approach(
+                _currentMix, targetMix, ParameterSmoothing.FastAlpha);
+            _currentLookaheadFrames = ParameterSmoothing.Approach(
+                _currentLookaheadFrames, targetLookaheadFrames, ParameterSmoothing.FastAlpha);
+            _currentHighPassCoefficient = ParameterSmoothing.Approach(
+                _currentHighPassCoefficient, targetHighPassCoefficient, ParameterSmoothing.FastAlpha);
+            _currentRmsBlend = ParameterSmoothing.Approach(
+                _currentRmsBlend, targetRms, ParameterSmoothing.FastAlpha);
+
             int index = frame * 2;
             float left = samples[index];
             float right = samples[index + 1];
 
             _delayLeft[_delayPosition] = left;
             _delayRight[_delayPosition] = right;
-            int readPosition = _delayPosition - lookahead;
-            if (readPosition < 0)
+
+            double read = _delayPosition - _currentLookaheadFrames;
+            while (read < 0.0)
             {
-                readPosition += _delayLeft.Length;
+                read += DelayLength;
             }
 
-            float delayedLeft = _delayLeft[readPosition];
-            float delayedRight = _delayRight[readPosition];
+            int first = (int)read;
+            float fraction = (float)(read - first);
+            int second = first + 1;
+            if (second >= DelayLength) second -= DelayLength;
+            float delayedLeft = _delayLeft[first] +
+                ((_delayLeft[second] - _delayLeft[first]) * fraction);
+            float delayedRight = _delayRight[first] +
+                ((_delayRight[second] - _delayRight[first]) * fraction);
 
             float detector = (left + right) * 0.5f;
-            float highPassed = detector - _highPassInput + highPassCoefficient * _highPassOutput;
+            float highPassed = detector - _highPassInput +
+                (_currentHighPassCoefficient * _highPassOutput);
             _highPassInput = detector;
             _highPassOutput = highPassed;
-            float level = MathF.Abs(highPassed);
-            if (rms)
-            {
-                _rmsPower += (level * level - _rmsPower) * rmsCoefficient;
-                level = MathF.Sqrt(MathF.Max(0f, _rmsPower));
-            }
+
+            float peakLevel = MathF.Abs(highPassed);
+            _rmsPower += ((peakLevel * peakLevel) - _rmsPower) * rmsCoefficient;
+            float rmsLevel = MathF.Sqrt(MathF.Max(0f, _rmsPower));
+            float level = peakLevel + ((rmsLevel - peakLevel) * _currentRmsBlend);
 
             float levelDb = level > 1e-7f ? 20f * MathF.Log10(level) : -140f;
-            float over = levelDb - threshold;
+            float over = levelDb - _currentThresholdDb;
+            float knee = _currentKneeDb;
             float targetReduction;
             if (over <= -knee * 0.5f)
             {
@@ -212,28 +257,30 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
             }
             else if (over >= knee * 0.5f || knee <= 0.0001f)
             {
-                targetReduction = over * (1f - 1f / ratio);
+                targetReduction = over * (1f - (1f / _currentRatio));
             }
             else
             {
-                float kneePosition = over + knee * 0.5f;
-                targetReduction = (1f - 1f / ratio) * (kneePosition * kneePosition) / (2f * knee);
+                float kneePosition = over + (knee * 0.5f);
+                targetReduction = (1f - (1f / _currentRatio)) *
+                    (kneePosition * kneePosition) / (2f * knee);
             }
 
             targetReduction = MathF.Max(0f, targetReduction);
             double coefficient = targetReduction > _gainReductionDb ? attack : release;
             _gainReductionDb = (float)(_gainReductionDb +
-                (targetReduction - _gainReductionDb) * coefficient);
+                ((targetReduction - _gainReductionDb) * coefficient));
 
-            float gain = MathF.Pow(10f, (_gainReductionDb + makeup) / -20f);
+            float gain = MathF.Pow(10f,
+                (_gainReductionDb + _currentMakeupDb) / -20f);
             float wetLeft = delayedLeft * gain;
             float wetRight = delayedRight * gain;
-            float dry = 1f - mix;
-            samples[index] = delayedLeft * dry + wetLeft * mix;
-            samples[index + 1] = delayedRight * dry + wetRight * mix;
+            float dry = 1f - _currentMix;
+            samples[index] = (delayedLeft * dry) + (wetLeft * _currentMix);
+            samples[index + 1] = (delayedRight * dry) + (wetRight * _currentMix);
 
             _delayPosition++;
-            if (_delayPosition >= _delayLeft.Length)
+            if (_delayPosition >= DelayLength)
             {
                 _delayPosition = 0;
             }
@@ -249,7 +296,17 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
         _highPassOutput = 0f;
         _rmsPower = 0f;
         _gainReductionDb = 0f;
-        _initialized = true;
+        _initialized = false;
+        _currentThresholdDb = _thresholdDb;
+        _currentRatio = Math.Max(1f, _ratio);
+        _currentKneeDb = _kneeDb;
+        _currentMakeupDb = _makeupDb;
+        _currentMix = _mix;
+        _currentLookaheadFrames = Math.Clamp(
+            _lookaheadMs * SampleRate / 1000f, 0f, MaxLookahead);
+        _currentHighPassCoefficient =
+            MathF.Exp(-2f * MathF.PI * _sidechainHpfHz / SampleRate);
+        _currentRmsBlend = _rmsDetector ? 1f : 0f;
     }
 
     private static double TimeCoefficient(float milliseconds)

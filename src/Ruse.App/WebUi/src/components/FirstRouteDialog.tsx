@@ -210,7 +210,7 @@ export default function FirstRouteDialog({ catalog, result, onClose }: {
         {step === 1 && (
           <>
             <h3>{t('Where should it go?')}</h3>
-            <p className="first-route-lead">{t('Choose the device you want to hear the routed audio on.')}</p>
+            <p className="first-route-lead">{t('Choose where the routed audio should go: a speaker, headphones, or a virtual output for another app.')}</p>
             <div className="first-route-list first-route-outputs">
               {allOutputs.map(item => {
                 const virtual = catalog.virtuals.some(entry => entry.id === item.id);
