@@ -798,6 +798,7 @@ internal sealed partial class WebShellController
             modifierEntry.Vst3MidiEnabled = saved.Vst3MidiEnabled;
             modifierEntry.Vst3MidiConfigured = saved.Vst3MidiConfigured;
             modifierEntry.Vst3MidiChannel = Math.Clamp(saved.Vst3MidiChannel, -1, 15);
+            _timelineMidiChannels[modifierEntry.Id] = modifierEntry.Vst3MidiChannel;
             modifierEntry.Vst3TransportEnabled = saved.Vst3TransportEnabled;
             if (modifierEntry.Modifier?.Processors.OfType<TranslatorProcessor>().Any() == true)
             {

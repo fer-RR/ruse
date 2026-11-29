@@ -1,0 +1,92 @@
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-and-sign:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Restore
+        shell: pwsh
+        run: dotnet restore src\Ruse.App\Ruse.App.csproj
+
+      - name: Build
+        shell: pwsh
+        run: dotnet build src\Ruse.App\Ruse.App.csproj -c Release --no-restore --nologo
+
+      - name: Web UI tests
+        shell: cmd
+        working-directory: src\Ruse.App\WebUi
+        run: |
+          npm ci
+          npm test
+
+      - name: Engine self-tests
+        shell: pwsh
+        run: |
+          $exe = "src\Ruse.App\bin\Release\net10.0-windows\Ruse.exe"
+          foreach ($test in @('--web-test', '--effects-test', '--dsp-test', '--chat-test')) {
+            & $exe $test
+            if ($LASTEXITCODE -ne 0) {
+              throw "Ruse $test failed with exit code $LASTEXITCODE"
+            }
+          }
+
+      - name: Package
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts\package-ruse.ps1 -OutputRoot "${{ github.workspace }}\out" -Configuration Release
+
+      - name: Upload unsigned artifact
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruse-unsigned
+          path: out\*.zip
+          if-no-files-found: error
+
+      # Configure these repository variables and secret before enabling signing:
+      # SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG,
+      # SIGNPATH_SIGNING_POLICY_SLUG, SIGNPATH_ARTIFACT_CONFIGURATION_SLUG,
+      # and the SIGNPATH_API_TOKEN secret. Every request needs manual approval.
+      - name: Submit to SignPath
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Upload signed artifact
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruse-signed
+          path: signed
+          if-no-files-found: error

@@ -22,6 +22,7 @@ internal static class SupportReportConfig
 
     private static (string Url, string Token) ReadFile()
     {
+#if DEBUG
         try
         {
             string path = Path.Combine(AppSettings.Directory, "support-report.json");
@@ -46,5 +47,9 @@ internal static class SupportReportConfig
         {
             return ("", "");
         }
+#else
+        // Release builds use only the pinned endpoint and token.
+        return ("", "");
+#endif
     }
 }

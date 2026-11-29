@@ -11,6 +11,7 @@ namespace Ruse.App.Audio;
 internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
 {
     private readonly byte[] _buffer;
+    private readonly int _blockAlign;
     private readonly AutoResetEvent _consumed = new(false);
     private int _read;
     private int _write;
@@ -21,8 +22,11 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
     public OutputWaveBuffer(WaveFormat format, int capacityMs)
     {
         WaveFormat = format;
+        _blockAlign = Math.Max(1, format.BlockAlign);
         int capacity = Math.Max(4096,
             format.AverageBytesPerSecond * Math.Clamp(capacityMs, 20, 500) / 1000);
+        capacity -= capacity % _blockAlign;
+        if (capacity < _blockAlign) capacity = _blockAlign;
         _buffer = new byte[capacity];
         _starvedBytes = 0;
         _starvedReads = 0;
@@ -67,6 +71,13 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
         }
 
         int written = Math.Min(data.Length, free);
+        written -= written % _blockAlign;
+        if (written <= 0)
+        {
+            Interlocked.Add(ref _droppedBytes, data.Length);
+            return 0;
+        }
+
         int first = Math.Min(written, _buffer.Length - write);
         data[..first].CopyTo(_buffer.AsSpan(write, first));
         if (written > first)
@@ -98,6 +109,7 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
         if (available < 0) available += _buffer.Length;
 
         int copied = Math.Min(available, destination.Length);
+        copied -= copied % _blockAlign;
         if (copied > 0)
         {
             int first = Math.Min(copied, _buffer.Length - read);

@@ -12,6 +12,7 @@ internal static class AudioFaultLog
     private const int Capacity = 32;
 
     private static readonly Entry[] Entries = new Entry[Capacity];
+    private static readonly object Gate = new();
     private static int _write;
     private static int _read;
     private static int _started;
@@ -44,15 +45,30 @@ internal static class AudioFaultLog
     private static void Enqueue(Entry entry)
     {
         EnsureThread();
-        int write = Volatile.Read(ref _write);
-        int next = (write + 1) % Capacity;
-        if (next == Volatile.Read(ref _read))
+
+        // Producers can run on several audio threads. Never block them: if the
+        // drainer is copying the queue, drop this rare diagnostic instead.
+        if (!Monitor.TryEnter(Gate))
         {
             return;
         }
 
-        Entries[write] = entry;
-        Volatile.Write(ref _write, next);
+        try
+        {
+            int write = _write;
+            int next = (write + 1) % Capacity;
+            if (next == _read)
+            {
+                return;
+            }
+
+            Entries[write] = entry;
+            Volatile.Write(ref _write, next);
+        }
+        finally
+        {
+            Monitor.Exit(Gate);
+        }
     }
 
     private static void EnsureThread()
@@ -73,14 +89,28 @@ internal static class AudioFaultLog
 
     private static void Loop()
     {
+        var batch = new Entry[Capacity];
         while (true)
         {
             Thread.Sleep(200);
-            int read = Volatile.Read(ref _read);
-            int write = Volatile.Read(ref _write);
-            while (read != write)
+            int count = 0;
+            lock (Gate)
             {
-                Entry entry = Entries[read];
+                int read = _read;
+                int write = Volatile.Read(ref _write);
+                while (read != write && count < batch.Length)
+                {
+                    batch[count++] = Entries[read];
+                    read = (read + 1) % Capacity;
+                }
+
+                Volatile.Write(ref _read, read);
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                Entry entry = batch[i];
+                batch[i] = default;
                 if (entry.Message != null)
                 {
                     AppLog.Warning(entry.Message);
@@ -107,9 +137,6 @@ internal static class AudioFaultLog
                         $"Effect chain '{entry.Title}' failed; passing its input through.",
                         entry.Exception);
                 }
-
-                read = (read + 1) % Capacity;
-                Volatile.Write(ref _read, read);
             }
         }
     }

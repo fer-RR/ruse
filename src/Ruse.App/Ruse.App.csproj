@@ -9,9 +9,6 @@
     <AssemblyName>Ruse</AssemblyName>
     <RootNamespace>Ruse.App</RootNamespace>
     <ApplicationIcon>Assets\ruse.ico</ApplicationIcon>
-    <Version>0.9.25</Version>
-    <AssemblyVersion>0.9.25.0</AssemblyVersion>
-    <FileVersion>0.9.25.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,7 +19,6 @@
   <ItemGroup>
     <Resource Include="Assets\ruse.ico" />
     <Content Include="Assets\silero_vad.onnx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\vad_speech.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -65,7 +61,7 @@
     <Copy SourceFiles="@(WebUiPublishAsset)" DestinationFiles="@(WebUiPublishAsset->'$(PublishDir)WebUi\%(RecursiveDir)%(Filename)%(Extension)')" />
   </Target>
 
-  <Target Name="BuildTtsHost" BeforeTargets="Build" Condition="Exists('..\Ruse.TtsHost\Ruse.TtsHost.csproj')">
+  <Target Name="BuildTtsHost" BeforeTargets="Build" Condition="'$(RuntimeIdentifier)' == '' And Exists('..\Ruse.TtsHost\Ruse.TtsHost.csproj')">
     <MSBuild Projects="..\Ruse.TtsHost\Ruse.TtsHost.csproj" Targets="Build" Properties="Configuration=$(Configuration)" />
     <ItemGroup>
       <TtsHostFiles Include="..\Ruse.TtsHost\bin\$(Configuration)\net10.0-windows\**\*" />
@@ -73,7 +69,7 @@
     <Copy SourceFiles="@(TtsHostFiles)" DestinationFiles="@(TtsHostFiles->'$(OutDir)tts-host\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 
-  <Target Name="CopyTtsHostToPublish" AfterTargets="Publish" Condition="Exists('..\Ruse.TtsHost\bin\$(Configuration)\net10.0-windows')">
+  <Target Name="CopyTtsHostToPublish" AfterTargets="Publish" Condition="'$(RuntimeIdentifier)' == '' And Exists('..\Ruse.TtsHost\bin\$(Configuration)\net10.0-windows')">
     <ItemGroup>
       <TtsHostPublishFiles Include="..\Ruse.TtsHost\bin\$(Configuration)\net10.0-windows\**\*" />
     </ItemGroup>

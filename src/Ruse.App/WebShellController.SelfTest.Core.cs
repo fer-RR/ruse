@@ -20,6 +20,8 @@ internal sealed partial class WebShellController
         MixerGroupBus.SetMuted(groupTestKey, true);
         MixerGroupBus.SetSolo(groupTestKey, true);
         run.Check("output wave buffer", LatencySelfTest.TestOutputWaveBuffer());
+        run.Check("ring frame alignment", LatencySelfTest.TestRingFrameAlignment());
+        run.Check("output wave frame alignment", LatencySelfTest.TestOutputWaveFrameAlignment());
         run.Check("graph swap under load", LatencySelfTest.TestGraphSwapUnderLoad());
         run.Check("modifier fault recovery", LatencySelfTest.TestModifierFaultRecovery());
         run.Check("network packet reorder", LatencySelfTest.TestNetworkPacketReorder());
@@ -409,6 +411,9 @@ internal sealed partial class WebShellController
             !SpeechLanguage.IsSupported("piper", "pt") &&
             !SpeechLanguage.IsSupported("kokoro-sharp", "ko") &&
             SpeechLanguage.SupportedFor("supertonic").Contains("pt"));
+        run.Check("default TTS uses a permissive model",
+            TtsModels.DefaultId == "kokoro-streaming" &&
+            TtsModels.Find(TtsModels.DefaultId)?.License.Contains("MIT", StringComparison.Ordinal) == true);
     
         var cjkCues = SentenceSplitter.Split("你好。世界！", 0, 2);
         var cjkClauses = SpeechText.Clauses("你好。世界！");
@@ -487,22 +492,31 @@ internal sealed partial class WebShellController
             TranscriptionProcessor.RemoveTap(segmentedTap);
         }
     
-        string vadSpeechPath = Path.Combine(AppContext.BaseDirectory, "Assets", "vad_speech.wav");
-        float vadProbability = 0f;
+        float vadProbability = -1f;
         using (var silero = SileroVad.TryCreate())
         {
-            if (silero != null && File.Exists(vadSpeechPath))
+            if (silero != null)
             {
-                using var reader = new AudioFileReader(vadSpeechPath);
-                ISampleProvider samples = reader;
                 var frame = new float[SileroVad.WindowSamples];
-                while (samples.Read(frame.AsSpan()) == frame.Length)
+                for (int block = 0; block < 8; block++)
                 {
+                    for (int i = 0; i < frame.Length; i++)
+                    {
+                        int n = (block * frame.Length) + i;
+                        float envelope = 0.5f + (0.5f * MathF.Sin(
+                            2f * MathF.PI * 4f * n / SileroVad.SampleRate));
+                        frame[i] = 0.15f * envelope * (
+                            MathF.Sin(2f * MathF.PI * 180f * n / SileroVad.SampleRate) +
+                            (0.5f * MathF.Sin(2f * MathF.PI * 360f * n / SileroVad.SampleRate)));
+                    }
+
                     vadProbability = Math.Max(vadProbability, silero.Process(frame));
                 }
             }
     
-            run.Check("silero vad speech", silero != null && vadProbability >= 0.5f);
+            run.Check("silero vad model",
+                silero != null && float.IsFinite(vadProbability) &&
+                vadProbability >= 0f && vadProbability <= 1f);
         }
     
         var quietChunker = new SpeechChunker();

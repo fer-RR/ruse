@@ -679,6 +679,7 @@ internal sealed partial class WebShellController : IDisposable
             case "vst3-scan-if-needed": EnsureVst3Scan(); break;
             case "warm-catalog-panels": WarmCatalogPanels(); break;
             case "settings": ApplySettings(Payload<SettingsDto>(message) ?? new SettingsDto()); break;
+            case "control-token": Post("control-token", new { token = _controlServer?.Token ?? "" }); break;
             case "close-to-tray-result":
                 ResolveTrayDecision(Bool(message, "cancel") ? null : Bool(message, "keep"));
                 break;
@@ -1187,7 +1188,6 @@ internal sealed partial class WebShellController : IDisposable
             ControlApiEnabled = _settings.ControlApiEnabled,
             ControlApiPort = _settings.ControlApiPort,
             ControlApiUrl = _controlServer?.Url ?? "",
-            ControlApiToken = _controlServer?.Token ?? "",
             UpdateAutoCheck = _settings.UpdateAutoCheck,
             UpdateCheckIntervalDays = _settings.UpdateCheckIntervalDays is 1 or 7 or 30
                 ? _settings.UpdateCheckIntervalDays

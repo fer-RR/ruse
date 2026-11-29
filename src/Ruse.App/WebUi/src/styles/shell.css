@@ -136,7 +136,6 @@
 .mixer-strip.mixer-master { border-color: rgba(101, 214, 208, 0.28); }
 .mixer-strip.mixer-master .mixer-strip-name { color: var(--cyan); }
 .mixer-meter.clipping span { background: var(--danger); }
-.mixer-meter.clean .mixer-meter-channel span { transition: none; }
 .mixer-panel.vertical .mixer-strips { flex-direction: row; gap: 4px; overflow-x: auto; padding-bottom: 3px; }
 .mixer-panel.vertical .mixer-strip { flex: 0 0 88px; }
 .mixer-panel.vertical .mixer-strip-head { flex-wrap: wrap; }

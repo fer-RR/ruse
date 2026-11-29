@@ -7,6 +7,9 @@ namespace Ruse.App;
 
 public static class SafeZip
 {
+    private const int MaxEntries = 20_000;
+    private const long MaxExtractedBytes = 8L * 1024 * 1024 * 1024;
+
     public static void ExtractToDirectory(string archivePath, string destination, CancellationToken token)
     {
         Directory.CreateDirectory(destination);
@@ -15,6 +18,8 @@ public static class SafeZip
 
         using var archive = ZipFile.OpenRead(archivePath);
         var buffer = new byte[81920];
+        int entries = 0;
+        long extracted = 0;
         foreach (var entry in archive.Entries)
         {
             token.ThrowIfCancellationRequested();
@@ -22,6 +27,18 @@ public static class SafeZip
             {
                 continue;
             }
+
+            if (++entries > MaxEntries)
+            {
+                throw new InvalidDataException("The archive contains too many entries.");
+            }
+
+            if (entry.Length < 0 || entry.Length > MaxExtractedBytes - extracted)
+            {
+                throw new InvalidDataException("The archive expands to more data than allowed.");
+            }
+
+            extracted += entry.Length;
 
             string key = entry.FullName.Replace('\\', '/');
             if (key.StartsWith('/') || key.Split('/').Contains(".."))

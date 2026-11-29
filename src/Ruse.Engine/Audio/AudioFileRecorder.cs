@@ -122,7 +122,7 @@ public sealed class AudioFileRecorder : IDisposable
         _format = format;
         _sampleRate = sampleRate > 0 ? sampleRate : 48000;
         _channels = Math.Clamp(channels, 1, 2);
-        _samples = new FloatRingBuffer(_sampleRate * _channels * RingSeconds);
+        _samples = new FloatRingBuffer(_sampleRate * _channels * RingSeconds, _channels);
 
         if (!IsCompressed)
         {

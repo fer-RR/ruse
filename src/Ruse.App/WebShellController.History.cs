@@ -493,6 +493,7 @@ internal sealed partial class WebShellController
                 modifierEntry.Vst3MidiEnabled = snapshot.Vst3MidiEnabled;
                 modifierEntry.Vst3MidiConfigured = snapshot.Vst3MidiConfigured;
                 modifierEntry.Vst3MidiChannel = Math.Clamp(snapshot.Vst3MidiChannel, -1, 15);
+                _timelineMidiChannels[modifierEntry.Id] = modifierEntry.Vst3MidiChannel;
                 modifierEntry.Vst3TransportEnabled = snapshot.Vst3TransportEnabled;
                 RestoreMidiBindingsForNode(modifierEntry, snapshot.MidiBindings);
                 RefreshVst3MidiTargets();

@@ -135,8 +135,21 @@ internal static class FrozenProxyStore
             {
                 if (Directory.Exists(TrashDirectory))
                 {
+                    // Only delete files the manifest knows about. If the
+                    // manifest was corrupt, orphan trash is kept for recovery.
+                    var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (string path in Trashed.Values)
+                    {
+                        try { known.Add(Path.GetFullPath(path)); } catch { }
+                    }
+
                     foreach (string trashPath in Directory.GetFiles(TrashDirectory))
                     {
+                        if (!known.Contains(Path.GetFullPath(trashPath)))
+                        {
+                            continue;
+                        }
+
                         try { File.Delete(trashPath); } catch { }
                     }
                 }
@@ -231,7 +244,7 @@ internal static class FrozenProxyStore
                 Tracked = Tracked.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToList(),
                 Trash = new Dictionary<string, string>(Trashed, StringComparer.OrdinalIgnoreCase),
             };
-            File.WriteAllText(ManifestPath, JsonSerializer.Serialize(state));
+            AtomicFile.TryWriteAllText(ManifestPath, JsonSerializer.Serialize(state), out _);
         }
         catch
         {

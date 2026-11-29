@@ -81,7 +81,7 @@ internal sealed class ChatService : IDisposable
 
         ResetSession(clearMessages: true);
         string name = NormalizeName(localName);
-        string code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        string code = CreatePairCode();
         var listener = new TcpListener(loopbackOnly ? IPAddress.Loopback : IPAddress.Any, port);
         listener.Start(4);
         int actualPort = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -124,7 +124,7 @@ internal sealed class ChatService : IDisposable
             throw new ArgumentOutOfRangeException(nameof(port), "Choose a port between 1 and 65535.");
         }
 
-        string pairing = (code ?? "").Trim();
+        string pairing = (code ?? "").Trim().ToUpperInvariant();
         if (pairing.Length == 0)
         {
             throw new ArgumentException("Enter the pairing code.", nameof(code));
@@ -853,6 +853,21 @@ internal sealed class ChatService : IDisposable
         }
 
         return text.Length <= 200 ? text : text[..200];
+    }
+
+    private const string PairCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    private static string CreatePairCode()
+    {
+        Span<byte> bytes = stackalloc byte[12];
+        Span<char> code = stackalloc char[12];
+        RandomNumberGenerator.Fill(bytes);
+        for (int i = 0; i < code.Length; i++)
+        {
+            code[i] = PairCodeAlphabet[bytes[i] & 31];
+        }
+
+        return new string(code);
     }
 
     private static string ComputeProof(string nonce, string code)

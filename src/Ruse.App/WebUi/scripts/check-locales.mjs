@@ -28,11 +28,34 @@ function sourceKeys() {
       file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true,
       file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const visit = node => {
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
-          node.expression.text === 't' && node.arguments.length > 0) {
-        const key = textOf(node.arguments[0]);
-        if (key !== null) keys.add(key);
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+        const arg = node.expression.text === 't'
+          ? node.arguments[0]
+          : node.expression.text === 'translate'
+            ? node.arguments[1]
+            : undefined;
+        if (arg) {
+          const key = textOf(arg);
+          if (key !== null) keys.add(key);
+        }
       }
+
+      // SettingsSection translates its title internally, so raw JSX titles
+      // are keys even though they do not appear in a t(...) call.
+      if (ts.isJsxAttribute(node) &&
+          node.name.getText() === 'title' &&
+          node.initializer &&
+          ts.isStringLiteral(node.initializer)) {
+        const opening = node.parent?.parent;
+        const tag = opening && (ts.isJsxOpeningElement(opening) ||
+          ts.isJsxSelfClosingElement(opening))
+          ? opening.tagName
+          : null;
+        if (tag && ts.isIdentifier(tag) && tag.text === 'SettingsSection') {
+          keys.add(node.initializer.text);
+        }
+      }
+
       ts.forEachChild(node, visit);
     };
     visit(source);

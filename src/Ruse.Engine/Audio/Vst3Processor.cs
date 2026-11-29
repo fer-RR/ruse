@@ -23,7 +23,7 @@ public sealed class Vst3Processor : IVst3Processor
     private readonly object _pollLock = new();
     private readonly Vst3MidiQueue _midi = new();
     private readonly Vst3MidiEvent[] _midiDrain = new Vst3MidiEvent[MaxMidiEvents];
-    private readonly MidiEvent[]?[] _midiBuffers = new MidiEvent[MaxMidiEvents + 1][];
+    private readonly MidiEvent[][] _midiBuffers = CreateMidiBuffers();
 
     private ThreadedVst3Wrapper? _wrapper;
     private VstEditorController? _editor;
@@ -300,17 +300,18 @@ public sealed class Vst3Processor : IVst3Processor
         _wrapper?.ResetTransportPosition();
     }
 
-    private MidiEvent[] GetMidiBuffer(int count)
+    private static MidiEvent[][] CreateMidiBuffers()
     {
-        MidiEvent[]? buffer = _midiBuffers[count];
-        if (buffer == null)
+        var buffers = new MidiEvent[MaxMidiEvents + 1][];
+        for (int count = 1; count <= MaxMidiEvents; count++)
         {
-            buffer = new MidiEvent[count];
-            _midiBuffers[count] = buffer;
+            buffers[count] = new MidiEvent[count];
         }
 
-        return buffer;
+        return buffers;
     }
+
+    private MidiEvent[] GetMidiBuffer(int count) => _midiBuffers[count];
 
     public void Process(Span<float> samples, int frames)
     {

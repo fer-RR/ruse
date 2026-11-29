@@ -1296,5 +1296,8 @@ export const ja: Record<string, string> = {
   "Local paths, email addresses, endpoint IDs, and quoted log names are redacted.": "ローカルパス、メールアドレス、エンドポイント ID、引用符付きログ名は伏せられます。",
   "The local LAN IP of network nodes is included; other IP addresses are redacted.": "ネットワークノードのローカル LAN IP は含まれます。その他の IP アドレスは伏せられます。",
   "Elevation sets the pass-by height; Air absorption removes more high frequencies as distance grows.": "高度は通過時の高さを設定し、空気吸収は距離が増えるほど高域を強く減衰します。",
-  "Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.": "高度は通過時の高さを設定します。フリー 3D は位置/速度を使用し、空気吸収は距離が増えるほど高域を強く減衰します。"
+  "Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.": "高度は通過時の高さを設定します。フリー 3D は位置/速度を使用し、空気吸収は距離が増えるほど高域を強く減衰します。",
+  "Automation point": "オートメーションポイント",
+  "Delete point": "ポイントを削除",
+  "Delete automation lane": "オートメーションレーンを削除"
 };

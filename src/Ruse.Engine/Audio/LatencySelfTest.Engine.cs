@@ -138,6 +138,26 @@ public static partial class LatencySelfTest
         return payload && starvation && buffer.BufferedBytes == 0 && idleWait && signalled;
     }
 
+    public static bool TestRingFrameAlignment()
+    {
+        var ring = new FloatRingBuffer(1026, 2);
+        ring.Write(new float[1022]);
+        int written = ring.Write(new[] { 1000f, 2000f, 3000f, 4000f });
+        ring.Skip(1022);
+        var read = new float[2];
+        int got = ring.Read(read);
+        return written == 2 && got == 2 && read[0] == 1000f && read[1] == 2000f;
+    }
+
+    public static bool TestOutputWaveFrameAlignment()
+    {
+        var buffer = new OutputWaveBuffer(
+            NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(48000, 2), 20);
+        buffer.Write(new byte[7664]);
+        int written = buffer.Write(new byte[16]);
+        return written == 8;
+    }
+
     public static bool TestGraphSwapUnderLoad()
     {
         var graph = new AudioGraph { AutoRun = false };
@@ -533,7 +553,7 @@ public static partial class LatencySelfTest
 
     public static bool TestOutputDriftResampler()
     {
-        var ring = new FloatRingBuffer(4096 * 2);
+        var ring = new FloatRingBuffer(4096 * 2, 2);
         var input = new float[480 * 2];
         for (int i = 0; i < input.Length; i++)
         {

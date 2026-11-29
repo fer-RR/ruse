@@ -1296,5 +1296,8 @@ export const zhCN: Record<string, string> = {
   "Local paths, email addresses, endpoint IDs, and quoted log names are redacted.": "本地路径、电子邮件地址、端点 ID 和带引号的日志名称会被隐去。",
   "The local LAN IP of network nodes is included; other IP addresses are redacted.": "包含网络节点的本地 LAN IP；其他 IP 地址会被隐去。",
   "Elevation sets the pass-by height; Air absorption removes more high frequencies as distance grows.": "高度设置经过时的高度；空气吸收会随距离增加而更多地衰减高频。",
-  "Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.": "高度设置经过时的高度。自由 3D 使用位置/速度；空气吸收会随距离增加而更多地衰减高频。"
+  "Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.": "高度设置经过时的高度。自由 3D 使用位置/速度；空气吸收会随距离增加而更多地衰减高频。",
+  "Automation point": "自动化点",
+  "Delete point": "删除点",
+  "Delete automation lane": "删除自动化轨道"
 };

@@ -65,9 +65,28 @@ internal static class StorageFolderService
             return Fail("Choose a fully qualified folder path.", kind);
         }
 
+        if (full.StartsWith(@"\\", StringComparison.Ordinal) ||
+            full.StartsWith("//", StringComparison.Ordinal))
+        {
+            return Fail("Choose a local folder on this PC, not a network path.", kind);
+        }
+
         if (File.Exists(full))
         {
             return Fail("The selected path is a file, not a folder.", kind);
+        }
+
+        try
+        {
+            if (Directory.Exists(full) &&
+                (File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
+            {
+                return Fail("Choose a normal folder, not a junction or link.", kind);
+            }
+        }
+        catch
+        {
+            return Fail("The selected folder could not be read.", kind);
         }
 
         string source = CurrentPath(kind);

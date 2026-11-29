@@ -1296,5 +1296,8 @@ export const it: Record<string, string> = {
   "Local paths, email addresses, endpoint IDs, and quoted log names are redacted.": "Percorsi locali, email, ID endpoint e nomi di log tra virgolette vengono oscurati.",
   "The local LAN IP of network nodes is included; other IP addresses are redacted.": "L’IP LAN locale dei nodi di rete è incluso; gli altri indirizzi IP vengono oscurati.",
   "Elevation sets the pass-by height; Air absorption removes more high frequencies as distance grows.": "L’elevazione imposta l’altezza del passaggio; l’assorbimento dell’aria attenua maggiormente gli acuti con la distanza.",
-  "Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.": "L’elevazione imposta l’altezza del passaggio. Il 3D libero usa posizione/velocità; l’assorbimento dell’aria attenua maggiormente gli acuti con la distanza."
+  "Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.": "L’elevazione imposta l’altezza del passaggio. Il 3D libero usa posizione/velocità; l’assorbimento dell’aria attenua maggiormente gli acuti con la distanza.",
+  "Automation point": "Punto di automazione",
+  "Delete point": "Elimina punto",
+  "Delete automation lane": "Elimina corsia di automazione"
 };

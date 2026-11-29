@@ -293,6 +293,13 @@ export default function TimelinePanel({
   const [clipMenu, setClipMenu] = useState<{ x: number; y: number; trackId: string; clipId: string } | null>(null);
   const [midiEditor, setMidiEditor] = useState<{ trackId: string; clipId: string } | null>(null);
   const [timelineMenu, setTimelineMenu] = useState<{ x: number; y: number; sample: number } | null>(null);
+  const [automationMenu, setAutomationMenu] = useState<{
+    x: number;
+    y: number;
+    trackId: string;
+    laneId: string;
+    sample: number;
+  } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const timelineResizeCleanup = useRef<(() => void) | null>(null);
   useEffect(() => () => timelineResizeCleanup.current?.(), []);
@@ -837,7 +844,7 @@ export default function TimelinePanel({
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = clientX - rect.left;
+    const x = clientX - rect.left + viewOffset;
     const y = clientY - rect.top;
     const row = rows.find(item => y >= item.y && y < item.y + item.height);
     if (!row) return null;
@@ -856,7 +863,7 @@ export default function TimelinePanel({
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = clientX - rect.left;
+    const x = clientX - rect.left + viewOffset;
     return (state.project.markers ?? []).find(marker =>
       Math.abs((marker.startSample / sampleRate) * pixelsPerSecond - x) <= 7) ?? null;
   };
@@ -902,7 +909,8 @@ export default function TimelinePanel({
       }
       preview.startSample = Math.max(0, snapToEdges(original.startSample + deltaSamples, drag.clipId));
     } else if (drag.kind === 'resize-left') {
-      const nextStart = Math.max(0, Math.min(
+      const minStart = Math.max(0, original.startSample - original.sourceOffsetSamples);
+      const nextStart = Math.max(minStart, Math.min(
         original.startSample + original.lengthSamples - 1,
         snapToEdges(original.startSample + deltaSamples, drag.clipId),
       ));
@@ -1631,6 +1639,7 @@ export default function TimelinePanel({
               setClipMenu(null);
               setTimelineMenu(null);
               setMarkerMenu(null);
+              setAutomationMenu(null);
               const canvasRect = event.currentTarget.getBoundingClientRect();
               if (event.clientY - canvasRect.top <= RULER_HEIGHT) {
                 const marker = markerAtX(event.clientX);
@@ -1662,9 +1671,13 @@ export default function TimelinePanel({
                   }
                 }
                 if (closest) {
-                  const points = lane.points.filter(point => point.sample !== closest!.sample);
-                  if (points.length > 0) onSetAutomationPoints(hit.row.track.id, lane.id, points);
-                  else onRemoveAutomation(hit.row.track.id, lane.id);
+                  setAutomationMenu({
+                    x: event.clientX,
+                    y: event.clientY,
+                    trackId: hit.row.track.id,
+                    laneId: lane.id,
+                    sample: closest.sample,
+                  });
                 } else {
                   setPendingRemoval({ kind: 'automation', trackId: hit.row.track.id, laneId: lane.id });
                 }
@@ -1852,6 +1865,44 @@ export default function TimelinePanel({
                 id: 'remove-marker',
                 label: t('Remove marker'),
                 onClick: () => onRemoveMarker(marker.id),
+              },
+            ]}
+          />
+        );
+      })()}
+      {automationMenu && (() => {
+        const track = tracks.find(item => item.id === automationMenu.trackId);
+        const lane = track?.automation?.find(item => item.id === automationMenu.laneId);
+        if (!lane) return null;
+        const remaining = lane.points.filter(point => point.sample !== automationMenu.sample);
+        return (
+          <TimelineContextMenu
+            x={automationMenu.x}
+            y={automationMenu.y}
+            ariaLabel={t('Automation point')}
+            onClose={() => setAutomationMenu(null)}
+            menuRef={menuRef}
+            items={[
+              {
+                id: 'delete-point',
+                label: t('Delete point'),
+                onClick: () => {
+                  if (remaining.length > 0) {
+                    onSetAutomationPoints(
+                      automationMenu.trackId, automationMenu.laneId, remaining);
+                  } else {
+                    onRemoveAutomation(automationMenu.trackId, automationMenu.laneId);
+                  }
+                },
+              },
+              {
+                id: 'delete-lane',
+                label: t('Delete automation lane'),
+                onClick: () => setPendingRemoval({
+                  kind: 'automation',
+                  trackId: automationMenu.trackId,
+                  laneId: automationMenu.laneId,
+                }),
               },
             ]}
           />

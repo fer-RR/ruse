@@ -1296,5 +1296,8 @@ export const ko: Record<string, string> = {
   "Local paths, email addresses, endpoint IDs, and quoted log names are redacted.": "로컬 경로, 이메일 주소, 엔드포인트 ID, 따옴표로 묶인 로그 이름은 가려집니다.",
   "The local LAN IP of network nodes is included; other IP addresses are redacted.": "네트워크 노드의 로컬 LAN IP는 포함됩니다. 다른 IP 주소는 가려집니다.",
   "Elevation sets the pass-by height; Air absorption removes more high frequencies as distance grows.": "고도는 통과 높이를 설정하고, 공기 흡수는 거리가 멀수록 고음을 더 많이 감쇠합니다.",
-  "Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.": "고도는 통과 높이를 설정합니다. 자유 3D는 위치/속도를 사용하며, 공기 흡수는 거리가 멀수록 고음을 더 많이 감쇠합니다."
+  "Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.": "고도는 통과 높이를 설정합니다. 자유 3D는 위치/속도를 사용하며, 공기 흡수는 거리가 멀수록 고음을 더 많이 감쇠합니다.",
+  "Automation point": "자동화 지점",
+  "Delete point": "지점 삭제",
+  "Delete automation lane": "자동화 레인 삭제"
 };

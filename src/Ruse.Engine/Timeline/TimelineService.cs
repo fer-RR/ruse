@@ -26,6 +26,8 @@ public sealed partial class TimelineService : IDisposable
     private TimelineProject _project = new();
     private long _playheadSample;
     private int _seekGeneration;
+    private long _resetGeneration;
+    private long _renderResetGeneration;
     private volatile bool _playing;
     private volatile RenderState _renderState = new(Array.Empty<TrackPlayback>(), -1, -1);
 
@@ -263,6 +265,23 @@ public sealed partial class TimelineService : IDisposable
             {
                 playback.Source = source;
                 playback.Track.SourceNodeId = source.Id;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds one track's playback snapshot after its clips were replaced
+    /// outside the normal clip APIs (for example the offline bounce).
+    /// </summary>
+    public void RefreshTrack(string trackId)
+    {
+        lock (_gate)
+        {
+            if (_tracks.TryGetValue(trackId, out var playback))
+            {
+                playback.RefreshClips();
+                playback.RefreshAutomation();
+                PublishRenderState();
             }
         }
     }
@@ -1414,6 +1433,7 @@ public sealed partial class TimelineService : IDisposable
                 SourceOffsetSamples = midi ? 0 : clip.SourceOffsetSamples + leftLength,
                 Gain = clip.Gain,
                 PitchSemitones = clip.PitchSemitones,
+                Loop = clip.Loop,
                 FadeInSamples = 0,
                 FadeOutSamples = (int)Math.Min(clip.FadeOutSamples, rightLength),
                 IsMidi = midi,
@@ -1468,6 +1488,7 @@ public sealed partial class TimelineService : IDisposable
                 SourceOffsetSamples = clip.SourceOffsetSamples,
                 Gain = clip.Gain,
                 PitchSemitones = clip.PitchSemitones,
+                Loop = clip.Loop,
                 FadeInSamples = clip.FadeInSamples,
                 FadeOutSamples = clip.FadeOutSamples,
                 IsMidi = clip.IsMidi,
@@ -1593,6 +1614,7 @@ public sealed partial class TimelineService : IDisposable
 
             Remember();
             clip.StartSample = nextStart;
+            PublishRenderState();
             return true;
         }
     }
@@ -1633,6 +1655,11 @@ public sealed partial class TimelineService : IDisposable
             from.Track.Clips.Remove(clip);
             clip.StartSample = Math.Max(0, startSample);
             to.Track.Clips.Add(clip);
+            from.RefreshClips();
+            from.RefreshAutomation();
+            to.RefreshClips();
+            to.RefreshAutomation();
+            PublishRenderState();
             return true;
         }
     }
@@ -1822,6 +1849,8 @@ public sealed partial class TimelineService : IDisposable
             var snapshot = _undoHistory[^1];
             _undoHistory.RemoveAt(_undoHistory.Count - 1);
             _redoHistory.Add(CreateSnapshot(_project));
+            _historyMetadataBytes -= snapshot.MetadataBytes;
+            ReleaseProjectArrays(snapshot.Project);
             RestoreState(snapshot.Project);
             TrimHistory();
             return true;
@@ -1840,6 +1869,8 @@ public sealed partial class TimelineService : IDisposable
             var snapshot = _redoHistory[^1];
             _redoHistory.RemoveAt(_redoHistory.Count - 1);
             _undoHistory.Add(CreateSnapshot(_project));
+            _historyMetadataBytes -= snapshot.MetadataBytes;
+            ReleaseProjectArrays(snapshot.Project);
             RestoreState(snapshot.Project);
             TrimHistory();
             return true;
@@ -2380,11 +2411,7 @@ public sealed partial class TimelineService : IDisposable
         lock (_gate)
         {
             _playing = false;
-            foreach (var track in _tracks.Values)
-            {
-                track.ResetClipPlayback();
-                track.MidiGateOpen = false;
-            }
+            Interlocked.Increment(ref _resetGeneration);
         }
     }
 
@@ -2394,16 +2421,15 @@ public sealed partial class TimelineService : IDisposable
         {
             _seekGeneration++;
             _playheadSample = Math.Max(0, sample);
-            foreach (var track in _tracks.Values)
-            {
-                track.ResetClipPlayback();
-                track.MidiGateOpen = false;
-            }
             if (_project.LoopEndSample > _project.LoopStartSample &&
                 _playheadSample >= _project.LoopEndSample)
             {
                 _playheadSample = _project.LoopStartSample;
             }
+
+            // The render thread owns clip playback state; ask it to reset
+            // instead of mutating that state from this thread.
+            Interlocked.Increment(ref _resetGeneration);
         }
     }
 
@@ -2429,6 +2455,7 @@ public sealed partial class TimelineService : IDisposable
         }
 
         int seekGeneration = Volatile.Read(ref _seekGeneration);
+        long resetGeneration = Volatile.Read(ref _resetGeneration);
 
         TrackPlayback[] tracks;
         long position;
@@ -2441,6 +2468,16 @@ public sealed partial class TimelineService : IDisposable
         playing = _playing;
         loopStart = state.LoopStart;
         loopEnd = state.LoopEnd;
+
+        if (resetGeneration != _renderResetGeneration)
+        {
+            _renderResetGeneration = resetGeneration;
+            for (int i = 0; i < tracks.Length; i++)
+            {
+                tracks[i].ResetClipPlayback();
+                tracks[i].MidiGateOpen = false;
+            }
+        }
 
         long next = playing ? AdvancePosition(position, frames, loopStart, loopEnd) : position;
         bool anySolo = false;
@@ -2505,9 +2542,9 @@ public sealed partial class TimelineService : IDisposable
                     if (loopEnd > loopStart && cursor >= loopEnd)
                     {
                         cursor = loopStart;
-                        if (track.Track.GeneratorNodeId != null)
+                        if (track.Track.GeneratorNodeId is { } loopGeneratorId)
                         {
-                            MidiPanic?.Invoke();
+                            MidiTrackPanic?.Invoke(loopGeneratorId);
                         }
                     }
                 }
@@ -2861,9 +2898,29 @@ public sealed partial class TimelineService : IDisposable
             }
 
             Array.Sort(events, static (left, right) =>
-                left.SampleOffset.CompareTo(right.SampleOffset));
+            {
+                int byOffset = left.SampleOffset.CompareTo(right.SampleOffset);
+                if (byOffset != 0)
+                {
+                    return byOffset;
+                }
+
+                // At the same sample, release the old note before starting a
+                // new one, then controllers, then pitch bend.
+                return MidiSortRank(left.Status).CompareTo(MidiSortRank(right.Status));
+            });
             return events;
         }
+
+        private static int MidiSortRank(byte status) =>
+            (status & 0xF0) switch
+            {
+                0x80 => 0,
+                0x90 => 1,
+                0xB0 => 2,
+                0xE0 => 3,
+                _ => 4,
+            };
 
         public void ResetClipPlayback()
         {

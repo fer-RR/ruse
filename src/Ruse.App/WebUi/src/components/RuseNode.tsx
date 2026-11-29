@@ -1335,6 +1335,8 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
   const formatRateValue = data.sampleRate && data.sampleRate > 0 ? data.sampleRate : 48000;
   const formatBits = data.bitsPerSample ?? 32;
   const latency = data.kind === 'source' ? telemetry?.inputLatencyMs : data.kind === 'output' ? telemetry?.outputLatencyMs : undefined;
+  const captureLatency = data.kind === 'source' ? telemetry?.inputCaptureLatencyMs : undefined;
+  const bufferLatency = data.kind === 'source' ? telemetry?.inputBufferLatencyMs : undefined;
   const flowing = enabled && !invalid && active;
   const hasDiagnostics = Boolean(data.showDiagnostics && (data.kind === 'source' || data.kind === 'output'));
   const hasBadges = !enabled || data.faulted || recording || data.duplicateRisk || telemetry?.clipping ||
@@ -1443,6 +1445,12 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
           <span title={`${(formatRateValue / 1000).toFixed(1)} kHz / ${formatBits}-bit`}>{formatRate(formatRateValue)} / {formatBits}-bit</span>
           {typeof latency === 'number' && Number.isFinite(latency) && (
             <span title={t('Latency')}>{data.kind === 'source' ? 'IN' : 'OUT'} {latency.toFixed(1)} ms</span>
+          )}
+          {typeof captureLatency === 'number' && Number.isFinite(captureLatency) && (
+            <span title={t('Latency')}>CAP {captureLatency.toFixed(1)} ms</span>
+          )}
+          {typeof bufferLatency === 'number' && Number.isFinite(bufferLatency) && (
+            <span title={t('Latency')}>BUF {bufferLatency.toFixed(1)} ms</span>
           )}
           {data.kind === 'source' && telemetry?.inputResampling && telemetry.inputSampleRate && Math.abs(telemetry.inputSampleRate - 48000) > 1 && (
             <span title={`SRC ${telemetry.inputResamplerLatencyMs?.toFixed(1) ?? '0.0'} ms`}>

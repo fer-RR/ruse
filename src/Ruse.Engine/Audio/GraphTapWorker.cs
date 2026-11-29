@@ -17,7 +17,7 @@ internal sealed class GraphTapWorker : IDisposable
     private readonly int[] _dbTaps;
     private readonly int[] _loudnessTaps;
     private readonly int[] _noteTaps;
-    private readonly FloatRingBuffer _ring = new(SampleRate * Channels * 2);
+    private readonly FloatRingBuffer _ring = new(SampleRate * Channels * 2, Channels);
     private long _droppedFrames;
     private int _trimRequested;
     private readonly Thread _thread;

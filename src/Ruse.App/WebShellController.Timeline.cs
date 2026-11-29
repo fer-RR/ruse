@@ -15,6 +15,7 @@ internal sealed partial class WebShellController
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SourceNode> _generatorSources = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ModifierNode> _modifierNodes = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IVst3Processor[]> _timelineInstruments = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _timelineMidiChannels = new();
     private readonly System.Threading.Channels.Channel<TimelineAutomationWrite> _timelineAutomationQueue =
         System.Threading.Channels.Channel.CreateBounded<TimelineAutomationWrite>(
             new System.Threading.Channels.BoundedChannelOptions(256)
@@ -199,8 +200,8 @@ internal sealed partial class WebShellController
             return;
         }
 
-        int channelFilter = _nodes.TryGetValue(nodeId, out var entry)
-            ? entry.Vst3MidiChannel
+        int channelFilter = _timelineMidiChannels.TryGetValue(nodeId, out var channel)
+            ? channel
             : -1;
         for (int i = 0; i < count; i++)
         {
@@ -1011,12 +1012,14 @@ internal sealed partial class WebShellController
         _timelineCountInCancel = cancel;
         double bpm = TimelineMetronomeTempo();
         int beats = Math.Clamp(_timelineCountInBeats, 1, 16);
+        int denominator = _timeline?.Project.TimeSignatureDenominator ?? 4;
+        double beatMs = 60_000.0 / bpm * (4.0 / Math.Max(1, denominator));
         SetStatus($"Count-in: {beats} beats...");
         PublishTimeline(false);
         bool completed = false;
         try
         {
-            await Task.Delay((int)Math.Round(beats * 60_000.0 / bpm), cancel.Token)
+            await Task.Delay((int)Math.Round(beats * beatMs), cancel.Token)
                 .ConfigureAwait(true);
             completed = true;
         }

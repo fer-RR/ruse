@@ -1296,5 +1296,8 @@ export const ptBR: Record<string, string> = {
   "Local paths, email addresses, endpoint IDs, and quoted log names are redacted.": "Caminhos locais, e-mails, IDs de endpoint e nomes de log entre aspas são ocultados.",
   "The local LAN IP of network nodes is included; other IP addresses are redacted.": "O IP LAN local dos nós de rede é incluído; outros endereços IP são ocultados.",
   "Elevation sets the pass-by height; Air absorption removes more high frequencies as distance grows.": "A elevação define a altura da passagem; a absorção do ar remove mais agudos conforme a distância aumenta.",
-  "Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.": "A elevação define a altura da passagem. O 3D livre usa posição/velocidade; a absorção do ar remove mais agudos conforme a distância aumenta."
+  "Elevation sets the pass-by height. Free 3D uses Position/Velocity; Air absorption removes more high frequencies as distance grows.": "A elevação define a altura da passagem. O 3D livre usa posição/velocidade; a absorção do ar remove mais agudos conforme a distância aumenta.",
+  "Automation point": "Ponto de automação",
+  "Delete point": "Excluir ponto",
+  "Delete automation lane": "Excluir faixa de automação"
 };

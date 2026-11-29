@@ -1183,19 +1183,57 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             }
         }
 
+        // Join the worker before freeing the transport it may be using. A worker
+        // blocked in a host call only exits once the host is gone, so kill the
+        // child before the final join.
+        bool audioStopped = true;
+        try
+        {
+            audioStopped = _audioThread == null || _audioThread.Join(500);
+        }
+        catch
+        {
+        }
+
+        if (!audioStopped)
+        {
+            try
+            {
+                if (_process is { HasExited: false })
+                {
+                    _process.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                audioStopped = _audioThread == null || _audioThread.Join(1000);
+            }
+            catch
+            {
+            }
+        }
+
+        if (!audioStopped)
+        {
+            // Freeing shared memory under a live worker could crash the
+            // process; leak this instance's transport instead.
+            AppLog.Warning(
+                $"The isolated VST3 '{PluginName}' audio worker did not stop; leaving its transport allocated.");
+            _process?.Dispose();
+            _process = null;
+            return;
+        }
+
         _audioPipe?.Dispose();
         _controlPipe?.Dispose();
         _audioPipe = null;
         _controlPipe = null;
         _sharedAudio?.Dispose();
         _sharedAudio = null;
-        try
-        {
-            _audioThread?.Join(250);
-        }
-        catch
-        {
-        }
 
         try
         {

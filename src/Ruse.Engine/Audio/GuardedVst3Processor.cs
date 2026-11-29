@@ -117,10 +117,22 @@ internal sealed class GuardedVst3Processor : IVst3Processor
         }
 
         int validSamples = frames * Channels;
+        long epoch = Volatile.Read(ref _epoch);
+
+        // Stage this block's dry input before the previous output replaces
+        // samples, otherwise the plugin would process its own output.
+        AudioSlot? pending = RentSlot();
+        if (pending != null)
+        {
+            samples[..validSamples].CopyTo(pending.Samples);
+            pending.Frames = frames;
+            pending.Epoch = epoch;
+        }
+
         AudioSlot? ready = Interlocked.Exchange(ref _ready, null);
         if (ready != null)
         {
-            if (ready.Epoch == Volatile.Read(ref _epoch))
+            if (ready.Epoch == epoch)
             {
                 int readySamples = Math.Min(validSamples, ready.Frames * Channels);
                 ready.Samples.AsSpan(0, readySamples).CopyTo(samples);
@@ -133,15 +145,10 @@ internal sealed class GuardedVst3Processor : IVst3Processor
             ReturnSlot(ready);
         }
 
-        AudioSlot? pending = RentSlot();
         if (pending == null)
         {
             return;
         }
-
-        samples[..validSamples].CopyTo(pending.Samples);
-        pending.Frames = frames;
-        pending.Epoch = Volatile.Read(ref _epoch);
 
         AudioSlot? dropped = Interlocked.Exchange(ref _pending, pending);
         if (dropped != null)

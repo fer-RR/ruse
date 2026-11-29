@@ -118,7 +118,11 @@ internal static class TtsModels
         return Enumerable.Range(1, count).Select(index => $"{prefix} {index}").ToArray();
     }
     
-    public static string DefaultId => All[0].Id;
+    /// <summary>
+    /// Kokoro is the default because its wrapper is MIT and its model is
+    /// Apache-2.0. Supertonic (OpenRAIL) stays available as an opt-in.
+    /// </summary>
+    public static string DefaultId => "kokoro-streaming";
     public static string Root => Path.Combine(ModelStorage.Root, "tts");
 
     public static TtsModel? Find(string? id) =>

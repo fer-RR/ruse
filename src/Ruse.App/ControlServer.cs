@@ -23,6 +23,7 @@ namespace Ruse.App;
 internal sealed class ControlServer : IDisposable
 {
     private const int ApiVersion = 1;
+    private const int MaxControlMessageBytes = 64 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly JsonSerializerOptions DiscoveryJson = new(JsonSerializerDefaults.Web)
     {
@@ -108,14 +109,21 @@ internal sealed class ControlServer : IDisposable
                 return;
             }
 
+            string client = context.Connection.RemoteIpAddress?.ToString() ?? "loopback";
             if (!IsAuthorized(context))
             {
+                if (!AllowRequest($"unauth:{client}", 60))
+                {
+                    context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                    await context.Response.WriteAsJsonAsync(new { error = "Too many control requests. Try again shortly." });
+                    return;
+                }
+
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
             }
 
-            string client = context.Connection.RemoteIpAddress?.ToString() ?? "loopback";
-            if (!AllowRequest(client))
+            if (!AllowRequest($"auth:{client}:{AuthFingerprint(context)}"))
             {
                 context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
                 await context.Response.WriteAsJsonAsync(new { error = "Too many control requests. Try again shortly." });
@@ -324,6 +332,22 @@ internal sealed class ControlServer : IDisposable
                 continue;
             }
 
+            if (stream.Length + result.Count > MaxControlMessageBytes)
+            {
+                try
+                {
+                    await socket.CloseOutputAsync(
+                        WebSocketCloseStatus.MessageTooBig,
+                        "Control message too large.",
+                        CancellationToken.None);
+                }
+                catch
+                {
+                }
+
+                return null;
+            }
+
             stream.Write(buffer, 0, result.Count);
             if (result.EndOfMessage)
             {
@@ -387,9 +411,26 @@ internal sealed class ControlServer : IDisposable
                CryptographicOperations.FixedTimeEquals(provided, expected);
     }
 
-    private bool AllowRequest(string client)
+    private static string AuthFingerprint(HttpContext context)
     {
-        var counter = _rate.GetOrAdd(client, static _ => new RateCounter());
+        string auth = context.Request.Headers.Authorization.ToString();
+        if (string.IsNullOrEmpty(auth))
+        {
+            auth = context.Request.Query["token"].ToString();
+        }
+
+        if (auth.Length == 0)
+        {
+            return "none";
+        }
+
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(auth));
+        return Convert.ToHexString(hash)[..16];
+    }
+
+    private bool AllowRequest(string key, int limit = 600)
+    {
+        var counter = _rate.GetOrAdd(key, static _ => new RateCounter());
         lock (counter.Gate)
         {
             long now = Environment.TickCount64;
@@ -399,7 +440,7 @@ internal sealed class ControlServer : IDisposable
                 counter.Count = 0;
             }
 
-            if (counter.Count >= 600)
+            if (counter.Count >= limit)
             {
                 return false;
             }

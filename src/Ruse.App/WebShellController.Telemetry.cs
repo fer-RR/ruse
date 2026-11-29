@@ -102,7 +102,11 @@ internal sealed partial class WebShellController
                 }
                 if (_settings.ShowDiagnostics)
                 {
-                    meter.InputLatencyMs = Finite(entry.Source.CaptureLatencyMs + entry.Source.BufferedMs);
+                    double captureMs = Finite(entry.Source.CaptureLatencyMs);
+                    double bufferMs = Finite(entry.Source.BufferedMs);
+                    meter.InputCaptureLatencyMs = captureMs;
+                    meter.InputBufferLatencyMs = bufferMs;
+                    meter.InputLatencyMs = captureMs + bufferMs;
                     meter.InputResamplerLatencyMs = Finite(entry.Source.ResamplerLatencyMs);
                 }
             }

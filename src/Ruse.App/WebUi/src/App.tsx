@@ -111,8 +111,15 @@ export default function App() {
       .then(() => {
         if (!cancelled) setLanguageReady(true);
       })
-      .catch(() => {
-        if (!cancelled) setLanguageReady(true);
+      .catch(async () => {
+        if (cancelled) return;
+        try {
+          await ensureLanguage(language);
+          if (!cancelled) setLanguageReady(true);
+        } catch {
+          // Fall back to English for this session; switching languages retries.
+          if (!cancelled) setLanguageReady(true);
+        }
       });
 
     return () => {

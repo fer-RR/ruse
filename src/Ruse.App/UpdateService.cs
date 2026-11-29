@@ -526,6 +526,15 @@ internal sealed class UpdateService : IDisposable
         response.EnsureSuccessStatusCode();
         long total = response.Content.Headers.ContentLength ?? expectedSize;
 
+        const long maxDownloadBytes = 2L * 1024 * 1024 * 1024;
+        long cap = expectedSize > 0
+            ? Math.Min(maxDownloadBytes, expectedSize + (1024 * 1024))
+            : 1024 * 1024;
+        if (total > cap)
+        {
+            throw new InvalidDataException("The update download is larger than expected.");
+        }
+
         await using Stream input = await response.Content.ReadAsStreamAsync(cancellationToken);
         await using var output = new FileStream(
             path, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true);
@@ -537,6 +546,10 @@ internal sealed class UpdateService : IDisposable
         {
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             downloaded += read;
+            if (downloaded > cap)
+            {
+                throw new InvalidDataException("The update download exceeded its expected size.");
+            }
             if (!reportProgress)
             {
                 continue;
@@ -560,6 +573,11 @@ internal sealed class UpdateService : IDisposable
                     ? Math.Clamp((double)snapshotBytes / snapshotTotal, 0, 1)
                     : 0;
             });
+        }
+
+        if (expectedSize > 0 && downloaded != expectedSize)
+        {
+            throw new InvalidDataException("The update download was incomplete.");
         }
     }
 

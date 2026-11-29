@@ -12,7 +12,8 @@ public readonly record struct Vst3MidiEvent(
 /// <summary>
 /// Two single-producer/single-consumer rings: one fed by the render thread
 /// (timeline playback and panics) and one by UI/device threads. This keeps the
-/// audio path lock-free while allowing multiple producers on the UI side.
+/// audio path lock-free; UI producers are serialized with a small lock because
+/// several device/UI paths can enqueue at once.
 /// </summary>
 internal sealed class Vst3MidiQueue
 {
@@ -21,10 +22,17 @@ internal sealed class Vst3MidiQueue
 
     private readonly Ring _realtime = new(Capacity);
     private readonly Ring _ui = new(Capacity);
+    private readonly object _uiGate = new();
 
     public int Dropped => _realtime.Dropped + _ui.Dropped;
 
-    public bool TryWrite(Vst3MidiEvent value) => _ui.TryWrite(value);
+    public bool TryWrite(Vst3MidiEvent value)
+    {
+        lock (_uiGate)
+        {
+            return _ui.TryWrite(value);
+        }
+    }
 
     public bool TryWriteRealtime(Vst3MidiEvent value) => _realtime.TryWrite(value);
 

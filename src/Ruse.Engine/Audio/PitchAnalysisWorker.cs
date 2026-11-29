@@ -11,7 +11,7 @@ internal sealed class PitchAnalysisWorker : IDisposable
     private const int MaxBlockFrames = 480;
     private const int StaleMs = 250;
 
-    private readonly FloatRingBuffer _ring = new(SampleRate * 2 * 2);
+    private readonly FloatRingBuffer _ring = new(SampleRate * 2 * 2, 2);
     private readonly AutoResetEvent _signal = new(false);
     private readonly Thread _thread;
     private readonly object _trackerLock = new();

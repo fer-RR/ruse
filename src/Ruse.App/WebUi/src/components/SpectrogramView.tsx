@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
+import { useElementVisible } from '../hooks/useElementVisible';
 import { SpectrogramGlRenderer } from '../spectrogramGl';
 import { base64ToBytes } from '../spectrogramCodec';
 
@@ -184,6 +185,7 @@ export default function SpectrogramView({
 }) {
   const { t, language } = useI18n();
   const ref = useRef<HTMLCanvasElement>(null);
+  const visible = useElementVisible(ref);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const overlayLanguageRef = useRef<string>('');
@@ -224,6 +226,7 @@ export default function SpectrogramView({
   }, []);
 
   useEffect(() => {
+    if (!visible) return;
     const canvas = ref.current;
     const context = canvas?.getContext('2d');
     if (!canvas || !context) return;
@@ -349,7 +352,7 @@ export default function SpectrogramView({
     if (axisRef.current) {
       context.drawImage(axisRef.current, 0, 0);
     }
-  }, [data, newColumns, totalColumns, full, capacity, bands, language, t, floor, ceiling, contrast, palette]);
+  }, [data, newColumns, totalColumns, full, capacity, bands, language, t, floor, ceiling, contrast, palette, visible]);
 
   const seconds = windowSeconds && Number.isFinite(windowSeconds)
     ? windowSeconds

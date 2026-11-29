@@ -28,10 +28,13 @@ internal static class ChatSelfTest
                 !host.IsOwnedByAnotherNode("host-node"));
             Check("host rejects another node while active",
                 host.IsOwnedByAnotherNode("guest-node"));
-            Check("host exposes a six-digit code",
-                hostState.PairCode.Length == 6 && hostState.PairCode.All(char.IsDigit));
+            Check("host exposes a long pairing code",
+                hostState.PairCode.Length == 12 &&
+                hostState.PairCode.All(ch => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".Contains(ch)));
 
-            string wrongCode = hostState.PairCode == "000000" ? "000001" : "000000";
+            string wrongCode = hostState.PairCode == "AAAAAAAAAAAA"
+                ? "BBBBBBBBBBBB"
+                : "AAAAAAAAAAAA";
             wrong.Join("Wrong", "127.0.0.1", hostState.Port, wrongCode);
             ChatStateDto wrongState = WaitFor(
                 wrong, state => !state.Active && state.Error != null, "wrong pairing code");

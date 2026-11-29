@@ -151,6 +151,19 @@ public sealed class AudioGraph : IDisposable
         }
     }
 
+    /// <summary>Runs a graph mutation and returns its result under the same lock.</summary>
+    public T WithEngineLock<T>(Func<T> action)
+    {
+        if (_engine != null)
+        {
+            T result = default!;
+            _engine.RunExclusive(() => result = action());
+            return result;
+        }
+
+        return action();
+    }
+
     /// <summary>Sources wired directly to an output.</summary>
     internal IEnumerable<SourceNode> DirectSources(OutputNode output) =>
         _directLinks.TryGetValue(output, out var links) ? links : Enumerable.Empty<SourceNode>();
@@ -158,7 +171,7 @@ public sealed class AudioGraph : IDisposable
     public OutputNode AddOutput(MMDevice device)
     {
         var node = new OutputNode(device);
-        Outputs.Add(node);
+        WithEngineLock(() => Outputs.Add(node));
         return node;
     }
 
@@ -166,7 +179,7 @@ public sealed class AudioGraph : IDisposable
     public OutputNode AddOutputForTest(Action<float[], int> sink)
     {
         var node = OutputNode.CreateForTest(sink);
-        Outputs.Add(node);
+        WithEngineLock(() => Outputs.Add(node));
         return node;
     }
 
@@ -174,7 +187,7 @@ public sealed class AudioGraph : IDisposable
     public OutputNode AddOutputForFile(string path, AudioFileFormat format)
     {
         var node = OutputNode.CreateForFile(path, format);
-        Outputs.Add(node);
+        WithEngineLock(() => Outputs.Add(node));
         return node;
     }
 
@@ -225,12 +238,12 @@ public sealed class AudioGraph : IDisposable
 
     public void AddSource(SourceNode source)
     {
-        Sources.Add(source);
+        WithEngineLock(() => Sources.Add(source));
     }
 
     public void AddModifier(ModifierNode modifier)
     {
-        Modifiers.Add(modifier);
+        WithEngineLock(() => Modifiers.Add(modifier));
     }
 
     public void RemoveModifier(ModifierNode modifier, bool invalidateEngine = true)

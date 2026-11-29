@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.IO;
+using Ruse.App.Audio;
 using Ruse.App.Diagnostics;
 
 namespace Ruse.App;
@@ -104,9 +105,10 @@ internal sealed partial class WebShellController
         Directory.CreateDirectory(directory);
         int imported = 0;
         int skipped = 0;
-        foreach (string path in paths)
+        foreach (string rawPath in paths)
         {
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || !IsSampleAudio(path))
+            if (!TrustedPath.TryNormalize(rawPath, out string path) ||
+                !File.Exists(path) || !IsSampleAudio(path))
             {
                 skipped++;
                 continue;

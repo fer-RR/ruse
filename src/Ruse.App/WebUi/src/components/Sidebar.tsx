@@ -112,9 +112,7 @@ const LibraryItem = memo(function LibraryItem({ item, name, onAdd, onEdit, onRen
   return (
     <div
       className={`library-item item-${item.kind} ${item.kind === 'input' && item.virtual ? 'item-virtual-bus' : ''} ${active ? 'flowing' : ''} ${hidden ? 'library-item-hidden' : ''}`}
-      role="button"
-      tabIndex={onCanvas ? -1 : 0}
-      aria-disabled={onCanvas || undefined}
+      role="group"
       aria-label={`${name}. ${t(item.subtitle)}`}
       title={onCanvas
         ? t('Already on the canvas')
@@ -133,13 +131,6 @@ const LibraryItem = memo(function LibraryItem({ item, name, onAdd, onEdit, onRen
         if (onCanvas) return;
         if ((event.target as HTMLElement).closest('button')) return;
         onAdd(item);
-      }}
-      onKeyDown={event => {
-        if (event.target !== event.currentTarget) return;
-        if (!onCanvas && (event.key === 'Enter' || event.key === ' ')) {
-          event.preventDefault();
-          onAdd(item);
-        }
       }}
     >
       <span className="library-icon"><ItemIcon item={item} /></span>

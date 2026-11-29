@@ -15,12 +15,19 @@ public sealed class FloatRingBuffer
 {
     private readonly float[] _buffer;
     private readonly int _capacityFloats;
+    private readonly int _frameFloats;
     private int _writePos;
     private int _readPos;
 
-    public FloatRingBuffer(int capacityFloats)
+    /// <param name="frameFloats">
+    /// Interleaved frame width. Reads, writes and skips are rounded down to a
+    /// whole frame so an overflow can never leave the channel order shifted.
+    /// </param>
+    public FloatRingBuffer(int capacityFloats, int frameFloats = 1)
     {
-        _capacityFloats = Math.Max(1024, capacityFloats);
+        _frameFloats = Math.Max(1, frameFloats);
+        _capacityFloats = Math.Max(Math.Max(1024, _frameFloats), capacityFloats);
+        _capacityFloats -= _capacityFloats % _frameFloats;
         _buffer = new float[_capacityFloats];
     }
 
@@ -64,6 +71,12 @@ public sealed class FloatRingBuffer
         }
 
         int len = Math.Min(data.Length, free);
+        len -= len % _frameFloats;
+        if (len <= 0)
+        {
+            return 0;
+        }
+
         int first = Math.Min(len, _capacityFloats - write);
         data[..first].CopyTo(_buffer.AsSpan(write, first));
         if (len > first)
@@ -95,7 +108,8 @@ public sealed class FloatRingBuffer
         }
 
         int toRead = Math.Min(available, destination.Length);
-        if (toRead == 0)
+        toRead -= toRead % _frameFloats;
+        if (toRead <= 0)
         {
             return 0;
         }
@@ -143,6 +157,12 @@ public sealed class FloatRingBuffer
         }
 
         int skipped = Math.Min(count, available);
+        skipped -= skipped % _frameFloats;
+        if (skipped <= 0)
+        {
+            return 0;
+        }
+
         int next = read + skipped;
         if (next >= _capacityFloats)
         {

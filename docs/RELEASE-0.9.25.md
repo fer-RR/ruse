@@ -142,6 +142,15 @@ lands a large performance, reliability and accessibility pass.
 - The noise profile shows Clear when only a profile name is present.
 - The hearing profile wording, reset and clear behaviour were corrected.
 
+## Packaging and project
+
+- Removed the test-only Silero VAD speech sample from the published package; the
+  self-test now uses a synthetic frame.
+- Added `PRIVACY.md`, `docs/CODE-SIGNING.md`, product/version metadata for all
+  projects, and a GitHub Actions release workflow prepared for SignPath
+  Foundation signing.
+- Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
 ## Validation
 
 - 0-warning build.

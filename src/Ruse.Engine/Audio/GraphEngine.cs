@@ -171,9 +171,10 @@ internal sealed class GraphEngine : IDisposable
     /// </param>
     internal void Invalidate(Action? afterDrain = null)
     {
-        // Callers that already hold the render lock (for example a mutation
-        // wrapped in RunExclusive) must compile in place.
-        if (Monitor.IsEntered(_sync))
+        // Compile under the same lock that serializes graph mutations. The
+        // renderer never takes this lock; it only leases the published
+        // snapshot, so this does not block audio.
+        lock (_sync)
         {
             if (_running)
             {
@@ -183,50 +184,7 @@ internal sealed class GraphEngine : IDisposable
             {
                 afterDrain?.Invoke();
             }
-
-            return;
         }
-
-        if (!_running)
-        {
-            afterDrain?.Invoke();
-            return;
-        }
-
-        CompiledGraph next;
-        try
-        {
-            next = new CompiledGraph(_graph, _wakeCallback, AudioEngineConfig.BlockFrames);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("The graph renderer could not build the processing graph.", ex);
-            RetireAfterFailedCompile(afterDrain);
-            return;
-        }
-
-        CompiledGraph? old;
-        lock (_sync)
-        {
-            if (!_running)
-            {
-                next.Dispose();
-                afterDrain?.Invoke();
-                return;
-            }
-
-            old = _compiled;
-            _compiled = next;
-            _wake.Set();
-        }
-
-        if (old == null)
-        {
-            afterDrain?.Invoke();
-            return;
-        }
-
-        RetireCompiled(old, afterDrain);
     }
 
     private static void RetireCompiled(CompiledGraph graph, Action? afterDrain)

@@ -45,6 +45,33 @@ function isGraphNode(value: unknown): boolean {
     Array.isArray(value.parameters);
 }
 
+function isGraphWarning(value: unknown): boolean {
+  return isRecord(value) &&
+    isString(value.message) &&
+    isString(value.severity) &&
+    (value.sourceId === undefined || isString(value.sourceId)) &&
+    (value.outputId === undefined || isString(value.outputId)) &&
+    (value.deviceName === undefined || isString(value.deviceName));
+}
+
+function isFrame(value: unknown): boolean {
+  return isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isFiniteNumber(value.x) &&
+    isFiniteNumber(value.y) &&
+    isFiniteNumber(value.width) &&
+    isFiniteNumber(value.height);
+}
+
+function isMarker(value: unknown): boolean {
+  return isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isFiniteNumber(value.startSample) &&
+    isFiniteNumber(value.endSample);
+}
+
 function isGraphLink(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return isString(value.id) &&
@@ -58,6 +85,8 @@ export function isGraphSnapshot(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return isArrayOf(value.nodes, isGraphNode) &&
     isArrayOf(value.links, isGraphLink) &&
+    (value.warnings == null || isArrayOf(value.warnings, isGraphWarning)) &&
+    (value.frames == null || isArrayOf(value.frames, isFrame)) &&
     typeof value.running === 'boolean';
 }
 
@@ -88,7 +117,7 @@ export function isTimelineState(value: unknown): boolean {
   return isFiniteNumber(project.sampleRate) &&
     isFiniteNumber(project.tempo) &&
     isArrayOf(project.tracks, isTimelineTrack) &&
-    Array.isArray(project.markers) &&
+    (project.markers == null || isArrayOf(project.markers, isMarker)) &&
     isFiniteNumber(value.playheadSample) &&
     typeof value.playing === 'boolean' &&
     isFiniteNumber(value.sampleRate);
@@ -127,7 +156,45 @@ export function isSettingsModel(value: unknown): boolean {
 }
 
 export function isTelemetrySnapshot(value: unknown): boolean {
+  if (!isRecord(value) || typeof value.running !== 'boolean' || !isRecord(value.meters)) {
+    return false;
+  }
+
+  for (const meter of Object.values(value.meters)) {
+    if (!isRecord(meter)) return false;
+    if (meter.level != null && !isFiniteNumber(meter.level)) return false;
+    if (meter.spectrum != null && !isArrayOf(meter.spectrum, isFiniteNumber)) return false;
+    if (meter.waveform != null && !isArrayOf(meter.waveform, isFiniteNumber)) return false;
+    if (meter.spectrogram != null &&
+        (!isString(meter.spectrogram) || meter.spectrogram.length > 16_000_000)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function isChatMessage(value: unknown): boolean {
   return isRecord(value) &&
-    typeof value.running === 'boolean' &&
-    isRecord(value.meters);
+    isString(value.id) &&
+    isString(value.sender) &&
+    isString(value.text) &&
+    isString(value.sentAt) &&
+    typeof value.mine === 'boolean';
+}
+
+export function isChatState(value: unknown): boolean {
+  return isRecord(value) &&
+    typeof value.active === 'boolean' &&
+    typeof value.hosting === 'boolean' &&
+    typeof value.connected === 'boolean' &&
+    isString(value.mode) &&
+    isString(value.ownerNodeId) &&
+    isString(value.localName) &&
+    isString(value.peerName) &&
+    isString(value.pairCode) &&
+    isString(value.hostAddress) &&
+    isFiniteNumber(value.port) &&
+    (value.error === undefined || value.error === null || isString(value.error)) &&
+    isArrayOf(value.messages, isChatMessage);
 }

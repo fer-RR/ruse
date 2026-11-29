@@ -15,11 +15,12 @@ if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
 }
 
 $project = Join-Path $repo "src\Ruse.App\Ruse.App.csproj"
+$propsPath = Join-Path $repo "Directory.Build.props"
 
-[xml]$projectXml = Get-Content -LiteralPath $project
-$version = @($projectXml.Project.PropertyGroup.Version | Where-Object { $_ }) | Select-Object -First 1
+[xml]$propsXml = Get-Content -LiteralPath $propsPath
+$version = @($propsXml.Project.PropertyGroup.RuseVersion | Where-Object { $_ }) | Select-Object -First 1
 if ([string]::IsNullOrWhiteSpace($version)) {
-    throw "Could not read the project version."
+    throw "Could not read RuseVersion from Directory.Build.props."
 }
 
 $stage = Join-Path $env:TEMP ("ruse-package-" + [Guid]::NewGuid().ToString("N"))
@@ -66,13 +67,52 @@ try {
         "vcruntime140.dll", "vcruntime140_1.dll", "vcruntime140_threads.dll"
     )
     $vcSource = $null
-    $vcRedistRoot = "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC"
-    if (Test-Path -LiteralPath $vcRedistRoot) {
-        $vcSource = Get-ChildItem -LiteralPath $vcRedistRoot -Directory |
+    function Find-VcCrtSource([string]$root) {
+        if ([string]::IsNullOrWhiteSpace($root) -or -not (Test-Path -LiteralPath $root)) {
+            return $null
+        }
+
+        $direct = Join-Path $root "x64"
+        if (Test-Path -LiteralPath $direct) {
+            $hit = Get-ChildItem -LiteralPath $direct -Directory -Filter "Microsoft.VC*.CRT" |
+                Select-Object -First 1
+            if ($hit) { return $hit.FullName }
+        }
+
+        $msvc = Join-Path $root "MSVC"
+        if (Test-Path -LiteralPath $msvc) { $root = $msvc }
+
+        return Get-ChildItem -LiteralPath $root -Directory |
             Sort-Object Name -Descending |
-            ForEach-Object { Join-Path $_.FullName "x64\Microsoft.VC145.CRT" } |
-            Where-Object { Test-Path -LiteralPath $_ } |
+            ForEach-Object {
+                $x64 = Join-Path $_.FullName "x64"
+                if (Test-Path -LiteralPath $x64) {
+                    Get-ChildItem -LiteralPath $x64 -Directory -Filter "Microsoft.VC*.CRT" |
+                        Select-Object -First 1 -ExpandProperty FullName
+                }
+            } |
+            Where-Object { $_ } |
             Select-Object -First 1
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:VCToolsRedistDir)) {
+        $vcSource = Find-VcCrtSource $env:VCToolsRedistDir
+    }
+
+    if ($null -eq $vcSource) {
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+        if (Test-Path -LiteralPath $vswhere) {
+            $vsInstall = @(& $vswhere -latest -products * -property installationPath |
+                Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+                Select-Object -First 1)
+            if ($vsInstall.Count -gt 0) {
+                $vcSource = Find-VcCrtSource (Join-Path $vsInstall[0] "VC\Redist\MSVC")
+            }
+        }
+    }
+
+    if ($null -eq $vcSource) {
+        $vcSource = Find-VcCrtSource "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC"
     }
 
     if ($null -eq $vcSource) {
@@ -116,6 +156,11 @@ try {
     $ttsProject = Join-Path $repo "src\Ruse.TtsHost\Ruse.TtsHost.csproj"
     if (Test-Path -LiteralPath $ttsProject) {
         $ttsDir = Join-Path $appDir "tts-host"
+        dotnet restore $ttsProject -r $Runtime --nologo -v q
+        if ($LASTEXITCODE -ne 0) {
+            throw "TTS host restore failed."
+        }
+
         dotnet publish $ttsProject -c $Configuration -r $Runtime --self-contained true -o $ttsDir --nologo -v q
         if ($LASTEXITCODE -ne 0) {
             throw "TTS host publish failed."
@@ -133,7 +178,7 @@ try {
         Move-Item -LiteralPath $culture.FullName -Destination (Join-Path $localizationDir $culture.Name)
     }
 
-    foreach ($document in @("README.md", "README.pt-BR.md", "LICENSE", "THIRD-PARTY-NOTICES.md")) {
+    foreach ($document in @("README.md", "README.pt-BR.md", "LICENSE", "THIRD-PARTY-NOTICES.md", "PRIVACY.md")) {
         $source = Join-Path $repo $document
         if (Test-Path -LiteralPath $source) {
             Copy-Item -LiteralPath $source -Destination (Join-Path $stage $document)
@@ -142,7 +187,7 @@ try {
 
     $docsDir = Join-Path $stage "docs"
     New-Item -ItemType Directory -Force -Path $docsDir | Out-Null
-    foreach ($document in @("BACKLOG.md", "CONTROL-API.md")) {
+    foreach ($document in @("BACKLOG.md", "CONTROL-API.md", "CODE-SIGNING.md")) {
         $source = Join-Path $repo "docs\$document"
         if (Test-Path -LiteralPath $source) {
             Copy-Item -LiteralPath $source -Destination (Join-Path $docsDir $document)
@@ -170,7 +215,7 @@ try {
     Write-Host ""
     Write-Host "Package: $zipPath" -ForegroundColor Green
     Write-Host "SHA-256: $hash" -ForegroundColor Green
-    Write-Host "Layout:  Ruse\Ruse.exe, Ruse\Localization\<culture>, README.md, LICENSE, THIRD-PARTY-NOTICES.md, LICENSES\, docs\"
+    Write-Host "Layout:  Ruse\Ruse.exe, Ruse\Localization\<culture>, README.md, LICENSE, THIRD-PARTY-NOTICES.md, PRIVACY.md, LICENSES\, docs\"
 }
 finally {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue

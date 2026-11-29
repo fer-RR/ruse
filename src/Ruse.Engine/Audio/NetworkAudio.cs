@@ -318,7 +318,8 @@ public sealed class NetworkPcmCapture : IDisposable
 {
     private readonly int _port;
     private int _targetBufferMs;
-    private readonly FloatRingBuffer _ring = new(NetworkPcm.SampleRate * NetworkPcm.Channels * 2);
+    private readonly FloatRingBuffer _ring = new(
+        NetworkPcm.SampleRate * NetworkPcm.Channels * 2, NetworkPcm.Channels);
     private readonly float[] _samples = new float[NetworkPcm.BlockFrames * NetworkPcm.Channels];
     private readonly float[] _decode = new float[NetworkPcm.BlockFrames * NetworkPcm.Channels];
     private readonly byte[] _bytes = new byte[NetworkPcm.BlockFrames * NetworkPcm.Channels * sizeof(float)];
@@ -673,6 +674,9 @@ public sealed class NetworkPcmCapture : IDisposable
             {
                 _targetBufferMs = Math.Min(250, _targetBufferMs + 10);
                 _lastBufferAdjustTick = now;
+                // The pump only honors the target while re-priming; without
+                // this it would keep draining at the old cushion and underrun.
+                _primed = false;
             }
         }
         else if (_targetBufferMs > NetworkPcm.DefaultBufferMs &&
@@ -727,6 +731,7 @@ public sealed class NetworkPcmCapture : IDisposable
             {
                 Array.Clear(_samples, read, _samples.Length - read);
                 Interlocked.Increment(ref _underruns);
+                _primed = false;
             }
 
             Emit(_samples, NetworkPcm.BlockFrames);

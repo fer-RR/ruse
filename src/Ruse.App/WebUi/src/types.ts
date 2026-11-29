@@ -441,6 +441,8 @@ export interface NodeTelemetry {
   noteConfidence?: number;
   noteActive?: boolean;
   inputLatencyMs?: number;
+  inputCaptureLatencyMs?: number;
+  inputBufferLatencyMs?: number;
   outputLatencyMs?: number;
   inputSampleRate?: number;
   inputResampling?: boolean;

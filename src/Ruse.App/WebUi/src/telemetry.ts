@@ -62,6 +62,8 @@ export function sameNode(a: NodeTelemetry | undefined, b: NodeTelemetry | undefi
     a.noteConfidence === b.noteConfidence &&
     a.noteActive === b.noteActive &&
     a.inputLatencyMs === b.inputLatencyMs &&
+    a.inputCaptureLatencyMs === b.inputCaptureLatencyMs &&
+    a.inputBufferLatencyMs === b.inputBufferLatencyMs &&
     a.outputLatencyMs === b.outputLatencyMs &&
     a.inputSampleRate === b.inputSampleRate &&
     a.inputResampling === b.inputResampling &&
@@ -137,7 +139,23 @@ function sameDiagnostics(a?: DiagnosticInfo | null, b?: DiagnosticInfo | null): 
     a.outputBufferedMs === b.outputBufferedMs &&
     a.endpointLatencyMs === b.endpointLatencyMs &&
     a.engineQueueMs === b.engineQueueMs &&
-    a.chainLatencyMs === b.chainLatencyMs;
+    a.chainLatencyMs === b.chainLatencyMs &&
+    a.shortReadFrames === b.shortReadFrames &&
+    a.outputUnderruns === b.outputUnderruns &&
+    a.endpointStarvedFrames === b.endpointStarvedFrames &&
+    a.endpointStarvedReads === b.endpointStarvedReads &&
+    a.endpointDroppedFrames === b.endpointDroppedFrames &&
+    a.tapDroppedFrames === b.tapDroppedFrames &&
+    a.nativeSkippedFrames === b.nativeSkippedFrames &&
+    a.renderAllocatedBytes === b.renderAllocatedBytes &&
+    a.captureAllocatedBytes === b.captureAllocatedBytes &&
+    a.lowLatency === b.lowLatency &&
+    a.telemetryMs === b.telemetryMs &&
+    a.audioFormat === b.audioFormat &&
+    a.gpuAvailable === b.gpuAvailable &&
+    a.gpuDeviceName === b.gpuDeviceName &&
+    a.gpuStatusError === b.gpuStatusError &&
+    a.gpuFallbackReason === b.gpuFallbackReason;
 }
 
 function sameSnapshot(a: TelemetrySnapshot, b: TelemetrySnapshot): boolean {
@@ -165,25 +183,29 @@ export function publishTelemetry(next: TelemetrySnapshot): void {
   const previous = snapshot;
   let meters: Record<string, NodeTelemetry> | null = null;
   for (const [id, meter] of Object.entries(next.meters)) {
-    const merged = mergeNodeText(previous.meters[id], meter);
-    if (merged !== meter) {
+    const prior = previous.meters[id];
+    const merged = mergeNodeText(prior, meter);
+    const candidate = prior && merged !== prior && sameNode(prior, merged) ? prior : merged;
+    if (candidate !== meter) {
       meters ??= { ...next.meters };
-      meters[id] = merged;
+      meters[id] = candidate;
     }
   }
   if (meters) next = { ...next, meters };
-  const changed = !sameSnapshot(previous, next);
-  snapshot = next;
 
-  const ids = new Set([...Object.keys(previous.meters), ...Object.keys(next.meters)]);
+  const changed = !sameSnapshot(previous, next);
+  const current = changed ? next : previous;
+  snapshot = current;
+
+  const ids = new Set([...Object.keys(previous.meters), ...Object.keys(current.meters)]);
   for (const id of ids) {
-    if (!sameNode(previous.meters[id], next.meters[id])) {
+    if (!sameNode(previous.meters[id], current.meters[id])) {
       for (const listener of nodeListeners.get(id) ?? []) listener();
     }
   }
 
   const activeIds = new Set<string>();
-  for (const [id, meter] of Object.entries(next.meters)) {
+  for (const [id, meter] of Object.entries(current.meters)) {
     const threshold = nodeActive.get(id) ? 0.0003 : 0.00075;
     if (meter.level > threshold) activeIds.add(id);
   }
@@ -197,7 +219,7 @@ export function publishTelemetry(next: TelemetrySnapshot): void {
   }
 
   for (const id of nodeActive.keys()) {
-    if (!(id in next.meters)) nodeActive.delete(id);
+    if (!(id in current.meters)) nodeActive.delete(id);
   }
 
   recomputeTitleLevels();
@@ -206,10 +228,10 @@ export function publishTelemetry(next: TelemetrySnapshot): void {
   }
 
   const nextUi = {
-    running: next.running,
-    micMuted: next.micMuted,
-    masterMuted: next.masterMuted,
-    masterGain: next.masterGain,
+    running: current.running,
+    micMuted: current.micMuted,
+    masterMuted: current.masterMuted,
+    masterGain: current.masterGain,
   };
   if (nextUi.running !== uiSnapshot.running ||
       nextUi.micMuted !== uiSnapshot.micMuted ||
@@ -219,7 +241,7 @@ export function publishTelemetry(next: TelemetrySnapshot): void {
     for (const listener of uiListeners) listener();
   }
 
-  const activeRecordings = Object.values(next.meters).filter(meter => meter.recordingStatus === 'REC');
+  const activeRecordings = Object.values(current.meters).filter(meter => meter.recordingStatus === 'REC');
   const nextRecording = {
     count: activeRecordings.length,
     seconds: activeRecordings.reduce((longest, meter) => Math.max(longest, meter.recordingSeconds ?? 0), 0),

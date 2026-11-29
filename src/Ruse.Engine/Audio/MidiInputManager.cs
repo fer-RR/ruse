@@ -178,8 +178,9 @@ public sealed class MidiInputManager : IDisposable
 
             var input = new MidiIn(device.Index);
             input.MessageReceived += OnMessageReceived;
-            input.Start();
+            // Publish before Start so a failing Start still reaches CloseCore.
             Volatile.Write(ref _input, input);
+            input.Start();
             Volatile.Write(ref _openError, null);
         }
         catch (Exception ex)
@@ -202,7 +203,22 @@ public sealed class MidiInputManager : IDisposable
         try
         {
             input.MessageReceived -= OnMessageReceived;
+        }
+        catch
+        {
+        }
+
+        try
+        {
             input.Stop();
+        }
+        catch (Exception ex)
+        {
+            Volatile.Write(ref _openError, "The MIDI device did not close cleanly: " + ex.Message);
+        }
+
+        try
+        {
             input.Dispose();
         }
         catch (Exception ex)

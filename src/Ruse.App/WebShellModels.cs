@@ -475,6 +475,8 @@ internal sealed class NodeTelemetryDto
     public float? NoteConfidence { get; set; }
     public bool NoteActive { get; set; }
     public double? InputLatencyMs { get; set; }
+    public double? InputCaptureLatencyMs { get; set; }
+    public double? InputBufferLatencyMs { get; set; }
     public double? OutputLatencyMs { get; set; }
     public int? InputSampleRate { get; set; }
     public bool? InputResampling { get; set; }
@@ -551,6 +553,8 @@ internal sealed class NodeTelemetryDto
         NoteConfidence = null;
         NoteActive = false;
         InputLatencyMs = null;
+        InputCaptureLatencyMs = null;
+        InputBufferLatencyMs = null;
         OutputLatencyMs = null;
         InputSampleRate = null;
         InputResampling = null;

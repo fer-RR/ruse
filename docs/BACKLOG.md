@@ -2,6 +2,19 @@
 
 Keep this short. Nothing is started unless noted.
 
+## 2026-11-29 audit follow-up
+
+- [x] Graph compile/mutate race reviewed: every structural `AudioGraph` mutator
+  is UI-dispatcher affine in production, and `GraphEngine.Invalidate` now
+  compiles under the engine lock. No immutable snapshot is needed unless that
+  affinity invariant changes.
+- [x] P3 quality: hidden spectrum now stops its animation frame loop; sidebar
+  library rows use group semantics instead of nested buttons; telemetry keeps
+  stable snapshot/meter identities when values are unchanged; control rate
+  limiting now has separate pre-auth and token-scoped buckets.
+- [ ] Add a general PR CI workflow (the release workflow is SignPath-ready but
+  only runs on tags/manual dispatch).
+
 ## Effects quality pass - 2026-11-25
 
 - [x] Added **Plate reverb**: diffused, modulated eight-line FDN with predelay,
@@ -24,9 +37,15 @@ Keep this short. Nothing is started unless noted.
 - [x] Fixed compressor clicks: smoothed fractional lookahead delay and
   per-sample smoothing for threshold, ratio, knee, makeup, mix, sidechain HPF
   and peak/RMS detector changes; added a lookahead-change regression.
-- [ ] Revisit the remaining NAudio dynamics/modulation types after listening to
-  the new native voice path.
-- [ ] Benign signed-ID watermark research (not started).
+- [x] Reviewed remaining NAudio dynamics/modulation: keep Limiter, Gate,
+  De-esser, AGC, Transient shaper, Chorus, Flanger, Phaser and Tremolo.
+  `CompressorEffect` is unused. Future work: expose multiband crossovers and
+  per-band bypass.
+- [x] Signed-ID watermark research: do not embed a watermark in live audio.
+  Recommend an export-only signed provenance manifest (WAV `bext`/sidecar or
+  C2PA), not LSB/phase/echo/spread-spectrum payloads.
+- [ ] Implement an export-only signed provenance manifest (WAV metadata and
+  sidecar JSON/signature; optional C2PA).
 
 ## Doppler + spectrogram phase 1 - 2026-11-25
 
@@ -48,7 +67,8 @@ Keep this short. Nothing is started unless noted.
 - [x] Spectrogram phase 3b partial: taller 512/1024-band view (340/440 px)
   and two-copy ring snapshots instead of per-column copies.
 - [ ] Spectrogram phase 3c: reassigned or constant-Q analysis, a higher-rate
-  (20-30 Hz) visible-only channel, and eager full-snapshot sync.
+  (20-30 Hz) visible-only channel, and eager full-snapshot sync. Offscreen
+  spectrogram drawing now pauses; the protocol and DSP changes remain.
 - [x] Doppler phase 2a: elevation (vertical pass-by distance) and air absorption
   with a distance-dependent one-pole low-pass; default pass-by behavior and
   controls are unchanged.
@@ -74,8 +94,13 @@ Keep this short. Nothing is started unless noted.
 - Validation: 0-warning build, regression 19/19, Web UI 70/70; persistent host
   smoke-tested with warmup and two sequential Supertonic requests; app
   `--tts-test` PASS.
-- [ ] Streaming ASR/commit controller, word-level dubbing scheduler, and any
-  model stack with non-donationware-compatible licensing.
+- [x] Default TTS moved to Kokoro (MIT wrapper / Apache-2.0 model). Supertonic
+  (OpenRAIL) and Piper (GPL/voice licenses) remain opt-in.
+- [ ] Streaming ASR/commit controller: start with Vosk `SetWords(true)` plus a
+  `StreamingTranscriptCommitter` (longest-common-prefix stabilization), keeping
+  Whisper as the final authority.
+- [ ] Word-level dubbing scheduler: needs word timestamps first; add word cues
+  and then a clause-level scheduler before per-word time fitting.
 
 ## Quick wins applied — 2026-11-24
 

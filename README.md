@@ -107,7 +107,7 @@ download them.
 
 1. Open the [latest release](https://github.com/fer-RR/ruse/releases/latest).
 2. Download `Ruse-<version>-win-x64.zip`.
-3. Extract the ZIP and run `Ruse.exe`.
+3. Extract the ZIP and run `Ruse\Ruse.exe`.
 4. Optionally verify the download with the published `.sha256` file.
 
 The package is self-contained and includes the .NET runtime. It does not include
@@ -166,6 +166,16 @@ Settings, sessions, chains, templates, logs and downloaded models stay in
 and opens your user folder. Older `Music\Ruse Samples` and `Music\Ruse
 Recordings` folders are still read so existing presets keep working.
 
+## Privacy, signing and removal
+
+- [Privacy policy](PRIVACY.md) — audio stays on your PC; optional network links
+  and support reports are described there.
+- [Code signing policy](docs/CODE-SIGNING.md) — Free code signing provided by
+  SignPath.io, certificate by SignPath Foundation.
+- To uninstall, close Ruse and delete the folder you extracted. To remove local
+  data as well, delete `Documents\Ruse`, `%APPDATA%\Ruse` and
+  `%LOCALAPPDATA%\Ruse`.
+
 ## Hearing profile and audiograms
 
 The **Hearing profile** node can import a real audiogram from CSV or JSON. Values
@@ -216,7 +226,9 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 
 - [Backlog](docs/BACKLOG.md)
 - [Control API](docs/CONTROL-API.md)
-- [Release notes](docs/RELEASE-0.9.25.md)
+- [Privacy](PRIVACY.md)
+- [Code signing policy](docs/CODE-SIGNING.md)
+- [Release notes](docs/RELEASE-0.9.26.md)
 - [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 ## Contributing

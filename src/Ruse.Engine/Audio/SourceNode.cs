@@ -396,7 +396,7 @@ public sealed class SourceNode : IDisposable
         private const int FadeFrames = 240;
         // One second of stereo audio is over six times the 150 ms stale limit
         // and keeps each consumer's buffer off the large-object heap.
-        private readonly FloatRingBuffer _buffer = new(192_000);
+        private readonly FloatRingBuffer _buffer = new(192_000, 2);
         private int _fadeRemaining;
         private bool _primed;
         private float _lastLeft;
@@ -510,7 +510,8 @@ public sealed class SourceNode : IDisposable
             _owner = owner;
             SampleRate = sampleRate;
             Channels = channels;
-            _buffer = new FloatRingBuffer(Math.Max(96_000, sampleRate * channels * 2));
+            _buffer = new FloatRingBuffer(
+                Math.Max(96_000, sampleRate * channels * 2), channels);
         }
 
         public int SampleRate { get; }
@@ -1078,8 +1079,15 @@ public sealed class SourceNode : IDisposable
         _sourceSampleRate = sampleRate;
         _sourceIsFloat = isFloat;
         _sourceBitsPerSample = bitsPerSample > 0 ? bitsPerSample : isFloat ? 32 : 16;
-        _converter = new FormatConverter(channels, sampleRate);
-        _converter.PrepareResampler();
+        // Reuse the converter when only the sample interpretation changes.
+        // Process loopback often reports the same 48 kHz stereo format on its
+        // first packet, and rebuilding the resampler there allocates on the
+        // capture callback.
+        if (_converter == null || formatChanged)
+        {
+            _converter = new FormatConverter(channels, sampleRate);
+            _converter.PrepareResampler();
+        }
         _driftFrames = 0;
         // Start the drift window on the first delivered packet, not now: the
         // time between format setup and capture startup would otherwise be

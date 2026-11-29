@@ -110,7 +110,7 @@ download.
 
 1. Abra a [última versão](https://github.com/fer-RR/ruse/releases/latest).
 2. Baixe `Ruse-<versão>-win-x64.zip`.
-3. Extraia o ZIP e execute `Ruse.exe`.
+3. Extraia o ZIP e execute `Ruse\Ruse.exe`.
 4. Opcionalmente, confira o download com o arquivo `.sha256` publicado.
 
 O pacote é autossuficiente e inclui o runtime do .NET. Ele não inclui plugins
@@ -172,6 +172,16 @@ esses locais e abre sua pasta de usuário. As pastas antigas `Music\Ruse Samples
 e `Music\Ruse Recordings` ainda são lidas para os presets antigos continuarem
 funcionando.
 
+## Privacidade, assinatura e remoção
+
+- [Política de privacidade](PRIVACY.md) — o áudio fica no seu PC; links de rede
+  opcionais e relatórios de suporte são descritos ali.
+- [Política de assinatura de código](docs/CODE-SIGNING.md) — Free code signing
+  provided by SignPath.io, certificate by SignPath Foundation.
+- Para desinstalar, feche o Ruse e apague a pasta extraída. Para remover também
+  os dados locais, apague `Documents\Ruse`, `%APPDATA%\Ruse` e
+  `%LOCALAPPDATA%\Ruse`.
+
 ## Perfil audiológico e audiogramas
 
 O nó **Perfil audiológico** importa um audiograma real em CSV ou JSON. Os valores
@@ -222,7 +232,9 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 
 - [Backlog](docs/BACKLOG.md)
 - [API de controle](docs/CONTROL-API.md)
-- [Notas da versão](docs/RELEASE-0.9.25.md)
+- [Privacidade](PRIVACY.md)
+- [Política de assinatura de código](docs/CODE-SIGNING.md)
+- [Notas da versão](docs/RELEASE-0.9.26.md)
 - [Avisos de terceiros](THIRD-PARTY-NOTICES.md)
 
 ## Contribuindo

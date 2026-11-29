@@ -614,6 +614,7 @@ internal sealed partial class WebShellController
         }
 
         entry.Vst3MidiChannel = Math.Clamp(channel, -1, 15);
+        _timelineMidiChannels[id] = entry.Vst3MidiChannel;
         entry.Vst3MidiConfigured = true;
         RefreshVst3MidiTargets();
         SetStatus(entry.Vst3MidiChannel < 0

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Activity, AudioLines, Cable, Check, Copy, Download, Eye, EyeOff, Upload, FileText, FolderCog, FolderOpen, Headphones, Keyboard, LayoutGrid, MonitorDown, RefreshCw, SlidersHorizontal, Volume2, X } from 'lucide-react';
-import { send } from '../bridge';
+import { send, subscribe } from '../bridge';
 import { LANGUAGES, normalizeLanguage, useI18n } from '../i18n';
 import { TRANSLATION_TARGETS } from '../languages';
 import { SHORTCUTS } from '../shortcuts';
@@ -304,9 +304,20 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [gpuAtOpen] = useState(settings.useGpu);
   const [showToken, setShowToken] = useState(false);
+  const [controlToken, setControlToken] = useState('');
   const [glossaryDraft, setGlossaryDraft] = useState(settings.translationGlossary ?? '');
   const updates = useUpdates();
   const updateBusy = updates.state.status === 'checking' || updates.state.status === 'downloading' || updates.state.status === 'applying';
+  useEffect(() => {
+    const unsubscribe = subscribe((type, payload) => {
+      if (type === 'control-token') {
+        setControlToken((payload as { token?: string } | null)?.token ?? '');
+      }
+    });
+    send('control-token');
+    return unsubscribe;
+  }, [settings.controlApiEnabled, settings.controlApiPort]);
+
   useEffect(() => {
     if (tab === 'audio') send('vst3-scan-if-needed');
   }, [tab]);
@@ -608,7 +619,7 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
                         type={showToken ? 'text' : 'password'}
                         readOnly
                         aria-label={t('API token')}
-                        value={settings.controlApiToken ?? ''}
+                        value={controlToken}
                         onFocus={event => event.currentTarget.select()}
                       />
                       <button

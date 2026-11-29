@@ -590,7 +590,6 @@ internal sealed partial class WebShellController
                 return;
             }
 
-            long relative;
             if (_midiRecordLimitSample > 0)
             {
                 long playhead = _timeline?.PlayheadSample ?? 0;
@@ -603,12 +602,18 @@ internal sealed partial class WebShellController
                 }
 
                 _midiRecordLastPlayhead = playhead;
-                relative = Math.Max(0, playhead - _midiRecordStartSample);
             }
-            else
+
+            // MIDI messages carry a device timestamp. Map it from the record
+            // anchor instead of quantizing every event to the audio block
+            // playhead, which made recorded notes up to one block late.
+            double elapsedMs = Math.Max(0, now - _midiRecordStartTick);
+            long relative = (long)Math.Round(
+                elapsedMs * AudioEngineConfig.SampleRate / 1000.0);
+            if (_midiRecordLimitSample > 0)
             {
-                long playhead = _timeline?.PlayheadSample ?? 0;
-                relative = Math.Max(0, playhead - _midiRecordStartSample);
+                relative = Math.Min(relative,
+                    Math.Max(1, _midiRecordLimitSample - _midiRecordStartSample));
             }
 
             switch (message.Kind)

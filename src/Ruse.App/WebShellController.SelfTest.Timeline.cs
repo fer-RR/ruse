@@ -62,6 +62,37 @@ internal sealed partial class WebShellController
                 timelineClip.LengthSamples == 6000);
     
             {
+                var moveTimeline = new TimelineService();
+                var moveA = moveTimeline.AddTrack("Move source");
+                var moveB = moveTimeline.AddTrack("Move target");
+                bool added = moveTimeline.AddClip(moveA.Id, timelineWave, out _);
+                var movedClip = moveTimeline.Project.Tracks[0].Clips[0];
+                bool crossed = moveTimeline.MoveClipToTrack(
+                    moveA.Id, moveB.Id, movedClip.Id, 0);
+                var sourceA = new SourceNode("Move A", SourceKind.Timeline);
+                var sourceB = new SourceNode("Move B", SourceKind.Timeline);
+                using var subA = sourceA.Subscribe();
+                using var subB = sourceB.Subscribe();
+                moveTimeline.AttachSource(moveA.Id, sourceA);
+                moveTimeline.AttachSource(moveB.Id, sourceB);
+                sourceA.Start();
+                sourceB.Start();
+                moveTimeline.Play();
+                moveTimeline.RenderBlock(480);
+                var blockA = new float[480 * 2];
+                var blockB = new float[480 * 2];
+                subA.Read(blockA);
+                int readB = subB.Read(blockB);
+                run.Check("timeline cross-track move playback",
+                    added && crossed && readB > 0 &&
+                    blockB.Any(sample => Math.Abs(sample) > 0.001f) &&
+                    !blockA.Any(sample => Math.Abs(sample) > 0.001f));
+                moveTimeline.Dispose();
+                sourceA.Dispose();
+                sourceB.Dispose();
+            }
+
+            {
                 var isolatedTimeline = new TimelineService();
                 var isolatedTrack = isolatedTimeline.AddTrack("Offline isolation");
                 bool isolatedAdd = isolatedTimeline.AddClip(isolatedTrack.Id, timelineWave, out _);
@@ -255,13 +286,13 @@ internal sealed partial class WebShellController
                 midiSchedule.Seek(0);
                 midiSchedule.RenderBlock(480);
                 bool scheduleMuted = scheduled.Count == 0;
-                int midiPanics = 0;
-                midiSchedule.MidiPanic += () => midiPanics++;
+                int midiTrackPanics = 0;
+                midiSchedule.MidiTrackPanic += _ => midiTrackPanics++;
                 midiSchedule.SetTrackMuted(scheduleTrack.Id, false);
                 midiSchedule.SetLoop(0, 480);
                 midiSchedule.Seek(0);
                 midiSchedule.RenderBlock(480);
-                run.Check("MIDI clip scheduling", scheduleOk && scheduleMuted && midiPanics > 0);
+                run.Check("MIDI clip scheduling", scheduleOk && scheduleMuted && midiTrackPanics > 0);
     
                 int trackPanics = 0;
                 midiSchedule.MidiTrackPanic += _ => trackPanics++;

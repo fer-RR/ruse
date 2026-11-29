@@ -34,15 +34,17 @@ internal sealed partial class WebShellController
             long totalLength = Timeline.TotalLengthSamples();
             long start = Math.Clamp(StartSample, 0, Math.Max(0, totalLength));
             long end = EndSample > start ? Math.Min(EndSample, totalLength) : totalLength;
-            long length = end - start;
-            if (length <= 0)
+            long contentLength = end - start;
+            if (contentLength <= 0)
             {
                 error = "The timeline range has no audio to bounce.";
                 return false;
             }
 
-            // Let delay and reverb tails finish naturally.
-            length += (long)Math.Round(Math.Clamp(TailSeconds, 0, 30) * AudioEngineConfig.SampleRate);
+            // Render only the selected content, then let delay/reverb tails
+            // finish without letting later clips leak into the tail.
+            long length = contentLength +
+                (long)Math.Round(Math.Clamp(TailSeconds, 0, 30) * AudioEngineConfig.SampleRate);
 
             foreach (var vst in Vst3Processors)
             {
@@ -92,11 +94,18 @@ internal sealed partial class WebShellController
                 long position = 0;
                 long lastProgress = -1;
                 int skip = LatencyFrames;
+                bool contentStopped = false;
                 while (position < length)
                 {
                     if (CancelToken.IsCancellationRequested)
                     {
                         throw new OperationCanceledException();
+                    }
+
+                    if (!contentStopped && position >= contentLength)
+                    {
+                        Timeline.Stop();
+                        contentStopped = true;
                     }
 
                     Graph.RenderOfflineBlock();
@@ -292,6 +301,7 @@ internal sealed partial class WebShellController
                     Audio = generatedAudio,
                     Peaks = Array.Empty<float>(),
                 });
+                bounce.Timeline.RefreshTrack(track.Id);
                 var generatedSource = new SourceNode(track.Name, SourceKind.Timeline);
                 bounce.Graph.AddSource(generatedSource);
                 bounce.Timeline.AttachSource(track.Id, generatedSource);

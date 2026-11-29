@@ -121,7 +121,7 @@ public sealed class AppSettings
     public string TranslationProvider { get; set; } = "qwen";
 
     /// <summary>Default local text-to-speech model id.</summary>
-    public string TtsModel { get; set; } = "supertonic-3-int8";
+    public string TtsModel { get; set; } = "kokoro-streaming";
 
     /// <summary>Speaking rate for new text-to-speech nodes (1.0 = normal).</summary>
     public float TtsSpeed { get; set; } = 1f;

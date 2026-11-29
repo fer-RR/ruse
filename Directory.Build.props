@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+    <RuseVersion>0.9.26</RuseVersion>
+    <Version>$(RuseVersion)</Version>
+    <AssemblyVersion>$(RuseVersion).0</AssemblyVersion>
+    <FileVersion>$(RuseVersion).0</FileVersion>
+    <Product>Ruse</Product>
+    <Company>Ruse contributors</Company>
+    <Description>Ruse - send audio anywhere on Windows</Description>
+    <Copyright>Copyright (c) 2026 Ruse contributors</Copyright>
+    <Authors>Ruse contributors</Authors>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <RepositoryUrl>https://github.com/fer-RR/ruse</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+</Project>

@@ -24,15 +24,14 @@ function formatDb(db: number): string {
   return db <= MIN_DB + 0.05 ? '-\u221E' : db.toFixed(1);
 }
 
-function MeterBars({ left, right, vertical, clipping, clean = false }: {
+function MeterBars({ left, right, vertical, clipping }: {
   left: number;
   right: number;
   vertical: boolean;
   clipping: boolean;
-  clean?: boolean;
 }) {
   return (
-    <div className={`mixer-meter stereo ${clipping ? 'clipping' : ''} ${clean ? 'clean' : ''}`}>
+    <div className={`mixer-meter stereo ${clipping ? 'clipping' : ''}`}>
       <div className="mixer-meter-channel">
         <span style={vertical ? { height: `${dbPercent(left)}%` } : { width: `${dbPercent(left)}%` }} />
         <small>L</small>
@@ -509,7 +508,7 @@ function MasterMeter({ outputIds, vertical }: { outputIds: string[]; vertical: b
 
   return (
     <>
-      <MeterBars left={left} right={right} vertical={vertical} clipping={telemetry.clipping} clean />
+      <MeterBars left={left} right={right} vertical={vertical} clipping={telemetry.clipping} />
       <div className="mixer-db-readout"><span>{formatDb(left)}</span><span>{formatDb(right)}</span><span>dB</span></div>
     </>
   );

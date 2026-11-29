@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
+import { useElementVisible } from '../hooks/useElementVisible';
 
 const WIDTH = 428;
 const HEIGHT = 200;
@@ -83,7 +84,7 @@ export default function SpectrumView({
   const staticRef = useRef<HTMLCanvasElement | null>(null);
   const staticKeyRef = useRef('');
   const gradientRef = useRef<{ key: string; gradient: CanvasGradient } | null>(null);
-  const visibleRef = useRef(false);
+  const visible = useElementVisible(ref);
 
   useEffect(() => {
     const target = bands?.length ? bands : new Array(DEFAULT_BANDS).fill(floor);
@@ -96,20 +97,6 @@ export default function SpectrumView({
   }, [bands, floor]);
 
   useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas || typeof IntersectionObserver === 'undefined') {
-      visibleRef.current = true;
-      return;
-    }
-
-    const observer = new IntersectionObserver(entries => {
-      visibleRef.current = entries[0]?.isIntersecting ?? false;
-    }, { threshold: 0.01 });
-    observer.observe(canvas);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
     configRef.current.color = color;
     configRef.current.floor = floor;
     configRef.current.ceiling = ceiling;
@@ -119,11 +106,12 @@ export default function SpectrumView({
   }, [color, floor, ceiling, t, bars]);
 
   useEffect(() => {
-    let frame = 0;
+    if (!visible) return;
+    let frame: number | null = null;
     let last = 0;
     const draw = (time: number) => {
-      if (!visibleRef.current || document.hidden) {
-        frame = requestAnimationFrame(draw);
+      if (document.hidden) {
+        frame = null;
         return;
       }
 
@@ -246,9 +234,27 @@ export default function SpectrumView({
       frame = requestAnimationFrame(draw);
     };
 
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
-  }, []);
+    const start = () => {
+      if (frame == null) frame = requestAnimationFrame(draw);
+    };
+    const stop = () => {
+      if (frame != null) {
+        cancelAnimationFrame(frame);
+        frame = null;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [visible]);
 
   return (
     <div className="spectrum-view">

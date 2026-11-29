@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Copy, Loader2, MessageSquare, Send } from 'lucide-react';
 import { send, subscribe } from '../bridge';
 import { useI18n } from '../i18n';
+import { isChatState } from '../ipcValidation';
 import type { ChatStateModel } from '../types';
 import { nextTabId } from '../tabs';
 
@@ -27,6 +28,7 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
   onPortChange: (port: number) => void;
 }) {
   const { t } = useI18n();
+  const chatId = useId();
   const [chat, setChat] = useState<ChatStateModel>(emptyChat);
   const [setupOpen, setSetupOpen] = useState(false);
   const [mode, setMode] = useState<'host' | 'join'>('host');
@@ -51,7 +53,7 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
   const busy = chat.active && !mine;
 
   useEffect(() => subscribe((type, payload) => {
-    if (type === 'chat-state') {
+    if (type === 'chat-state' && isChatState(payload)) {
       setChat(payload as ChatStateModel);
     }
   }), []);
@@ -219,9 +221,9 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
       {!active && !busy && setupOpen && (
         <div
           className="network-chat-setup"
-          id="network-chat-setup"
+          id={`${chatId}-setup`}
           role="tabpanel"
-          aria-labelledby={`network-chat-tab-${mode}`}
+          aria-labelledby={`${chatId}-tab-${mode}`}
         >
           <div
             className="network-chat-tabs"
@@ -233,11 +235,11 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
               event.preventDefault();
               setMode(next);
               setLocalError('');
-              document.getElementById(`network-chat-tab-${next}`)?.focus();
+              document.getElementById(`${chatId}-tab-${next}`)?.focus();
             }}
           >
-            <button id="network-chat-tab-host" type="button" role="tab" aria-selected={mode === 'host'} aria-controls="network-chat-setup" tabIndex={mode === 'host' ? 0 : -1} className={mode === 'host' ? 'active' : ''} onClick={() => { setMode('host'); setLocalError(''); }}>{t('Host')}</button>
-            <button id="network-chat-tab-join" type="button" role="tab" aria-selected={mode === 'join'} aria-controls="network-chat-setup" tabIndex={mode === 'join' ? 0 : -1} className={mode === 'join' ? 'active' : ''} onClick={() => { setMode('join'); setLocalError(''); }}>{t('Join')}</button>
+            <button id={`${chatId}-tab-host`} type="button" role="tab" aria-selected={mode === 'host'} aria-controls={`${chatId}-setup`} tabIndex={mode === 'host' ? 0 : -1} className={mode === 'host' ? 'active' : ''} onClick={() => { setMode('host'); setLocalError(''); }}>{t('Host')}</button>
+            <button id={`${chatId}-tab-join`} type="button" role="tab" aria-selected={mode === 'join'} aria-controls={`${chatId}-setup`} tabIndex={mode === 'join' ? 0 : -1} className={mode === 'join' ? 'active' : ''} onClick={() => { setMode('join'); setLocalError(''); }}>{t('Join')}</button>
           </div>
 
           <label className="network-row network-chat-field">
@@ -253,7 +255,7 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
               </label>
               <label className="network-row network-chat-field">
                 <span>{t('Pairing code')}</span>
-                <input className="nowheel" value={code} maxLength={6} inputMode="numeric" autoComplete="off" placeholder="000000" onChange={event => setCode(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') startJoin(); }} />
+                <input className="nowheel" value={code} maxLength={12} inputMode="text" autoComplete="off" autoCapitalize="characters" placeholder="ABCDEFGHJKLM" onChange={event => setCode(event.target.value.toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 12))} onKeyDown={event => { if (event.key === 'Enter') startJoin(); }} />
               </label>
             </>
           )}
