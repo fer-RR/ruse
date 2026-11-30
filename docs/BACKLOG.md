@@ -2,12 +2,89 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Audio engine audit — 2026-11-30
+
+- [x] Tape saturation DC offset: the biased tanh left ~0.064 mean on a 0.5
+  sine; added a 5 Hz DC blocker and a DSP regression (now ~4e-6).
+- [x] Granular delay now spawns grains sample-accurately instead of once per
+  block, raises the grain pool from 4 to 12, and uses a true dry/wet crossfade
+  instead of adding dry at full level.
+- [x] Dynamic EQ detector now smooths power (RMS) instead of full-wave
+  rectified amplitude, reducing low-band envelope ripple.
+- [x] Direct output gain is ramped per block; `AudioFaultLog` is warmed off the
+  audio thread; MIDI panic is allocation-free on the render thread; output
+  drift resampling is Catmull-Rom instead of linear.
+- [x] Harmonizer dry/voice/level and Tape tone changes are smoothed.
+- [x] `RefreshModifiers` recompiles once instead of once per output.
+- [x] Offline bounce clones now switch AutoTune/Harmonizer (including nested
+  chain processors) to synchronous pitch analysis. Added a DSP regression.
+- [x] MIDI panic uses the existing concurrent maps without `.Values`
+  snapshots and is allocation-free on the render thread.
+- [x] Source starvation and engine/direct short reads fade instead of cutting.
+  Output solo now ramps through this path.
+- [x] `VariableDelayLine` crossfades delay changes; mixer pan/width and
+  upstream gain changes are ramped.
+- [x] Compressor lookahead changes now crossfade between the old and new delay
+  taps, so the reported latency and the internal delay stay aligned.
+- [x] Exciter and Tape run their dry path through a matching oversampler, so
+  partial mixes no longer carry the IIR oversampler phase residual.
+- [x] Output solo now ramps instead of cutting instantly.
+- [ ] Split the large audio files (`OutputNode`, `GraphEngine`, `SourceNode`,
+  `AudioGraph`) and add real-device soak/listening tests.
+
+## Effects pass follow-up — 2026-11-29
+
+- [x] Fixed Moog ladder: real 2x oversampling, 96 kHz filter coefficients.
+- [x] Fixed compressor stereo detector: per-channel HPF + linked max detector;
+  added an out-of-phase regression.
+- [x] Flushed plate reverb tank/diffuser/predelay recursive state on block
+  boundaries.
+- [x] Added 2x oversampling to the exciter tanh stage.
+- [x] Haas widener now uses fractional delay interpolation.
+- [x] Sidechain ducker releases its remembered key level when the key link
+  disappears.
+- [x] Added and registered **Harmonizer**, **Dynamic EQ**, **Spring reverb**,
+  **Leslie / rotary**, **Tape saturation** and **Granular delay**. Catalog 74.
+- [x] Harmonizer delays its dry path by the phase-vocoder latency; without it
+  the default dry + voice mix arrived as a 21 ms slapback. Added a dry-path
+  alignment regression to the DSP suite.
+- [x] Moog, Exciter and Tape report the oversampler's 2-sample latency, and
+  Exciter/Tape delay their dry path by the same amount so partial mixes do not
+  comb. The naudio oversampler is IIR, so a sub-sample phase difference remains
+  below Nyquist; a matching allpass would be needed for exact alignment.
+- [x] Dynamic EQ smooths frequency, Q, threshold, ratio, attack, release and
+  range over about 20 ms, so edits no longer step between blocks.
+- [x] Dynamic EQ now uses per-sample envelope detection with per-band Cut/Boost
+  direction and an optional Sidechain detector mode; added boost/sidechain
+  regressions. Detection is still band-based when Sidechain is not selected.
+- [x] Harmonizer gained Low latency and Formant (Signalsmith Stretch) quality
+  modes, a Formant control, and an Input/Sidechain key source. All voices use
+  the same dry-latency alignment; external key math has a regression.
+- [x] Spring reverb gained Tank size and Drip (dispersion) controls; a physical
+  waveguide A/B remains a listening task.
+- [x] Granular delay gained Feedback, Reverse grains, and tempo-synced division
+  (delay follows the project tempo via `ITempoAwareProcessor`).
+- [ ] Granular sync is rate/division based, not phase-locked to the transport
+  position; a transport-position channel would be needed for bar-aligned grains.
+- [x] Leslie now has separate horn/drum rotors with independent rates,
+  crossover and acceleration.
+- [x] Tape saturation gained Wow/flutter, Head bump and Compression controls.
+- [x] ClipGuard stays in the catalog: it remains the true-peak look-ahead
+  safety stage, while Limiter is the brickwall user effect.
+- [x] Added an oversampled-saturation alias regression (Tape vs naive tanh).
+  Real-device listening checks remain manual.
+- [x] Localized the new effect names and parameter labels/options across the 8
+  Web UI locales; parameter labels and choices now pass through `t()`.
+- [x] Bumped to 0.9.27, added `docs/RELEASE-0.9.27.md`, and raised the README
+  built-in effect count from 68 to 74.
+
 ## 2026-11-29 audit follow-up
 
 - [x] Graph compile/mutate race reviewed: every structural `AudioGraph` mutator
   is UI-dispatcher affine in production, and `GraphEngine.Invalidate` now
-  compiles under the engine lock. No immutable snapshot is needed unless that
-  affinity invariant changes.
+  compiles under the engine lock. The 2026-11-29 effects pass additionally
+  wraps structural mutators in `WithEngineLock` for the non-affine test paths
+  and builds parallel wrappers per snapshot.
 - [x] P3 quality: hidden spectrum now stops its animation frame loop; sidebar
   library rows use group semantics instead of nested buttons; telemetry keeps
   stable snapshot/meter identities when values are unchanged; control rate

@@ -56,9 +56,10 @@ download them.
 
 ### Effects and plugins
 
-- **68 built-in effects**, including EQ and filters, dynamics, gates,
-  saturation, pitch and auto-tune, vocoder, delays, reverbs, convolution and
-  character processors.
+- **74 built-in effects**, including EQ and dynamic EQ, dynamics, gates,
+  saturation, pitch, auto-tune and harmony, vocoder, delays, granular delay,
+  spring and plate reverbs, rotary speaker, convolution and character
+  processors.
 - Optional **DeepFilterNet3** full-band speech cleanup, **RNNoise**, and
   Signalsmith Stretch pitch shifting.
 - VST3 effects **and instruments**, hosted in a separate process so a plugin
@@ -228,7 +229,7 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 - [Control API](docs/CONTROL-API.md)
 - [Privacy](PRIVACY.md)
 - [Code signing policy](docs/CODE-SIGNING.md)
-- [Release notes](docs/RELEASE-0.9.26.md)
+- [Release notes](docs/RELEASE-0.9.27.md)
 - [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 ## Contributing

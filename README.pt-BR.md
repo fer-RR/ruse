@@ -61,9 +61,10 @@ download.
 
 ### Efeitos e plugins
 
-- **68 efeitos embutidos**, incluindo equalização e filtros, dinâmica, gates,
-  saturação, afinação e auto-tune, vocoder, delays, reverbs, convolução e efeitos
-  de caráter.
+- **74 efeitos embutidos**, incluindo equalização e EQ dinâmico, dinâmica, gates,
+  saturação, afinação, auto-tune e harmonia, vocoder, delays, delay granular,
+  reverbs de mola e de placa, alto-falante rotativo, convolução e efeitos de
+  caráter.
 - Efeitos **e instrumentos** VST3, hospedados em um processo separado para que um
   plugin travado não feche o Ruse.
 - Salve e carregue presets de plugins e abra editores de plugin sobre o app.
@@ -234,7 +235,7 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 - [API de controle](docs/CONTROL-API.md)
 - [Privacidade](PRIVACY.md)
 - [Política de assinatura de código](docs/CODE-SIGNING.md)
-- [Notas da versão](docs/RELEASE-0.9.26.md)
+- [Notas da versão](docs/RELEASE-0.9.27.md)
 - [Avisos de terceiros](THIRD-PARTY-NOTICES.md)
 
 ## Contribuindo
