@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using NAudio.Wave;
 using Ruse.App.Audio;
 using Ruse.App.Diagnostics;
