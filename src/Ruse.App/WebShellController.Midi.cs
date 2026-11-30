@@ -526,17 +526,7 @@ internal sealed partial class WebShellController
     }
 
     private static void SendAllNotesOff(IVst3Processor processor, bool realtime = false) =>
-        MidiRouting.EnqueueAllNotesOff((status, data1, data2) =>
-        {
-            if (realtime)
-            {
-                processor.EnqueueMidiRealtime(status, data1, data2);
-            }
-            else
-            {
-                processor.EnqueueMidi(status, data1, data2);
-            }
-        });
+        MidiRouting.EnqueueAllNotesOff(processor, realtime);
 
     private void PanicMidiTargets()
     {

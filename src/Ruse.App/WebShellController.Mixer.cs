@@ -398,15 +398,6 @@ internal sealed partial class WebShellController
             Inverted = link.Inverted,
         };
 
-        if (from.Source != null)
-        {
-            mixer.MixerSourceInputs[from.Source] = settings;
-        }
-        else if (from.Modifier != null)
-        {
-            mixer.MixerModifierInputs[from.Modifier] = settings;
-        }
-
         _graph.UpdateMixerInput(mixer, from.Source, from.Modifier, settings);
     }
 
@@ -420,14 +411,7 @@ internal sealed partial class WebShellController
             return;
         }
 
-        if (from.Source != null)
-        {
-            mixer.MixerSourceInputs.Remove(from.Source);
-        }
-        else if (from.Modifier != null)
-        {
-            mixer.MixerModifierInputs.Remove(from.Modifier);
-        }
+        _graph.RemoveMixerInput(mixer, from.Source, from.Modifier);
     }
 
 }

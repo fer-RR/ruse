@@ -13,6 +13,10 @@ namespace Ruse.App.Audio;
 internal sealed class GraphEngine : IDisposable
 {
     private readonly AudioGraph _graph;
+
+    // Structure lock: serializes graph mutation with CompiledGraph construction
+    // and the snapshot pointer swap. The render loop never takes this lock; it
+    // only leases the published snapshot, so audio is never blocked by edits.
     private readonly object _sync = new();
     private readonly AutoResetEvent _wake = new(false);
     private readonly Action _wakeCallback;
@@ -70,6 +74,7 @@ internal sealed class GraphEngine : IDisposable
             }
 
             _running = true;
+            AudioFaultLog.WarmUp();
             CompileLocked();
             _watchdog = AudioThreadWatchdog.Register("GraphEngine", TimeSpan.FromSeconds(5), OnWatchdogStall);
             _thread = new Thread(Loop)
@@ -218,11 +223,23 @@ internal sealed class GraphEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Serializes a graph mutation with snapshot construction and swaps. It does
+    /// not stop the renderer; the renderer keeps using the current snapshot.
+    /// </summary>
     internal void RunExclusive(Action action)
     {
         lock (_sync)
         {
             action();
+        }
+    }
+
+    internal void UpdateModifierSend(ModifierNode modifier, float send)
+    {
+        lock (_sync)
+        {
+            _compiled?.UpdateModifierSend(modifier, send);
         }
     }
 
@@ -489,6 +506,18 @@ internal sealed class GraphEngine : IDisposable
             }
 
             action();
+        }
+
+        public void UpdateModifierSend(ModifierNode modifier, float send)
+        {
+            for (int i = 0; i < Nodes.Count; i++)
+            {
+                var node = Nodes[i];
+                if (node.IsFor(modifier) && node.ParallelChain != null)
+                {
+                    node.ParallelChain.Send = send;
+                }
+            }
         }
 
         public void UpdateModifierOutputGain(ModifierNode modifier, OutputNode output, float gain)
@@ -881,17 +910,11 @@ internal sealed class GraphEngine : IDisposable
 
                 if (modifier.Parallel && chain.Count > 0)
                 {
-                    var parallel = modifier.ParallelChain;
-                    if (parallel == null)
-                    {
-                        parallel = new ParallelChainProcessor(chain.ToArray(), modifier.Send);
-                        modifier.ParallelChain = parallel;
-                    }
-                    else
-                    {
-                        parallel.Send = modifier.Send;
-                    }
-
+                    // Build the wrapper per snapshot. The renderer may still be
+                    // using the previous snapshot, so do not mutate or share the
+                    // live ModifierNode.ParallelChain here.
+                    var parallel = new ParallelChainProcessor(chain.ToArray(), modifier.Send);
+                    node.ParallelChain = parallel;
                     chain.Clear();
                     chain.Add(parallel);
                 }
@@ -1209,9 +1232,15 @@ internal sealed class GraphEngine : IDisposable
 
         public sealed class SourceState : IDisposable
         {
+            private const int StarveFadeFrames = 64;
+
             private readonly SourceNode _source;
             private readonly SourceNode.Subscription _subscription;
             private readonly float[] _block;
+            private float _lastLeft;
+            private float _lastRight;
+            private int _fadeInRemaining;
+            private bool _starved;
 
             public SourceState(SourceNode source, int blockFrames)
             {
@@ -1227,16 +1256,58 @@ internal sealed class GraphEngine : IDisposable
 
             public void Read(bool anySoloSource)
             {
+                bool hadSignal = _lastLeft != 0f || _lastRight != 0f;
                 int read = _subscription.Read(_block);
                 if (read < _block.Length)
                 {
-                    Array.Clear(_block, read, _block.Length - read);
+                    int readFrames = read / Channels;
+                    int missingFrames = (_block.Length - read) / Channels;
+                    int fadeFrames = Math.Min(missingFrames, StarveFadeFrames);
+                    for (int frame = 0; frame < fadeFrames; frame++)
+                    {
+                        float fade = 1f - (frame / (float)StarveFadeFrames);
+                        int index = (readFrames + frame) * Channels;
+                        _block[index] = _lastLeft * fade;
+                        _block[index + 1] = _lastRight * fade;
+                    }
+
+                    int clearStart = (readFrames + fadeFrames) * Channels;
+                    Array.Clear(_block, clearStart, _block.Length - clearStart);
+                    _lastLeft = 0f;
+                    _lastRight = 0f;
+                    _starved = hadSignal;
+                }
+                else if (_starved)
+                {
+                    _fadeInRemaining = StarveFadeFrames;
+                    _starved = false;
+                }
+
+                if (_fadeInRemaining > 0)
+                {
+                    int fadeFrames = Math.Min(_block.Length / Channels, _fadeInRemaining);
+                    for (int frame = 0; frame < fadeFrames; frame++)
+                    {
+                        float fade = 1f - (_fadeInRemaining / (float)StarveFadeFrames);
+                        int index = frame * Channels;
+                        _block[index] *= fade;
+                        _block[index + 1] *= fade;
+                        _fadeInRemaining--;
+                    }
+                }
+
+                if (read >= 2)
+                {
+                    _lastLeft = _block[read - 2];
+                    _lastRight = _block[read - 1];
                 }
 
                 if (anySoloSource && !_source.Solo &&
                     (!MixerGroupBus.AnySourceSolo || !MixerGroupBus.Solo(_source.GroupKey)))
                 {
                     Array.Clear(_block);
+                    _lastLeft = 0f;
+                    _lastRight = 0f;
                 }
             }
 
@@ -1257,6 +1328,7 @@ internal sealed class GraphEngine : IDisposable
             public volatile bool Inverted;
             public VariableDelayLine? MixerDelay { get; init; }
             public volatile float AppliedGain = float.NaN;
+            public volatile float AppliedPan = float.NaN;
 
             public int Latency => Source != null ? 0 : Upstream?.Latency ?? 0;
         }
@@ -1271,6 +1343,7 @@ internal sealed class GraphEngine : IDisposable
             private readonly float[] _dry;
             private readonly float[] _input;
             private float _wet;
+            private float _appliedWidth = 1f;
             private bool _chainFaulted;
             private bool _nonFiniteLogged;
 
@@ -1307,6 +1380,7 @@ internal sealed class GraphEngine : IDisposable
             public bool HasNative { get; set; }
             public GraphTapWorker? TapWorker { get; set; }
             public bool HasSidechain { get; set; }
+            public ParallelChainProcessor? ParallelChain { get; set; }
             public float[] Block => _block;
 
             public void Process()
@@ -1360,14 +1434,10 @@ internal sealed class GraphEngine : IDisposable
                             }
                         }
 
-                        float panL = 1f;
-                        float panR = 1f;
-                        if (mixer && !input.Muted)
-                        {
-                            float pan = Math.Clamp(input.Pan, -1f, 1f);
-                            if (pan > 0f) panL = 1f - pan;
-                            else if (pan < 0f) panR = 1f + pan;
-                        }
+                        float targetPan = mixer ? Math.Clamp(input.Pan, -1f, 1f) : 0f;
+                        float appliedPan = float.IsNaN(input.AppliedPan) ? targetPan : input.AppliedPan;
+                        float panL = appliedPan > 0f ? 1f - appliedPan : 1f;
+                        float panR = appliedPan < 0f ? 1f + appliedPan : 1f;
 
                         float applied = float.IsNaN(input.AppliedGain) ? targetGain : input.AppliedGain;
                         if (input.Delay != null)
@@ -1430,7 +1500,7 @@ internal sealed class GraphEngine : IDisposable
                                 }
                             }
                         }
-                        else if (applied == targetGain)
+                        else if (applied == targetGain && appliedPan == targetPan)
                         {
                             for (int frame = 0; frame < _blockFrames; frame++)
                             {
@@ -1452,12 +1522,16 @@ internal sealed class GraphEngine : IDisposable
                         else
                         {
                             float step = (targetGain - applied) / _blockFrames;
+                            float panStep = (targetPan - appliedPan) / _blockFrames;
                             for (int frame = 0; frame < _blockFrames; frame++)
                             {
                                 applied += step;
+                                appliedPan += panStep;
+                                float framePanL = appliedPan > 0f ? 1f - appliedPan : 1f;
+                                float framePanR = appliedPan < 0f ? 1f + appliedPan : 1f;
                                 int index = frame * Channels;
-                                float left = block[index] * applied * panL;
-                                float right = block[index + 1] * applied * panR;
+                                float left = block[index] * applied * framePanL;
+                                float right = block[index + 1] * applied * framePanR;
                                 if (firstInput)
                                 {
                                     _block[index] = left;
@@ -1473,6 +1547,7 @@ internal sealed class GraphEngine : IDisposable
 
                         firstInput = false;
                         input.AppliedGain = targetGain;
+                        input.AppliedPan = targetPan;
                     }
                     else if (input.Upstream is { } upstream)
                     {
@@ -1521,27 +1596,60 @@ internal sealed class GraphEngine : IDisposable
                                 targetGain = -targetGain;
                             }
 
-                            float panL = 1f;
-                            float panR = 1f;
-                            float pan = Math.Clamp(input.Pan, -1f, 1f);
-                            if (pan > 0f) panL = 1f - pan;
-                            else if (pan < 0f) panR = 1f + pan;
-                            for (int frame = 0; frame < _blockFrames; frame++)
+                            float targetPan = Math.Clamp(input.Pan, -1f, 1f);
+                            float appliedPan = float.IsNaN(input.AppliedPan) ? targetPan : input.AppliedPan;
+                            float panL = appliedPan > 0f ? 1f - appliedPan : 1f;
+                            float panR = appliedPan < 0f ? 1f + appliedPan : 1f;
+                            float applied = float.IsNaN(input.AppliedGain)
+                                ? targetGain
+                                : input.AppliedGain;
+                            if (applied == targetGain && appliedPan == targetPan)
                             {
-                                int index = frame * Channels;
-                                float left = block[index] * targetGain * panL;
-                                float right = block[index + 1] * targetGain * panR;
-                                if (firstInput)
+                                for (int frame = 0; frame < _blockFrames; frame++)
                                 {
-                                    _block[index] = left;
-                                    _block[index + 1] = right;
-                                }
-                                else
-                                {
-                                    _block[index] += left;
-                                    _block[index + 1] += right;
+                                    int index = frame * Channels;
+                                    float left = block[index] * targetGain * panL;
+                                    float right = block[index + 1] * targetGain * panR;
+                                    if (firstInput)
+                                    {
+                                        _block[index] = left;
+                                        _block[index + 1] = right;
+                                    }
+                                    else
+                                    {
+                                        _block[index] += left;
+                                        _block[index + 1] += right;
+                                    }
                                 }
                             }
+                            else
+                            {
+                                float step = (targetGain - applied) / _blockFrames;
+                                float panStep = (targetPan - appliedPan) / _blockFrames;
+                                for (int frame = 0; frame < _blockFrames; frame++)
+                                {
+                                    applied += step;
+                                    appliedPan += panStep;
+                                    float framePanL = appliedPan > 0f ? 1f - appliedPan : 1f;
+                                    float framePanR = appliedPan < 0f ? 1f + appliedPan : 1f;
+                                    int index = frame * Channels;
+                                    float left = block[index] * applied * framePanL;
+                                    float right = block[index + 1] * applied * framePanR;
+                                    if (firstInput)
+                                    {
+                                        _block[index] = left;
+                                        _block[index + 1] = right;
+                                    }
+                                    else
+                                    {
+                                        _block[index] += left;
+                                        _block[index + 1] += right;
+                                    }
+                                }
+                            }
+
+                            input.AppliedGain = targetGain;
+                            input.AppliedPan = targetPan;
                         }
 
                         firstInput = false;
@@ -1666,13 +1774,28 @@ internal sealed class GraphEngine : IDisposable
                     }
 
                     float width = Math.Clamp(_modifier.MixerWidth, 0f, 2f);
-                    if (Math.Abs(width - 1f) > 1e-4f)
+                    if (Math.Abs(width - _appliedWidth) > 1e-6f)
+                    {
+                        float step = (width - _appliedWidth) / _blockFrames;
+                        for (int frame = 0; frame < _blockFrames; frame++)
+                        {
+                            _appliedWidth += step;
+                            int index = frame * Channels;
+                            float mid = (_block[index] + _block[index + 1]) * 0.5f;
+                            float side = (_block[index] - _block[index + 1]) * 0.5f * _appliedWidth;
+                            _block[index] = mid + side;
+                            _block[index + 1] = mid - side;
+                        }
+
+                        _appliedWidth = width;
+                    }
+                    else if (Math.Abs(_appliedWidth - 1f) > 1e-4f)
                     {
                         for (int frame = 0; frame < _blockFrames; frame++)
                         {
                             int index = frame * Channels;
                             float mid = (_block[index] + _block[index + 1]) * 0.5f;
-                            float side = (_block[index] - _block[index + 1]) * 0.5f * width;
+                            float side = (_block[index] - _block[index + 1]) * 0.5f * _appliedWidth;
                             _block[index] = mid + side;
                             _block[index + 1] = mid - side;
                         }
@@ -1749,6 +1872,7 @@ internal sealed class GraphEngine : IDisposable
             private readonly float[] _mix;
             private readonly float[] _temp;
             private float _volumeGain;
+            private float _soloGate = 1f;
 
             public OutputState(OutputNode output, int blockFrames, float[] mix, float[] temp)
             {
@@ -1766,8 +1890,9 @@ internal sealed class GraphEngine : IDisposable
 
             public void Render(bool anySoloOutput)
             {
-                if (anySoloOutput && !_output.Solo &&
-                    (!MixerGroupBus.AnyOutputSolo || !MixerGroupBus.Solo(_output.GroupKey)))
+                bool suppressed = anySoloOutput && !_output.Solo &&
+                    (!MixerGroupBus.AnyOutputSolo || !MixerGroupBus.Solo(_output.GroupKey));
+                if (suppressed && _soloGate <= 0.0001f)
                 {
                     Array.Clear(_mix);
                     _output.SetMixResult(0f, 0f, -60f, -60f, false);
@@ -1880,6 +2005,27 @@ internal sealed class GraphEngine : IDisposable
                 else if (targetVolume != 1f)
                 {
                     ScaleInto(_mix, targetVolume);
+                }
+
+                // Ramp solo suppression instead of muting non-solo outputs
+                // with a hard step.
+                float targetSoloGate = suppressed ? 0f : 1f;
+                if (Math.Abs(targetSoloGate - _soloGate) > 1e-6f)
+                {
+                    float step = (targetSoloGate - _soloGate) / _blockFrames;
+                    for (int frame = 0; frame < _blockFrames; frame++)
+                    {
+                        _soloGate += step;
+                        int index = frame * Channels;
+                        _mix[index] *= _soloGate;
+                        _mix[index + 1] *= _soloGate;
+                    }
+
+                    _soloGate = targetSoloGate;
+                }
+                else if (_soloGate != 1f)
+                {
+                    ScaleInto(_mix, _soloGate);
                 }
 
                 if (OutputNode.ClipGuardEnabled)

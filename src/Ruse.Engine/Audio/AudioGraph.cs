@@ -44,59 +44,87 @@ public sealed class AudioGraph : IDisposable
     /// </summary>
     public void UpdateSourceClocks()
     {
-        var targets = new Dictionary<SourceNode, List<OutputNode>>();
-        var needsResampler = new Dictionary<OutputNode, bool>();
-
-        foreach (var source in Sources)
+        WithEngineLock(() =>
         {
-            var list = new List<OutputNode>();
+            var targets = new Dictionary<SourceNode, List<OutputNode>>();
+            var needsResampler = new Dictionary<OutputNode, bool>();
+
+            foreach (var source in Sources)
+            {
+                var list = new List<OutputNode>();
+                foreach (var output in Outputs)
+                {
+                    if (output.IsFileRecorder || output.IsNetworkOutput || output.IsNativePassthrough)
+                    {
+                        continue;
+                    }
+
+                    if (DirectlyConnected(source, output) || ReachesThroughModifier(source, output))
+                    {
+                        list.Add(output);
+                    }
+                }
+
+                targets[source] = list;
+                if (list.Count > 1)
+                {
+                    foreach (var output in list)
+                    {
+                        needsResampler[output] = true;
+                    }
+                }
+            }
+
+            foreach (var source in Sources)
+            {
+                var list = targets[source];
+                bool coveredByOutputResampler = list.Any(output => needsResampler.TryGetValue(output, out bool needed) && needed);
+                source.SetOutputClockPpm(
+                    list.Count == 1 && !coveredByOutputResampler && list[0].ClockPpmReady
+                        ? list[0].ClockPpm
+                        : 0.0);
+            }
+
             foreach (var output in Outputs)
             {
-                if (output.IsFileRecorder || output.IsNetworkOutput || output.IsNativePassthrough)
-                {
-                    continue;
-                }
-
-                if (DirectlyConnected(source, output) || ReachesThroughModifier(source, output))
-                {
-                    list.Add(output);
-                }
+                output.SetOutputClockResampler(needsResampler.TryGetValue(output, out bool needed) && needed);
             }
-
-            targets[source] = list;
-            if (list.Count > 1)
-            {
-                foreach (var output in list)
-                {
-                    needsResampler[output] = true;
-                }
-            }
-        }
-
-        foreach (var source in Sources)
-        {
-            var list = targets[source];
-            bool coveredByOutputResampler = list.Any(output => needsResampler.TryGetValue(output, out bool needed) && needed);
-            source.SetOutputClockPpm(
-                list.Count == 1 && !coveredByOutputResampler && list[0].ClockPpmReady
-                    ? list[0].ClockPpm
-                    : 0.0);
-        }
-
-        foreach (var output in Outputs)
-        {
-            output.SetOutputClockResampler(needsResampler.TryGetValue(output, out bool needed) && needed);
-        }
+        });
     }
 
     /// <summary>Updates one live mixer input without rebuilding the graph.</summary>
     public void UpdateMixerInput(ModifierNode mixer, SourceNode? source, ModifierNode? upstream,
         ModifierNode.MixerInputSettings settings)
     {
-        if (_engine != null)
+        WithEngineLock(() =>
         {
-            _engine.UpdateMixerInput(mixer, source, upstream, settings);
-        }
+            if (source != null)
+            {
+                mixer.MixerSourceInputs[source] = settings;
+            }
+            else if (upstream != null)
+            {
+                mixer.MixerModifierInputs[upstream] = settings;
+            }
+
+            _engine?.UpdateMixerInput(mixer, source, upstream, settings);
+        });
+    }
+
+    /// <summary>Removes one live mixer input's saved settings.</summary>
+    public void RemoveMixerInput(ModifierNode mixer, SourceNode? source, ModifierNode? upstream)
+    {
+        WithEngineLock(() =>
+        {
+            if (source != null)
+            {
+                mixer.MixerSourceInputs.Remove(source);
+            }
+            else if (upstream != null)
+            {
+                mixer.MixerModifierInputs.Remove(upstream);
+            }
+        });
     }
 
     internal void RenderEngineOnceForTest()
@@ -125,6 +153,13 @@ public sealed class AudioGraph : IDisposable
             action();
         }
     }
+
+    /// <summary>
+    /// Schedules cleanup after the snapshot that is currently published has
+    /// been retired. Use this before recompiling when the cleanup disposes
+    /// processors the old snapshot may still be rendering.
+    /// </summary>
+    public void RetireAfterCurrentSnapshot(Action action) => RetireCurrent(action);
 
     private void InvalidateEngine(Action? afterDrain = null)
     {
@@ -194,20 +229,19 @@ public sealed class AudioGraph : IDisposable
     /// <summary>Adds an existing output node, invalidating the renderer if asked.</summary>
     public void AddOutputNode(OutputNode node, bool invalidate = false)
     {
-        bool added = false;
         WithEngineLock(() =>
         {
-            if (!Outputs.Contains(node))
+            if (Outputs.Contains(node))
             {
-                Outputs.Add(node);
-                added = true;
+                return;
+            }
+
+            Outputs.Add(node);
+            if (invalidate)
+            {
+                InvalidateEngine();
             }
         });
-
-        if (invalidate && added)
-        {
-            InvalidateEngine();
-        }
     }
 
     public void RemoveOutput(OutputNode node, bool invalidateEngine = true)
@@ -221,16 +255,16 @@ public sealed class AudioGraph : IDisposable
             {
                 modifier.Outputs.Remove(node);
             }
+
+            // Compile without the output before disposing it, so the renderer
+            // can never call into a disposed endpoint.
+            if (removed && invalidateEngine)
+            {
+                InvalidateEngine(node.Dispose);
+            }
         });
 
-        // Compile without the output before disposing it, so the renderer can
-        // never call into a disposed endpoint. Both the compile and the dispose
-        // happen outside the engine lock now.
-        if (removed && invalidateEngine)
-        {
-            InvalidateEngine(node.Dispose);
-        }
-        else
+        if (!removed || !invalidateEngine)
         {
             node.Dispose();
         }
@@ -248,9 +282,9 @@ public sealed class AudioGraph : IDisposable
 
     public void RemoveModifier(ModifierNode modifier, bool invalidateEngine = true)
     {
-        RetireCurrent(modifier.Dispose);
         WithEngineLock(() =>
         {
+            RetireCurrent(modifier.Dispose);
             modifier.Inputs.Clear();
             modifier.Outputs.Clear();
             Modifiers.Remove(modifier);
@@ -262,21 +296,21 @@ public sealed class AudioGraph : IDisposable
                 other.SidechainModifiers.Remove(modifier);
                 other.SidechainModifierSettings.Remove(modifier);
             }
-        });
 
-        // Rebuild every output: the routes that only existed because this
-        // modifier reached them are gone for good. An unconnected modifier is
-        // absent from the compiled graph, so rebuilding would only reset the
-        // running renderer and cause an audible click.
-        if (invalidateEngine)
-        {
-            foreach (var output in Outputs)
+            // Rebuild every output: the routes that only existed because this
+            // modifier reached them are gone for good. An unconnected modifier
+            // is absent from the compiled graph, so rebuilding would only reset
+            // the running renderer and cause an audible click.
+            if (invalidateEngine)
             {
-                SyncOutputRoutes(output);
-            }
+                foreach (var output in Outputs)
+                {
+                    SyncOutputRoutes(output);
+                }
 
-            InvalidateEngine();
-        }
+                InvalidateEngine();
+            }
+        });
     }
 
     /// <summary>Starts a source's capture thread if it is not already running.</summary>
@@ -310,9 +344,9 @@ public sealed class AudioGraph : IDisposable
 
     public void RemoveSource(SourceNode source, bool invalidateEngine = true)
     {
-        RetireCurrent(source.Dispose);
         WithEngineLock(() =>
         {
+            RetireCurrent(source.Dispose);
             foreach (var output in Outputs)
             {
                 if (_directLinks.TryGetValue(output, out var links))
@@ -329,53 +363,59 @@ public sealed class AudioGraph : IDisposable
             }
 
             Sources.Remove(source);
-        });
 
-        if (invalidateEngine)
-        {
-            foreach (var output in Outputs)
+            if (invalidateEngine)
             {
-                SyncOutputRoutes(output);
-            }
+                foreach (var output in Outputs)
+                {
+                    SyncOutputRoutes(output);
+                }
 
-            InvalidateEngine();
-        }
+                InvalidateEngine();
+            }
+        });
     }
 
     public void Connect(SourceNode source, OutputNode output, float gain = 1.0f)
     {
-        if (!_directLinks.TryGetValue(output, out var links))
+        WithEngineLock(() =>
         {
-            links = new HashSet<SourceNode>();
-            _directLinks[output] = links;
-        }
+            if (!_directLinks.TryGetValue(output, out var links))
+            {
+                links = new HashSet<SourceNode>();
+                _directLinks[output] = links;
+            }
 
-        links.Add(source);
+            links.Add(source);
 
-        // Keep the existing route object when there is one, so per-route gain
-        // and effect state survive a re-connect.
-        var route = output.Inputs.FirstOrDefault(r => r.Source == source);
-        if (route == null)
-        {
-            output.Inputs.Add(new OutputNode.Route { Source = source, Gain = gain });
-        }
+            // Keep the existing route object when there is one, so per-route
+            // gain and effect state survive a re-connect.
+            var route = output.Inputs.FirstOrDefault(r => r.Source == source);
+            if (route == null)
+            {
+                output.Inputs.Add(new OutputNode.Route { Source = source, Gain = gain });
+            }
 
-        RebuildRouteProcessors(output);
+            RebuildRouteProcessors(output);
+        });
 
-        // Auto-run: start the output first so capture does not build a permanent
-        // backlog while the endpoint is still initializing.
+        // Auto-run: start the output first so capture does not build a
+        // permanent backlog while the endpoint is still initializing.
         EnsureRunning(output);
         EnsureRunning(source);
     }
 
     public void Disconnect(SourceNode source, OutputNode output)
     {
-        if (_directLinks.TryGetValue(output, out var links))
+        WithEngineLock(() =>
         {
-            links.Remove(source);
-        }
+            if (_directLinks.TryGetValue(output, out var links))
+            {
+                links.Remove(source);
+            }
 
-        SyncOutputRoutes(output);
+            SyncOutputRoutes(output);
+        });
     }
 
     /// <summary>
@@ -386,26 +426,29 @@ public sealed class AudioGraph : IDisposable
     /// </summary>
     public void SyncOutputRoutes(OutputNode output)
     {
-        var wanted = new HashSet<SourceNode>();
-        foreach (var source in Sources)
+        WithEngineLock(() =>
         {
-            if (DirectlyConnected(source, output) || ReachesThroughModifier(source, output))
+            var wanted = new HashSet<SourceNode>();
+            foreach (var source in Sources)
             {
-                wanted.Add(source);
+                if (DirectlyConnected(source, output) || ReachesThroughModifier(source, output))
+                {
+                    wanted.Add(source);
+                }
             }
-        }
 
-        output.Inputs.RemoveAll(r => r.Source == null || !wanted.Contains(r.Source));
+            output.Inputs.RemoveAll(r => r.Source == null || !wanted.Contains(r.Source));
 
-        foreach (var source in wanted)
-        {
-            if (!output.Inputs.Any(r => r.Source == source))
+            foreach (var source in wanted)
             {
-                output.Inputs.Add(new OutputNode.Route { Source = source });
+                if (!output.Inputs.Any(r => r.Source == source))
+                {
+                    output.Inputs.Add(new OutputNode.Route { Source = source });
+                }
             }
-        }
 
-        RebuildRouteProcessors(output);
+            RebuildRouteProcessors(output);
+        });
     }
 
     private bool DirectlyConnected(SourceNode source, OutputNode output)
@@ -432,41 +475,52 @@ public sealed class AudioGraph : IDisposable
     /// <summary>Routes a source through a modifier (source â†’ modifier).</summary>
     public void ConnectSourceToModifier(SourceNode source, ModifierNode modifier)
     {
-        if (!modifier.Inputs.Contains(source))
+        WithEngineLock(() =>
         {
-            modifier.Inputs.Add(source);
-        }
+            if (!modifier.Inputs.Contains(source))
+            {
+                modifier.Inputs.Add(source);
+            }
 
-        // If the modifier is already wired to outputs, make sure those outputs
-        // now render this source through it.
-        foreach (var output in ReachableOutputs(modifier))
-        {
-            SyncOutputRoutes(output);
-        }
+            // If the modifier is already wired to outputs, make sure those
+            // outputs now render this source through it.
+            foreach (var output in ReachableOutputs(modifier))
+            {
+                SyncOutputRoutes(output);
+            }
+
+            InvalidateEngine();
+        });
 
         EnsureRunning(source);
-        InvalidateEngine();
     }
 
     /// <summary>Sends a modifier's output to an output node (modifier â†’ output).</summary>
     /// <summary>Routes a key signal from a source into a modifier without mixing it audibly.</summary>
     public void ConnectSourceToModifierSidechain(SourceNode source, ModifierNode modifier)
     {
-        if (!modifier.SidechainInputs.Contains(source))
+        WithEngineLock(() =>
         {
-            modifier.SidechainInputs.Add(source);
-        }
+            if (!modifier.SidechainInputs.Contains(source))
+            {
+                modifier.SidechainInputs.Add(source);
+            }
 
-        modifier.SidechainSourceSettings.TryAdd(source, new ModifierNode.SidechainKeySettings());
+            modifier.SidechainSourceSettings.TryAdd(source, new ModifierNode.SidechainKeySettings());
+            InvalidateEngine();
+        });
+
         EnsureRunning(source);
-        InvalidateEngine();
     }
 
     public void DisconnectSourceFromModifierSidechain(SourceNode source, ModifierNode modifier)
     {
-        modifier.SidechainInputs.Remove(source);
-        modifier.SidechainSourceSettings.Remove(source);
-        InvalidateEngine();
+        WithEngineLock(() =>
+        {
+            modifier.SidechainInputs.Remove(source);
+            modifier.SidechainSourceSettings.Remove(source);
+            InvalidateEngine();
+        });
     }
 
     public void SetSourceSidechainSettings(
@@ -476,50 +530,61 @@ public sealed class AudioGraph : IDisposable
         bool inverted,
         bool enabled)
     {
-        if (!modifier.SidechainInputs.Contains(source))
+        WithEngineLock(() =>
         {
-            return;
-        }
+            if (!modifier.SidechainInputs.Contains(source))
+            {
+                return;
+            }
 
-        if (!modifier.SidechainSourceSettings.TryGetValue(source, out var settings))
-        {
-            settings = new ModifierNode.SidechainKeySettings();
-            modifier.SidechainSourceSettings[source] = settings;
-        }
+            if (!modifier.SidechainSourceSettings.TryGetValue(source, out var settings))
+            {
+                settings = new ModifierNode.SidechainKeySettings();
+                modifier.SidechainSourceSettings[source] = settings;
+            }
 
-        settings.Gain = float.IsFinite(gain) ? Math.Clamp(gain, 0f, 1.5f) : 1f;
-        settings.Inverted = inverted;
-        settings.Enabled = enabled;
-        InvalidateEngine();
+            settings.Gain = float.IsFinite(gain) ? Math.Clamp(gain, 0f, 1.5f) : 1f;
+            settings.Inverted = inverted;
+            settings.Enabled = enabled;
+            InvalidateEngine();
+        });
     }
 
     /// <summary>Routes a processed modifier block into another modifier's sidechain key.</summary>
     public void ConnectModifierToModifierSidechain(ModifierNode source, ModifierNode modifier)
     {
-        if (ReferenceEquals(source, modifier))
+        var upstreamSources = new List<SourceNode>();
+        WithEngineLock(() =>
         {
-            return;
-        }
+            if (ReferenceEquals(source, modifier))
+            {
+                return;
+            }
 
-        if (!modifier.SidechainModifiers.Contains(source))
-        {
-            modifier.SidechainModifiers.Add(source);
-        }
+            if (!modifier.SidechainModifiers.Contains(source))
+            {
+                modifier.SidechainModifiers.Add(source);
+            }
 
-        modifier.SidechainModifierSettings.TryAdd(source, new ModifierNode.SidechainKeySettings());
-        foreach (var upstreamSource in UpstreamSources(source))
+            modifier.SidechainModifierSettings.TryAdd(source, new ModifierNode.SidechainKeySettings());
+            upstreamSources = UpstreamSources(source).ToList();
+            InvalidateEngine();
+        });
+
+        foreach (var upstreamSource in upstreamSources)
         {
             EnsureRunning(upstreamSource);
         }
-
-        InvalidateEngine();
     }
 
     public void DisconnectModifierFromModifierSidechain(ModifierNode source, ModifierNode modifier)
     {
-        modifier.SidechainModifiers.Remove(source);
-        modifier.SidechainModifierSettings.Remove(source);
-        InvalidateEngine();
+        WithEngineLock(() =>
+        {
+            modifier.SidechainModifiers.Remove(source);
+            modifier.SidechainModifierSettings.Remove(source);
+            InvalidateEngine();
+        });
     }
 
     public void SetModifierSidechainSettings(
@@ -529,61 +594,95 @@ public sealed class AudioGraph : IDisposable
         bool inverted,
         bool enabled)
     {
-        if (!modifier.SidechainModifiers.Contains(source))
+        WithEngineLock(() =>
         {
-            return;
-        }
+            if (!modifier.SidechainModifiers.Contains(source))
+            {
+                return;
+            }
 
-        if (!modifier.SidechainModifierSettings.TryGetValue(source, out var settings))
-        {
-            settings = new ModifierNode.SidechainKeySettings();
-            modifier.SidechainModifierSettings[source] = settings;
-        }
+            if (!modifier.SidechainModifierSettings.TryGetValue(source, out var settings))
+            {
+                settings = new ModifierNode.SidechainKeySettings();
+                modifier.SidechainModifierSettings[source] = settings;
+            }
 
-        settings.Gain = float.IsFinite(gain) ? Math.Clamp(gain, 0f, 1.5f) : 1f;
-        settings.Inverted = inverted;
-        settings.Enabled = enabled;
-        InvalidateEngine();
+            settings.Gain = float.IsFinite(gain) ? Math.Clamp(gain, 0f, 1.5f) : 1f;
+            settings.Inverted = inverted;
+            settings.Enabled = enabled;
+            InvalidateEngine();
+        });
     }
 
     public void ConnectModifierToOutput(ModifierNode modifier, OutputNode output, float gain = 1f)
     {
-        if (!modifier.Outputs.Contains(output))
+        var upstreamSources = new List<SourceNode>();
+        WithEngineLock(() =>
         {
-            modifier.Outputs.Add(output);
-        }
+            if (!modifier.Outputs.Contains(output))
+            {
+                modifier.Outputs.Add(output);
+            }
 
-        modifier.OutputGains[output] = gain;
+            modifier.OutputGains[output] = gain;
 
-        // Ensure a route exists for every source that reaches this modifier,
-        // including sources entering through upstream modifier chains.
-        foreach (var source in UpstreamSources(modifier))
+            // Ensure a route exists for every source that reaches this
+            // modifier, including sources entering through upstream chains.
+            upstreamSources = UpstreamSources(modifier).ToList();
+
+            SyncOutputRoutes(output);
+            InvalidateEngine();
+        });
+
+        foreach (var source in upstreamSources)
         {
             EnsureRunning(source);
         }
 
-        SyncOutputRoutes(output);
         EnsureRunning(output);
-        InvalidateEngine();
+    }
+
+    /// <summary>Updates a modifier's parallel-send amount without a recompile.</summary>
+    public void UpdateModifierSend(ModifierNode modifier, float send)
+    {
+        WithEngineLock(() =>
+        {
+            modifier.Send = Math.Clamp(send, 0f, 1f);
+
+            // Non-graph routes keep a cached wrapper on the live modifier.
+            if (modifier.ParallelChain != null)
+            {
+                modifier.ParallelChain.Send = modifier.Send;
+            }
+
+            // Graph snapshots own their wrappers and update in place.
+            _engine?.UpdateModifierSend(modifier, modifier.Send);
+        });
     }
 
     /// <summary>Updates the send gain for a modifier-to-output route.</summary>
     public void SetModifierOutputGain(ModifierNode modifier, OutputNode output, float gain)
     {
-        modifier.OutputGains[output] = gain;
-        _engine?.UpdateModifierOutputGain(modifier, output, gain);
+        WithEngineLock(() =>
+        {
+            modifier.OutputGains[output] = gain;
+            _engine?.UpdateModifierOutputGain(modifier, output, gain);
+        });
     }
 
     /// <summary>Updates the source-to-output gain for a direct route.</summary>
     public void SetRouteGain(SourceNode source, OutputNode output, float gain)
     {
-        var route = output.Inputs.FirstOrDefault(item => item.Source == source);
-        if (route != null)
+        WithEngineLock(() =>
         {
-            route.Gain = gain;
-        }
+            var route = output.Inputs.FirstOrDefault(item => item.Source == source);
+            if (route != null)
+            {
+                route.Gain = gain;
+            }
 
-        _engine?.UpdateRouteGain(source, output, gain);
+            _engine?.UpdateRouteGain(source, output, gain);
+        });
     }
 
     /// <summary>
@@ -594,24 +693,58 @@ public sealed class AudioGraph : IDisposable
         OutputNode output, SourceNode source, bool enabled,
         IAudioProcessor[]? processors = null)
     {
-        if (!Outputs.Contains(output) || !Sources.Contains(source))
+        return WithEngineLock(() =>
         {
-            return "The source or output is no longer in the graph.";
-        }
-
-        bool wasRunning = output.IsRunning;
-        if (enabled && output.IsNativePassthrough &&
-            ReferenceEquals(output.NativeSource, source))
-        {
-            output.SetNativeChain(source, processors ?? Array.Empty<IAudioProcessor>());
-            return null;
-        }
-
-        if (enabled)
-        {
-            if (!output.CanNativePassthrough(source, out string reason))
+            if (!Outputs.Contains(output) || !Sources.Contains(source))
             {
-                return reason;
+                return "The source or output is no longer in the graph.";
+            }
+
+            bool wasRunning = output.IsRunning;
+            if (enabled && output.IsNativePassthrough &&
+                ReferenceEquals(output.NativeSource, source))
+            {
+                output.SetNativeChain(source, processors ?? Array.Empty<IAudioProcessor>());
+                return null;
+            }
+
+            if (enabled)
+            {
+                if (!output.CanNativePassthrough(source, out string reason))
+                {
+                    return reason;
+                }
+
+                if (wasRunning)
+                {
+                    output.Stop();
+                }
+
+                output.UseGraphEngine = false;
+                output.SetNativeChain(source, processors ?? Array.Empty<IAudioProcessor>());
+                InvalidateEngine();
+
+                if (wasRunning)
+                {
+                    if (!source.IsRunning)
+                    {
+                        EnsureRunning(source);
+                    }
+
+                    try
+                    {
+                        output.Start();
+                    }
+                    catch (Exception ex)
+                    {
+                        output.SetNativeSource(null);
+                        output.UseGraphEngine = true;
+                        InvalidateEngine();
+                        return "Could not start native passthrough: " + ex.Message;
+                    }
+                }
+
+                return null;
             }
 
             if (wasRunning)
@@ -619,83 +752,58 @@ public sealed class AudioGraph : IDisposable
                 output.Stop();
             }
 
-            output.UseGraphEngine = false;
-            output.SetNativeChain(source, processors ?? Array.Empty<IAudioProcessor>());
+            output.SetNativeChain(null, Array.Empty<IAudioProcessor>());
+            output.UseGraphEngine = true;
+            SyncOutputRoutes(output);
             InvalidateEngine();
-
             if (wasRunning)
             {
-                if (!source.IsRunning)
-                {
-                    EnsureRunning(source);
-                }
-
                 try
                 {
                     output.Start();
                 }
                 catch (Exception ex)
                 {
-                    output.SetNativeSource(null);
-                    output.UseGraphEngine = true;
-                    InvalidateEngine();
-                    return "Could not start native passthrough: " + ex.Message;
+                    return "Could not restart the normal route: " + ex.Message;
                 }
             }
 
             return null;
-        }
-
-        if (wasRunning)
-        {
-            output.Stop();
-        }
-
-        output.SetNativeChain(null, Array.Empty<IAudioProcessor>());
-        output.UseGraphEngine = true;
-        SyncOutputRoutes(output);
-        InvalidateEngine();
-        if (wasRunning)
-        {
-            try
-            {
-                output.Start();
-            }
-            catch (Exception ex)
-            {
-                return "Could not restart the normal route: " + ex.Message;
-            }
-        }
-
-        return null;
+        });
     }
 
     /// <summary>Chains two modifiers together (modifier â†’ modifier).</summary>
     public void ConnectModifierToModifier(ModifierNode from, ModifierNode to)
     {
-        if (!from.Next.Contains(to))
+        WithEngineLock(() =>
         {
-            from.Next.Add(to);
-        }
+            if (!from.Next.Contains(to))
+            {
+                from.Next.Add(to);
+            }
 
-        foreach (var output in ReachableOutputs(from).Concat(ReachableOutputs(to)).Distinct())
-        {
-            SyncOutputRoutes(output);
-        }
+            foreach (var output in ReachableOutputs(from).Concat(ReachableOutputs(to)).Distinct())
+            {
+                SyncOutputRoutes(output);
+            }
 
-        InvalidateEngine();
+            InvalidateEngine();
+        });
     }
 
     public void DisconnectModifierFromModifier(ModifierNode from, ModifierNode to)
     {
-        from.Next.Remove(to);
-
-        foreach (var output in ReachableOutputs(to).Concat(ReachableOutputs(from)).Distinct())
+        WithEngineLock(() =>
         {
-            SyncOutputRoutes(output);
-        }
+            from.Next.Remove(to);
 
-        InvalidateEngine();
+            foreach (var output in ReachableOutputs(to).Concat(ReachableOutputs(from)).Distinct())
+            {
+                SyncOutputRoutes(output);
+            }
+
+            InvalidateEngine();
+        });
     }
 
     /// <summary>Every output reachable from a modifier by following Outputs and Next links.</summary>
@@ -780,78 +888,98 @@ public sealed class AudioGraph : IDisposable
 
     public void DisconnectModifierFromOutput(ModifierNode modifier, OutputNode output)
     {
-        modifier.Outputs.Remove(output);
-        modifier.OutputGains.Remove(output);
-        SyncOutputRoutes(output);
-        InvalidateEngine();
+        WithEngineLock(() =>
+        {
+            modifier.Outputs.Remove(output);
+            modifier.OutputGains.Remove(output);
+            SyncOutputRoutes(output);
+            InvalidateEngine();
+        });
     }
 
     public void DisconnectSourceFromModifier(SourceNode source, ModifierNode modifier)
     {
-        modifier.Inputs.Remove(source);
-
-        foreach (var output in ReachableOutputs(modifier))
+        WithEngineLock(() =>
         {
-            SyncOutputRoutes(output);
-        }
+            modifier.Inputs.Remove(source);
 
-        InvalidateEngine();
+            foreach (var output in ReachableOutputs(modifier))
+            {
+                SyncOutputRoutes(output);
+            }
+
+            InvalidateEngine();
+        });
     }
 
     /// <summary>Rebuilds routes and the renderer after an in-place modifier edit.</summary>
     public void RefreshModifiers()
     {
-        foreach (var output in Outputs)
+        WithEngineLock(() =>
         {
-            RebuildRouteProcessors(output);
-        }
+            foreach (var output in Outputs)
+            {
+                RebuildRouteProcessors(output, invalidate: false);
+            }
 
-        InvalidateEngine();
+            InvalidateEngine();
+        });
     }
 
     /// <summary>Rebuilds each route's private effect chain and alignment delay.</summary>
-    public void RebuildRouteProcessors(OutputNode output)
+    public void RebuildRouteProcessors(OutputNode output, bool invalidate = true)
     {
-        if (output.UseGraphEngine)
+        WithEngineLock(() =>
         {
-            // The graph renderer processes modifiers once and computes its own
-            // latency/alignment; per-route clones would run effects twice.
+            if (output.UseGraphEngine)
+            {
+                // The graph renderer processes modifiers once and computes its
+                // own latency/alignment; per-route clones would run effects
+                // twice.
+                output.RefreshRoutes();
+                if (invalidate)
+                {
+                    InvalidateEngine();
+                }
+
+                return;
+            }
+
+            var chains = new List<(OutputNode.Route Route, IAudioProcessor[] Templates, int Latency)>();
+            int maxLatency = 0;
+
+            foreach (var route in output.Inputs)
+            {
+                if (route.Source == null)
+                {
+                    continue;
+                }
+
+                var chain = new List<IAudioProcessor>();
+                CollectChain(route.Source, output, chain, new HashSet<ModifierNode>());
+                var templates = chain.ToArray();
+
+                int latency = 0;
+                for (int i = 0; i < templates.Length; i++)
+                {
+                    latency += templates[i].LatencySamples;
+                }
+
+                maxLatency = Math.Max(maxLatency, latency);
+                chains.Add((route, templates, latency));
+            }
+
+            foreach (var (route, templates, latency) in chains)
+            {
+                route.SetChain(templates, maxLatency - latency);
+            }
+
             output.RefreshRoutes();
-            InvalidateEngine();
-            return;
-        }
-
-        var chains = new List<(OutputNode.Route Route, IAudioProcessor[] Templates, int Latency)>();
-        int maxLatency = 0;
-
-        foreach (var route in output.Inputs)
-        {
-            if (route.Source == null)
+            if (invalidate)
             {
-                continue;
+                InvalidateEngine();
             }
-
-            var chain = new List<IAudioProcessor>();
-            CollectChain(route.Source, output, chain, new HashSet<ModifierNode>());
-            var templates = chain.ToArray();
-
-            int latency = 0;
-            for (int i = 0; i < templates.Length; i++)
-            {
-                latency += templates[i].LatencySamples;
-            }
-
-            maxLatency = Math.Max(maxLatency, latency);
-            chains.Add((route, templates, latency));
-        }
-
-        foreach (var (route, templates, latency) in chains)
-        {
-            route.SetChain(templates, maxLatency - latency);
-        }
-
-        output.RefreshRoutes();
-        InvalidateEngine();
+        });
     }
 
     /// <summary>Walks modifiers in signal order from source to output.</summary>
@@ -941,27 +1069,30 @@ public sealed class AudioGraph : IDisposable
 
     public void Dispose()
     {
-        _engine?.Dispose();
-        _engine = null;
-
-        foreach (var output in Outputs)
+        WithEngineLock(() =>
         {
-            output.Dispose();
-        }
+            _engine?.Dispose();
+            _engine = null;
 
-        foreach (var source in Sources)
-        {
-            source.Dispose();
-        }
+            foreach (var output in Outputs)
+            {
+                output.Dispose();
+            }
 
-        foreach (var modifier in Modifiers)
-        {
-            modifier.Dispose();
-        }
+            foreach (var source in Sources)
+            {
+                source.Dispose();
+            }
 
-        _directLinks.Clear();
-        Outputs.Clear();
-        Sources.Clear();
-        Modifiers.Clear();
+            foreach (var modifier in Modifiers)
+            {
+                modifier.Dispose();
+            }
+
+            _directLinks.Clear();
+            Outputs.Clear();
+            Sources.Clear();
+            Modifiers.Clear();
+        });
     }
 }

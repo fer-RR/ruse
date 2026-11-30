@@ -2458,8 +2458,11 @@ internal sealed partial class WebShellController
     private void ApplyModifierParallel(string id, bool parallel, bool publish)
     {
         if (!_nodes.TryGetValue(id, out var entry) || entry.Modifier == null) return;
-        entry.Modifier.Parallel = parallel;
-        _graph.RefreshModifiers();
+        _graph.WithEngineLock(() =>
+        {
+            entry.Modifier.Parallel = parallel;
+            _graph.RefreshModifiers();
+        });
         if (publish) PublishNodeState(id);
     }
 
@@ -2479,17 +2482,7 @@ internal sealed partial class WebShellController
     private void ApplyModifierSend(string id, float value, bool publish)
     {
         if (!_nodes.TryGetValue(id, out var entry) || entry.Modifier == null) return;
-        float send = Math.Clamp(value, 0f, 1f);
-        entry.Modifier.Send = send;
-        if (entry.Modifier.ParallelChain != null)
-        {
-            entry.Modifier.ParallelChain.Send = send;
-        }
-        else if (entry.Modifier.Parallel)
-        {
-            _graph.RefreshModifiers();
-        }
-
+        _graph.UpdateModifierSend(entry.Modifier, value);
         if (publish) PublishNodeState(id);
     }
 

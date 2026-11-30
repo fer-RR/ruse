@@ -228,6 +228,7 @@ internal sealed partial class WebShellController
     
         run.Check("send gain audio", LatencySelfTest.TestSendGain());
         run.Check("parallel send alignment", LatencySelfTest.TestParallelSendAlignment());
+        run.Check("parallel send live update", LatencySelfTest.TestParallelSendLiveUpdate());
         run.Check("output mix observer", LatencySelfTest.TestOutputMixObserver());
         run.Check("native passthrough", LatencySelfTest.TestNativePassthrough());
         run.Check("native passthrough mono", LatencySelfTest.TestNativePassthroughMono());

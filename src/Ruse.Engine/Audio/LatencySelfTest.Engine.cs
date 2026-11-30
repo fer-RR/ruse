@@ -104,6 +104,54 @@ public static partial class LatencySelfTest
                Math.Abs(block[delayFrames * 2] - 1f) < 1e-4f;
     }
 
+    public static bool TestParallelSendLiveUpdate()
+    {
+        var graph = new AudioGraph { AutoRun = false };
+        var source = new SourceNode("parallel send live", SourceKind.Application);
+        var modifier = new ModifierNode("parallel send live")
+        {
+            Parallel = true,
+            Send = 1f,
+        };
+        modifier.Add(new GainProcessor { Gain = 0.5f });
+
+        var output = graph.AddOutputForTest(static (_, _) => { });
+        output.UseGraphEngine = true;
+        graph.AddSource(source);
+        graph.AddModifier(modifier);
+        graph.ConnectSourceToModifier(source, modifier);
+        graph.ConnectModifierToOutput(modifier, output);
+
+        var block = new float[240 * 2];
+        Array.Fill(block, 0.5f);
+
+        for (int i = 0; i < 4; i++)
+        {
+            source.WriteTestSamples(block);
+            graph.RenderEngineOnceForTest();
+        }
+
+        output.ClearEngineAudio();
+        source.WriteTestSamples(block);
+        graph.RenderEngineOnceForTest();
+        float wet = output.DrainEngineLevelForTest(240);
+
+        graph.UpdateModifierSend(modifier, 0f);
+        for (int i = 0; i < 8; i++)
+        {
+            source.WriteTestSamples(block);
+            graph.RenderEngineOnceForTest();
+            output.ClearEngineAudio();
+        }
+
+        source.WriteTestSamples(block);
+        graph.RenderEngineOnceForTest();
+        float dry = output.DrainEngineLevelForTest(240);
+
+        graph.Dispose();
+        return wet > dry * 1.2f;
+    }
+
     public static bool TestOutputWaveBuffer()
     {
         var buffer = new OutputWaveBuffer(
@@ -190,6 +238,65 @@ public static partial class LatencySelfTest
 
         Volatile.Write(ref stop, 1);
         bool joined = renderer.Join(5000);
+        graph.Dispose();
+        source.Dispose();
+        return joined && Volatile.Read(ref errors) == 0;
+    }
+
+    public static bool TestGraphMutationCompileRace()
+    {
+        var graph = new AudioGraph { AutoRun = false };
+        var source = new SourceNode("mutation race", SourceKind.Tone);
+        source.SetTone(440f, ToneWaveform.Sine, -36f);
+        var modifier = new ModifierNode("mutation race");
+        modifier.Add(new GainProcessor());
+        var output = OutputNode.CreateForTest(static (_, _) => { });
+        output.EnableGraphEngine();
+
+        graph.AddSource(source);
+        graph.AddModifier(modifier);
+        graph.AddOutputNode(output);
+        graph.ConnectSourceToModifier(source, modifier);
+        graph.ConnectModifierToOutput(modifier, output);
+
+        source.Start();
+        graph.StartEngine();
+        output.Start();
+
+        int errors = 0;
+        var mutator = new Thread(() =>
+        {
+            for (int i = 0; i < 200; i++)
+            {
+                try
+                {
+                    if ((i & 1) == 0)
+                    {
+                        graph.DisconnectSourceFromModifier(source, modifier);
+                        graph.ConnectSourceToModifier(source, modifier);
+                    }
+                    else
+                    {
+                        graph.DisconnectModifierFromOutput(modifier, output);
+                        graph.ConnectModifierToOutput(modifier, output);
+                    }
+
+                    graph.RefreshEngine();
+                    graph.RefreshModifiers();
+                    Thread.Sleep(1);
+                }
+                catch
+                {
+                    Interlocked.Increment(ref errors);
+                    break;
+                }
+            }
+        })
+        { IsBackground = true, Name = "GraphMutationRaceTest" };
+
+        mutator.Start();
+        bool joined = mutator.Join(15000);
+        graph.StopEngine();
         graph.Dispose();
         source.Dispose();
         return joined && Volatile.Read(ref errors) == 0;
@@ -903,7 +1010,12 @@ public static partial class LatencySelfTest
             graph.RenderEngineOnceForTest();
             float levelA = outputA.DrainEngineLevelForTest(240);
             float levelB = outputB.DrainEngineLevelForTest(240);
-            return levelA > 0.1f && levelB == 0f;
+            outputA.ClearEngineAudio();
+            outputB.ClearEngineAudio();
+            source.WriteTestSamples(block);
+            graph.RenderEngineOnceForTest();
+            float levelBFaded = outputB.DrainEngineLevelForTest(240);
+            return levelA > 0.1f && levelB < levelA * 0.75f && levelBFaded == 0f;
         }
         finally
         {

@@ -103,8 +103,27 @@ internal sealed partial class WebShellController
             var previous = entry.Modifier.Processors.ToList();
             _graph.WithEngineLock(() =>
             {
+                _graph.RetireAfterCurrentSnapshot(() =>
+                {
+                    try
+                    {
+                        _window.Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            foreach (var processor in previous)
+                            {
+                                CleanupTapProcessor(processor);
+                                (processor as IDisposable)?.Dispose();
+                            }
+                        }));
+                    }
+                    catch
+                    {
+                    }
+                });
+
                 entry.Modifier.Clear();
                 entry.Modifier.Add(definition.CreateProcessor());
+                _graph.RefreshModifiers();
             });
             entry.Modifier.Title = definition.Name;
             entry.Title = definition.Name;
@@ -113,13 +132,6 @@ internal sealed partial class WebShellController
             if (_midiLearnTarget?.NodeId == entry.Id)
             {
                 _midiLearnTarget = null;
-            }
-
-            _graph.RefreshModifiers();
-            foreach (var processor in previous)
-            {
-                CleanupTapProcessor(processor);
-                (processor as IDisposable)?.Dispose();
             }
 
             PublishGraph();

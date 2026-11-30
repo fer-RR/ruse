@@ -243,9 +243,9 @@ internal sealed partial class WebShellController
 
     private void ApplyTimelineMidiPanic()
     {
-        foreach (var instruments in _timelineInstruments.Values)
+        foreach (var entry in _timelineInstruments)
         {
-            foreach (var instrument in instruments)
+            foreach (var instrument in entry.Value)
             {
                 SendAllNotesOff(instrument);
             }
@@ -254,9 +254,9 @@ internal sealed partial class WebShellController
 
     private void ApplyTimelineMidiPanicRealtime()
     {
-        foreach (var instruments in _timelineInstruments.Values)
+        foreach (var entry in _timelineInstruments)
         {
-            foreach (var instrument in instruments)
+            foreach (var instrument in entry.Value)
             {
                 SendAllNotesOff(instrument, realtime: true);
             }
