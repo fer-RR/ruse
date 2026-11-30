@@ -828,6 +828,7 @@ internal sealed partial class WebShellController : IDisposable
 
     private void PublishGraph()
     {
+        SyncTempoToProcessors();
         RefreshVst3MidiTargets();
         var warnings = BuildGraphWarnings();
         var activeEndpoints = ActiveEndpoints();

@@ -399,6 +399,9 @@ internal sealed partial class WebShellController
                     }
                 }
 
+                SyncTempoToProcessors(
+                    modifier.Processors,
+                    Math.Clamp(bounce.Timeline.Project.Tempo, 20.0, 300.0));
                 bounce.Graph.AddModifier(modifier);
                 bounce.Modifiers.Add(modifier);
                 modifiers[live.Id] = modifier;

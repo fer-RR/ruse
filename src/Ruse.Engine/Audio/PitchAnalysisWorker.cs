@@ -17,7 +17,9 @@ internal sealed class PitchAnalysisWorker : IDisposable
     private readonly object _trackerLock = new();
     private readonly float[] _scratch = new float[MaxBlockFrames * 2];
     private readonly bool _highResolution;
+    private IPitchTracker _syncTracker;
     private IPitchTracker _tracker;
+    private volatile bool _synchronous;
     private PitchTrackerMode _mode;
     private PitchReading? _reading;
     private long _publishedAt;
@@ -29,6 +31,7 @@ internal sealed class PitchAnalysisWorker : IDisposable
         _highResolution = highResolution;
         _mode = mode;
         _tracker = PitchTrackerFactory.Create(mode, highResolution);
+        _syncTracker = PitchTrackerFactory.Create(mode, highResolution);
         _thread = new Thread(Run)
         {
             IsBackground = true,
@@ -37,6 +40,12 @@ internal sealed class PitchAnalysisWorker : IDisposable
         };
         _thread.Start();
     }
+
+    /// <summary>
+    /// Switches to synchronous analysis. Offline bounce clones call this before
+    /// rendering; live processors keep the background worker.
+    /// </summary>
+    public void UseSynchronousAnalysis() => _synchronous = true;
 
     /// <summary>Audio-thread entry point: copy the block and wake the worker.</summary>
     public void Submit(ReadOnlySpan<float> samples, int frames)
@@ -49,6 +58,14 @@ internal sealed class PitchAnalysisWorker : IDisposable
         int floats = Math.Min(frames, MaxBlockFrames) * 2;
         if (samples.Length < floats)
         {
+            return;
+        }
+
+        if (_synchronous)
+        {
+            _syncTracker.Add(samples[..floats], floats / 2);
+            bool valid = _syncTracker.TryGetPitch(out float syncHz);
+            Publish(valid, syncHz, _syncTracker.Confidence);
             return;
         }
 
@@ -82,6 +99,7 @@ internal sealed class PitchAnalysisWorker : IDisposable
 
             _mode = mode;
             _tracker = PitchTrackerFactory.Create(mode, _highResolution);
+            _syncTracker = PitchTrackerFactory.Create(mode, _highResolution);
         }
     }
 
@@ -89,6 +107,7 @@ internal sealed class PitchAnalysisWorker : IDisposable
     {
         // Reset can be called from the render thread after a fault, so never
         // wait for the analysis lock here. The worker applies the reset.
+        _syncTracker.Reset();
         _ring.Clear();
         Volatile.Write(ref _reading, null);
         Interlocked.Exchange(ref _resetRequested, 1);

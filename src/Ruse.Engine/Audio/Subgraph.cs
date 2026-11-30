@@ -146,7 +146,7 @@ public sealed class SubgraphDefinition
 /// Runs several effects in sequence as if they were one - the audio
 /// equivalent of a Blender node group or a Node-RED subflow.
 /// </summary>
-public sealed class ChainProcessor : IAudioProcessor, ISidechainProcessor, IDisposable
+public sealed class ChainProcessor : IAudioProcessor, ISidechainProcessor, IOfflinePitchProcessor, IDisposable
 {
     private readonly List<IAudioProcessor> _processors = new();
 
@@ -172,6 +172,13 @@ public sealed class ChainProcessor : IAudioProcessor, ISidechainProcessor, IDisp
         }
     }
 
+    public void UseOfflinePitchAnalysis()
+    {
+        for (int i = 0; i < _processors.Count; i++)
+        {
+            (_processors[i] as IOfflinePitchProcessor)?.UseOfflinePitchAnalysis();
+        }
+    }
     public void SetSidechain(ReadOnlySpan<float> samples, int frames)
     {
         foreach (var processor in _processors)

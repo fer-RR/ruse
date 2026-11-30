@@ -5,7 +5,7 @@ namespace Ruse.App.Audio;
 /// Auto-tune node, grains are copied at their original rate so formants are
 /// preserved; the tradeoff is a more experimental, slightly higher-latency path.
 /// </summary>
-public sealed class AutoTuneExperimentalProcessor : IAudioProcessor, IParameterizedProcessor, ISidechainProcessor, IDisposable
+public sealed class AutoTuneExperimentalProcessor : IAudioProcessor, IParameterizedProcessor, ISidechainProcessor, IOfflinePitchProcessor, IDisposable
 {
     public const string Id = "auto-tune-experimental";
 
@@ -118,6 +118,8 @@ public sealed class AutoTuneExperimentalProcessor : IAudioProcessor, IParameteri
     public IReadOnlyList<AudioParameter> Parameters => _parameters;
     public int LatencySamples => _shifter.LatencySamples;
     public void SetKeyTapId(int tapId) => _keyTapId = tapId;
+    public void UseOfflinePitchAnalysis() => _pitchWorker.UseSynchronousAnalysis();
+
     public void SetSidechain(ReadOnlySpan<float> samples, int frames) { }
 
     public void Process(Span<float> samples, int frames)

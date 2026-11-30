@@ -1658,6 +1658,7 @@ internal sealed partial class WebShellController
             _timelineMetronomeSource?.SetMetronome(
                 TimelineMetronomeTempo(),
                 _timeline.Project.TimeSignatureNumerator);
+            SyncTempoToProcessors();
             SyncTimelineVst3Transport(reset: false);
             PublishTimeline(false);
         }

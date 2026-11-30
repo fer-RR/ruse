@@ -8,7 +8,7 @@ namespace Ruse.App.Audio;
 /// existing phase-vocoder pitch shifter applies the correction; a short FFT
 /// keeps monitoring latency low.
 /// </summary>
-public sealed class AutoTuneProcessor : IAudioProcessor, IParameterizedProcessor, ISidechainProcessor, IDisposable
+public sealed class AutoTuneProcessor : IAudioProcessor, IParameterizedProcessor, ISidechainProcessor, IOfflinePitchProcessor, IDisposable
 {
     public const string Id = "auto-tune";
 
@@ -130,6 +130,8 @@ public sealed class AutoTuneProcessor : IAudioProcessor, IParameterizedProcessor
     public IReadOnlyList<AudioParameter> Parameters => _parameters;
     public int LatencySamples => _shift.LatencySamples;
     public void SetKeyTapId(int tapId) => _keyTapId = tapId;
+    public void UseOfflinePitchAnalysis() => _pitchWorker.UseSynchronousAnalysis();
+
     public void SetSidechain(ReadOnlySpan<float> samples, int frames) { }
 
     public void Process(Span<float> samples, int frames)

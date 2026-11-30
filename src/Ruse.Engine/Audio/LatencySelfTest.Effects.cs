@@ -788,7 +788,7 @@ public static partial class LatencySelfTest
         const int frames = 240; // matches the mixer pump
         const int blocks = sampleRate / frames * 5; // 5 seconds of audio
 
-        const int expectedEffectCount = 68;
+        const int expectedEffectCount = 74;
         string[] requiredIds =
         [
             GainProcessor.Id,
@@ -819,6 +819,12 @@ public static partial class LatencySelfTest
             AutoTuneProcessor.Id,
             AutoTuneExperimentalProcessor.Id,
             NoteDetectorProcessor.Id,
+            SpringReverbProcessor.Id,
+            LeslieRotaryProcessor.Id,
+            TapeSaturationProcessor.Id,
+            GranularDelayProcessor.Id,
+            DynamicEqProcessor.Id,
+            HarmonizerProcessor.Id,
         ];
 
         var failures = new List<string>();
@@ -1080,7 +1086,7 @@ public static partial class LatencySelfTest
     /// </summary>
     private static double EffectBudgetMs(string typeId) => typeId switch
     {
-        "pitch-shift" or "auto-tune" or "auto-tune-experimental" or
+        "pitch-shift" or "auto-tune" or "auto-tune-experimental" or "harmonizer" or
             "convolution-reverb" or "noise-suppression" or "multiband-compressor" or
             "room-reverb" or "plate-reverb" or "rnnoise" or "pitch-shift-stretch" or "deepfilternet" => 5.0,
         _ => 1.0,

@@ -24,6 +24,25 @@ public interface ISidechainProcessor
     void SetSidechain(ReadOnlySpan<float> samples, int frames);
 }
 
+/// <summary>
+/// An effect that follows the project tempo for time-based parameters.
+/// Called from the app when the timeline tempo changes or the graph is published.
+/// </summary>
+public interface ITempoAwareProcessor
+{
+    void SetTempo(double bpm);
+}
+
+/// <summary>
+/// A processor whose pitch analysis must run synchronously when rendering
+/// offline, because the background analysis worker cannot keep up with an
+/// unpaced bounce.
+/// </summary>
+public interface IOfflinePitchProcessor
+{
+    void UseOfflinePitchAnalysis();
+}
+
 public static class SidechainRouting
 {
     /// <summary>True when a processor (or a saved chain) can consume a key signal.</summary>
@@ -293,6 +312,42 @@ public static class AudioProcessorCatalog
             "Exciter",
             "Adds high-frequency harmonics for perceived brightness.",
             () => new ExciterProcessor()));
+
+        Register(new Descriptor(
+            SpringReverbProcessor.Id,
+            "Spring reverb",
+            "Dispersive spring tank with a metallic, characterful tail.",
+            () => new SpringReverbProcessor()));
+
+        Register(new Descriptor(
+            LeslieRotaryProcessor.Id,
+            "Leslie / rotary",
+            "Rotating-speaker amplitude, pan and Doppler movement.",
+            () => new LeslieRotaryProcessor()));
+
+        Register(new Descriptor(
+            TapeSaturationProcessor.Id,
+            "Tape saturation",
+            "Bias-shaped soft saturation with tape-style high-frequency loss.",
+            () => new TapeSaturationProcessor()));
+
+        Register(new Descriptor(
+            GranularDelayProcessor.Id,
+            "Granular delay",
+            "Overlapping windowed grains from a delayed buffer.",
+            () => new GranularDelayProcessor()));
+
+        Register(new Descriptor(
+            DynamicEqProcessor.Id,
+            "Dynamic EQ",
+            "Three-band threshold-dependent EQ that cuts only when a band gets loud.",
+            () => new DynamicEqProcessor()));
+
+        Register(new Descriptor(
+            HarmonizerProcessor.Id,
+            "Harmonizer",
+            "Diatonic two-voice harmony above a detected monophonic pitch.",
+            () => new HarmonizerProcessor()));
 
         Register(new Descriptor(
             MidSideProcessor.Id,
