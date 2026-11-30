@@ -92,6 +92,7 @@ public sealed class OutputNode : IDisposable
     private readonly List<float> _recorderConverted = new(16384);
     private float[] _nativeScratch = Array.Empty<float>();
     private float _nativeAppliedGain = float.NaN;
+    private float _directOutputGain = float.NaN;
     private IAudioProcessor[] _nativeProcessors = Array.Empty<IAudioProcessor>();
     private IAudioProcessor[] _nativeTemplates = Array.Empty<IAudioProcessor>();
     private Route.ParameterBinding[] _nativeBindings = Array.Empty<Route.ParameterBinding>();
@@ -681,6 +682,7 @@ public sealed class OutputNode : IDisposable
             }
         }
 
+        AudioFaultLog.WarmUp();
         if (_wasapiOut != null)
         {
             ResetFailedStart();
@@ -769,6 +771,7 @@ public sealed class OutputNode : IDisposable
         _outputResampler.Reset();
         _clipGuard.Reset();
         _nativeAppliedGain = float.NaN;
+        _directOutputGain = float.NaN;
         ClipGuardActive = false;
         _pumpFaultStreak = 0;
         _pumpFaultReported = false;
@@ -1323,6 +1326,35 @@ public sealed class OutputNode : IDisposable
         }
     }
 
+    private void FadeUnderrun(float[] buffer, int read, int channels)
+    {
+        const int fadeFrames = 64;
+        int frames = buffer.Length / Math.Max(1, channels);
+        int readFrames = read / Math.Max(1, channels);
+        int missing = Math.Max(0, frames - readFrames);
+        int fade = Math.Min(missing, fadeFrames);
+        float lastLeft = readFrames > 0
+            ? buffer[(readFrames - 1) * channels]
+            : _engineLastLeft;
+        float lastRight = channels > 1
+            ? (readFrames > 0 ? buffer[((readFrames - 1) * channels) + 1] : _engineLastRight)
+            : lastLeft;
+        for (int frame = 0; frame < fade; frame++)
+        {
+            float t = 1f - ((frame + 1) / (float)fadeFrames);
+            int index = (readFrames + frame) * channels;
+            buffer[index] = lastLeft * t;
+            if (channels > 1)
+            {
+                buffer[index + 1] = lastRight * t;
+            }
+        }
+
+        int clearStart = (readFrames + fade) * channels;
+        Array.Clear(buffer, clearStart, buffer.Length - clearStart);
+        _engineLastLeft = 0f;
+        _engineLastRight = 0f;
+    }
     private void WriteSilence(float[] mix, byte[] byteBuffer, int channels)
     {
         if (_recorder != null || _testSink != null || _buffer == null)
@@ -1568,13 +1600,10 @@ public sealed class OutputNode : IDisposable
             return;
         }
         int read = _engineBuffer.Read(mix);
-        if (read < mix.Length)
+        bool shortRead = read < mix.Length;
+        if (shortRead)
         {
-            Array.Clear(mix, read, mix.Length - read);
-        }
-
-        if (read < mix.Length)
-        {
+            FadeUnderrun(mix, read, channels);
             if (_renderedOnce)
             {
                 Underruns++;
@@ -1599,7 +1628,7 @@ public sealed class OutputNode : IDisposable
             _engineTrimFade -= fade;
         }
 
-        if (read >= 2)
+        if (!shortRead && read >= 2)
         {
             _engineLastLeft = mix[read - 2];
             _engineLastRight = mix[read - 1];
@@ -1682,9 +1711,10 @@ public sealed class OutputNode : IDisposable
         }
 
         int read = _engineBuffer.Read(_directMix.AsSpan(0, sampleCount));
-        if (read < sampleCount)
+        bool shortRead = read < sampleCount;
+        if (shortRead)
         {
-            _directMix.AsSpan(read, sampleCount - read).Clear();
+            FadeUnderrun(_directMix, read, channels);
             if (_renderedOnce)
             {
                 Underruns++;
@@ -1709,7 +1739,7 @@ public sealed class OutputNode : IDisposable
             _engineTrimFade -= fade;
         }
 
-        if (read >= channels)
+        if (!shortRead && read >= channels)
         {
             _engineLastLeft = _directMix[read - 2];
             _engineLastRight = _directMix[read - 1];
@@ -1988,10 +2018,34 @@ public sealed class OutputNode : IDisposable
         float outputGain = MixerGroupBus.Muted(GroupKey)
             ? 0f
             : Volume * MasterGain * MixerGroupBus.Gain(GroupKey);
-        for (int i = 0; i < mix.Length; i++)
+        float appliedGain = float.IsNaN(_directOutputGain) ? outputGain : _directOutputGain;
+        if (appliedGain == outputGain)
         {
-            mix[i] *= outputGain;
+            if (outputGain != 1f)
+            {
+                for (int i = 0; i < mix.Length; i++)
+                {
+                    mix[i] *= outputGain;
+                }
+            }
         }
+        else
+        {
+            int channelCount = Math.Max(1, channels);
+            int rampFrames = Math.Max(1, mix.Length / channelCount);
+            float step = (outputGain - appliedGain) / rampFrames;
+            for (int frame = 0; frame < rampFrames; frame++)
+            {
+                appliedGain += step;
+                int index = frame * channelCount;
+                for (int channel = 0; channel < channelCount; channel++)
+                {
+                    mix[index + channel] *= appliedGain;
+                }
+            }
+        }
+
+        _directOutputGain = outputGain;
 
         if (Muted || MasterMuted ||
             (MixerGroupBus.AnyOutputSolo && !Solo && !MixerGroupBus.Solo(GroupKey)))

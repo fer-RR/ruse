@@ -226,6 +226,23 @@ public sealed class PlateReverbProcessor : IAudioProcessor, IParameterizedProces
             samples[index] = left * dry + wetLeft * _currentMix;
             samples[index + 1] = right * dry + wetRight * _currentMix;
         }
+
+        // The tank keeps feeding itself after the input stops. Flush the tiny
+        // tail values at block boundaries so long decays do not fall into the
+        // denormal range and spike the render thread.
+        for (int i = 0; i < LineCount; i++)
+        {
+            _tank[i].Flush();
+        }
+
+        for (int i = 0; i < _diffusers.Length; i++)
+        {
+            _diffusers[i].Flush();
+        }
+
+        _predelay.Flush();
+        DenormalMath.Flush(_dampingState);
+        DenormalMath.Flush(_feedback);
     }
 
     public void Reset()
@@ -346,5 +363,7 @@ public sealed class PlateReverbProcessor : IAudioProcessor, IParameterizedProces
         }
 
         public void Clear() => Array.Clear(_buffer);
+
+        public void Flush() => DenormalMath.Flush(_buffer);
     }
 }

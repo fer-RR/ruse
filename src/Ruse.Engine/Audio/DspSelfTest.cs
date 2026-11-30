@@ -11,7 +11,7 @@ public sealed record DspTestResult(bool Passed, string Summary);
 /// behaviour; new effects should add a small number of these alongside their
 /// catalog-wide smoke test in <see cref="LatencySelfTest.TestEffects"/>.
 /// </summary>
-public static class DspSelfTest
+public static partial class DspSelfTest
 {
     private const int SampleRate = 48000;
     private const int Channels = 2;
@@ -132,6 +132,135 @@ public static class DspSelfTest
         Check("ring modulation", lower > 0.05 && upper > 0.05 && carrier < 0.02,
             $"900 Hz {lower:0.###}, 1100 Hz {upper:0.###}, 1 kHz {carrier:0.###}");
 
+        var compressorInPhase = new CompressorProcessor();
+        var compressorOutOfPhase = new CompressorProcessor();
+        foreach (var compressor in new[] { compressorInPhase, compressorOutOfPhase })
+        {
+            Set(compressor, "Threshold", -30f);
+            Set(compressor, "Ratio", 10f);
+            Set(compressor, "Knee", 0f);
+            Set(compressor, "Attack", 1f);
+            Set(compressor, "Release", 100f);
+            Set(compressor, "Lookahead", 0f);
+            Set(compressor, "Mix", 1f);
+        }
+
+        var inPhaseSignal = new float[TestFrames * Channels];
+        var outOfPhaseSignal = new float[TestFrames * Channels];
+        for (int frame = 0; frame < TestFrames; frame++)
+        {
+            float value = (float)(0.25 * Math.Sin(2.0 * Math.PI * 1000.0 * frame / SampleRate));
+            inPhaseSignal[frame * Channels] = value;
+            inPhaseSignal[(frame * Channels) + 1] = value;
+            outOfPhaseSignal[frame * Channels] = value;
+            outOfPhaseSignal[(frame * Channels) + 1] = -value;
+        }
+
+        Process(compressorInPhase, inPhaseSignal);
+        Process(compressorOutOfPhase, outOfPhaseSignal);
+        double inPhaseReduction = compressorInPhase.GainReductionDb;
+        double outOfPhaseReduction = compressorOutOfPhase.GainReductionDb;
+        Check("compressor linked stereo detection",
+            inPhaseReduction > 4.0 && outOfPhaseReduction > 4.0 &&
+            Math.Abs(inPhaseReduction - outOfPhaseReduction) < 3.0,
+            $"in-phase {inPhaseReduction:0.##} dB, out-of-phase {outOfPhaseReduction:0.##} dB");
+
+        var dynamicEqLoud = new DynamicEqProcessor();
+        var dynamicEqQuiet = new DynamicEqProcessor();
+        double loudDynamicEq = Rms(Process(dynamicEqLoud, Tone(1000.0, 0.5, TestFrames)),
+            AnalysisStart, AnalysisFrames);
+        double quietDynamicEq = Rms(Process(dynamicEqQuiet, Tone(1000.0, 0.05, TestFrames)),
+            AnalysisStart, AnalysisFrames);
+        Check("dynamic eq threshold",
+            loudDynamicEq < 0.25 && quietDynamicEq > 0.03,
+            $"loud {loudDynamicEq:0.###}, quiet {quietDynamicEq:0.###}");
+
+        var spring = new SpringReverbProcessor();
+        var springImpulse = new float[TestFrames * Channels];
+        springImpulse[0] = 1f;
+        springImpulse[1] = 1f;
+        var springOutput = Process(spring, springImpulse);
+        double springTail = Rms(springOutput, 2000, 4000);
+        Check("spring reverb tail",
+            springOutput.All(float.IsFinite) && springTail > 1e-5,
+            $"tail RMS {springTail:0.###e+0}");
+
+        var leslie = new LeslieRotaryProcessor();
+        var leslieOutput = Process(leslie, Tone(1000.0, 0.25, TestFrames));
+        double leslieDifference = 0.0;
+        for (int frame = AnalysisStart; frame < AnalysisStart + AnalysisFrames; frame++)
+        {
+            double difference = leslieOutput[(frame * Channels)] - leslieOutput[(frame * Channels) + 1];
+            leslieDifference += difference * difference;
+        }
+
+        leslieDifference = Math.Sqrt(leslieDifference / AnalysisFrames);
+        Check("leslie rotation",
+            leslieOutput.All(float.IsFinite) && leslieDifference > 1e-4,
+            $"stereo difference {leslieDifference:0.###e+0}");
+
+        var tape = new TapeSaturationProcessor();
+        var tapeOutput = Process(tape, Tone(1000.0, 0.5, TestFrames));
+        double tapeRms = Rms(tapeOutput, AnalysisStart, AnalysisFrames);
+        Check("tape saturation",
+            tapeOutput.All(float.IsFinite) && tapeRms > 0.1,
+            $"RMS {tapeRms:0.###}");
+
+        var moogLatency = new MoogLadderProcessor().LatencySamples;
+        var exciterLatency = new ExciterProcessor().LatencySamples;
+        var tapeLatency = new TapeSaturationProcessor().LatencySamples;
+        Check("oversampler latency",
+            moogLatency > 0 && exciterLatency > 0 && tapeLatency > 0,
+            $"moog {moogLatency}, exciter {exciterLatency}, tape {tapeLatency}");
+
+        var granular = new GranularDelayProcessor();
+        var granularOutput = Process(granular, Tone(1000.0, 0.5, TestFrames));
+        double granularRms = Rms(granularOutput, AnalysisStart, AnalysisFrames);
+        Check("granular delay",
+            granularOutput.All(float.IsFinite) && granularRms > 0.05,
+            $"RMS {granularRms:0.###}");
+
+        var harmonizer = new HarmonizerProcessor();
+        var harmonizerOutput = Process(harmonizer, Tone(440.0, 0.25, TestFrames));
+        double harmonizerRms = Rms(harmonizerOutput, AnalysisStart, AnalysisFrames);
+        Check("harmonizer",
+            harmonizerOutput.All(float.IsFinite) && harmonizerRms > 0.01 &&
+            harmonizer.LatencySamples > 0,
+            $"RMS {harmonizerRms:0.###}, latency {harmonizer.LatencySamples}");
+        harmonizer.Dispose();
+
+        // The dry path must be delayed by the voice latency, otherwise the
+        // default dry + harmony mix turns the voices into a slapback echo.
+        var harmonizerDry = new HarmonizerProcessor();
+        Set(harmonizerDry, "Dry", 100f);
+        Set(harmonizerDry, "Voice 1", 0f);
+        Set(harmonizerDry, "Voice 2", 0f);
+        var dryImpulse = new float[TestFrames * Channels];
+        dryImpulse[0] = 0.5f;
+        dryImpulse[1] = 0.5f;
+        var dryOutput = Process(harmonizerDry, dryImpulse);
+        int dryPeakFrame = 0;
+        float dryPeakLevel = 0f;
+        for (int frame = 0; frame < TestFrames; frame++)
+        {
+            float magnitude = MathF.Abs(dryOutput[frame * Channels]);
+            if (magnitude > dryPeakLevel)
+            {
+                dryPeakLevel = magnitude;
+                dryPeakFrame = frame;
+            }
+        }
+
+        int expectedDryFrame = harmonizerDry.LatencySamples;
+        Check("harmonizer dry alignment",
+            dryPeakLevel > 0.4f &&
+            dryPeakFrame >= expectedDryFrame - 2 &&
+            dryPeakFrame <= expectedDryFrame + 2,
+            $"impulse at {dryPeakFrame}, expected {expectedDryFrame}");
+        harmonizerDry.Dispose();
+
+        RunEffectFollowUpChecks(Check);
+
         var tail = new BiquadProcessor(
             BiquadKind.LowPass, "dsp-lowpass", "DSP low-pass", 500f, "Frequency", hasQ: true);
         var impulse = new float[TestFrames * Channels];
@@ -222,6 +351,28 @@ public static class DspSelfTest
             Tone(1000.0, 0.25, TestFrames), AnalysisStart, FftSize, 1000.0, harmonics: 1, halfWidthHz: 50.0);
         Check("alias measurement", aliasDb < -60.0,
             $"pure 1 kHz tone has {aliasDb:0.#} dB out-of-band energy");
+
+        var aliasTape = new TapeSaturationProcessor();
+        Set(aliasTape, "Drive", 24f);
+        Set(aliasTape, "Bias", 0f);
+        Set(aliasTape, "Tone", 100f);
+        Set(aliasTape, "Mix", 1f);
+        var aliasInput = Tone(7000.0, 0.5, TestFrames);
+        var aliasTapeOutput = Process(aliasTape, aliasInput);
+        double tapeAliasDb = AliasEnergyDb(
+            aliasTapeOutput, AnalysisStart, AnalysisFrames, 7000.0, harmonics: 3, halfWidthHz: 100.0);
+        var naiveAliasOutput = (float[])aliasInput.Clone();
+        float drive = MathF.Pow(10f, 24f / 20f);
+        for (int i = 0; i < naiveAliasOutput.Length; i++)
+        {
+            naiveAliasOutput[i] = MathF.Tanh(naiveAliasOutput[i] * drive);
+        }
+
+        double naiveAliasDb = AliasEnergyDb(
+            naiveAliasOutput, AnalysisStart, AnalysisFrames, 7000.0, harmonics: 3, halfWidthHz: 100.0);
+        Check("oversampled saturation alias",
+            tapeAliasDb < naiveAliasDb - 6.0,
+            $"oversampled {tapeAliasDb:0.#} dB, naive {naiveAliasDb:0.#} dB");
 
         var moog = new MoogLadderProcessor();
         Set(moog, "Cutoff", 500f);
@@ -636,6 +787,24 @@ public static class DspSelfTest
         {
             int count = Math.Min(BlockFrames, frames - offset);
             processor.SetSidechain(
+                key.AsSpan(offset * Channels, count * Channels), count);
+            processor.Process(output.AsSpan(offset * Channels, count * Channels), count);
+        }
+
+        return output;
+    }
+
+    private static float[] ProcessWithSidechain(
+        IAudioProcessor processor, float[] input, float[] key)
+    {
+        int frames = input.Length / Channels;
+        var output = (float[])input.Clone();
+        processor.Reset();
+        var sidechain = processor as ISidechainProcessor;
+        for (int offset = 0; offset < frames; offset += BlockFrames)
+        {
+            int count = Math.Min(BlockFrames, frames - offset);
+            sidechain?.SetSidechain(
                 key.AsSpan(offset * Channels, count * Channels), count);
             processor.Process(output.AsSpan(offset * Channels, count * Channels), count);
         }

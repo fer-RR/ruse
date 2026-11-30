@@ -545,10 +545,20 @@ public static partial class LatencySelfTest
             }
         }
 
+        // A delay change crossfades instead of jumping. Let the 64-frame
+        // crossfade finish, then the line must be a clean pass-through.
         delay.SetDelayFrames(0);
-        var passThrough = new[] { 1f, 1f, 2f, 2f };
+        var passThrough = new float[80 * 2];
+        for (int frame = 0; frame < 80; frame++)
+        {
+            passThrough[frame * 2] = frame + 1;
+            passThrough[frame * 2 + 1] = frame + 1;
+        }
+
         delay.Process(passThrough, 2);
-        return Math.Abs(passThrough[0] - 1f) < 1e-6 && Math.Abs(passThrough[2] - 2f) < 1e-6;
+        int last = 79 * 2;
+        return Math.Abs(passThrough[last] - 80f) < 1e-6 &&
+               Math.Abs(passThrough[last + 1] - 80f) < 1e-6;
     }
 
     public static bool TestOutputDriftResampler()

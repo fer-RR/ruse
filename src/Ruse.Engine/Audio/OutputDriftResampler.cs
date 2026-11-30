@@ -35,7 +35,7 @@ internal sealed class OutputDriftResampler
         }
 
         ratio = double.IsFinite(ratio) ? Math.Clamp(ratio, 0.99, 1.01) : 1.0;
-        int needed = (int)Math.Ceiling(outFrames * ratio) + 2;
+        int needed = (int)Math.Ceiling(outFrames * ratio) + 3;
         int room = CapacityFrames - _count;
         if (room > 0)
         {
@@ -58,20 +58,27 @@ internal sealed class OutputDriftResampler
         for (; produced < outFrames; produced++)
         {
             int index = (int)position;
-            if (index + 1 >= _count)
+            if (index + 2 >= _count)
             {
                 break;
             }
 
             float fraction = (float)(position - index);
+            int previous = Math.Max(0, index - 1) * channels;
             int first = index * channels;
             int second = first + channels;
+            int third = second + channels;
             int target = produced * channels;
             for (int channel = 0; channel < channels; channel++)
             {
-                float a = _buffer[first + channel];
-                float b = _buffer[second + channel];
-                output[target + channel] = a + ((b - a) * fraction);
+                float y0 = _buffer[previous + channel];
+                float y1 = _buffer[first + channel];
+                float y2 = _buffer[second + channel];
+                float y3 = _buffer[third + channel];
+                float a = (-0.5f * y0) + (1.5f * y1) - (1.5f * y2) + (0.5f * y3);
+                float b = y0 - (2.5f * y1) + (2f * y2) - (0.5f * y3);
+                float c = (-0.5f * y0) + (0.5f * y2);
+                output[target + channel] = (((a * fraction) + b) * fraction + c) * fraction + y1;
             }
 
             position += ratio;
@@ -82,7 +89,7 @@ internal sealed class OutputDriftResampler
             output[(produced * channels)..].Clear();
         }
 
-        int consumed = Math.Min((int)position, _count - 1);
+        int consumed = Math.Min(Math.Max(0, (int)position - 1), _count - 1);
         if (consumed > 0)
         {
             int retain = (_count - consumed) * channels;

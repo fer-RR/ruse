@@ -89,15 +89,19 @@ public sealed class HaasProcessor : IAudioProcessor, IParameterizedProcessor
         {
             _currentDelayMs = ParameterSmoothing.Approach(_currentDelayMs, targetDelay, ParameterSmoothing.FastAlpha);
             _currentMix = ParameterSmoothing.Approach(_currentMix, targetMix, ParameterSmoothing.FastAlpha);
-            int delayFrames = Math.Clamp((int)(_currentDelayMs * SampleRate / 1000f), 1, MaxFrames - 1);
+            float delayFrames = Math.Clamp(_currentDelayMs * SampleRate / 1000f, 1f, MaxFrames - 1);
             float mix = _currentMix;
             int index = frame * channels;
             float left = samples[index];
             float rightSample = samples[index + 1];
 
-            int read = _write - delayFrames;
-            if (read < 0) read += MaxFrames;
-            float delayed = _buffer[read];
+            float read = _write - delayFrames;
+            if (read < 0f) read += MaxFrames;
+            int first = (int)read;
+            float fraction = read - first;
+            int second = first + 1;
+            if (second >= MaxFrames) second = 0;
+            float delayed = _buffer[first] + ((_buffer[second] - _buffer[first]) * fraction);
 
             _buffer[_write] = right ? rightSample : left;
             _write++;

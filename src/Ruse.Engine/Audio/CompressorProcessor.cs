@@ -29,8 +29,10 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
     private volatile float _mix = 1f;
 
     private int _delayPosition;
-    private float _highPassInput;
-    private float _highPassOutput;
+    private float _highPassInputLeft;
+    private float _highPassOutputLeft;
+    private float _highPassInputRight;
+    private float _highPassOutputRight;
     private float _rmsPower;
     private volatile float _gainReductionDb;
     private float _currentThresholdDb = -18f;
@@ -38,7 +40,9 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
     private float _currentKneeDb = 6f;
     private float _currentMakeupDb;
     private float _currentMix = 1f;
-    private float _currentLookaheadFrames;
+    private int _activeLookaheadFrames;
+    private int _previousLookaheadFrames;
+    private int _lookaheadFadeRemaining;
     private float _currentHighPassCoefficient;
     private float _currentRmsBlend;
     private bool _initialized;
@@ -172,8 +176,7 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
         float targetMix = _mix;
         float targetHighPassHz = _sidechainHpfHz;
         float targetRms = _rmsDetector ? 1f : 0f;
-        float targetLookaheadFrames = Math.Clamp(
-            _lookaheadMs * SampleRate / 1000f, 0f, MaxLookahead);
+        int targetLookaheadFrames = LookaheadSamples;
         float targetHighPassCoefficient =
             MathF.Exp(-2f * MathF.PI * targetHighPassHz / SampleRate);
 
@@ -188,11 +191,21 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
             _currentKneeDb = targetKnee;
             _currentMakeupDb = targetMakeup;
             _currentMix = targetMix;
-            _currentLookaheadFrames = targetLookaheadFrames;
+            _activeLookaheadFrames = targetLookaheadFrames;
+            _previousLookaheadFrames = targetLookaheadFrames;
+            _lookaheadFadeRemaining = 0;
             _currentHighPassCoefficient = targetHighPassCoefficient;
             _currentRmsBlend = targetRms;
             _gainReductionDb = 0f;
             _initialized = true;
+        }
+        else if (targetLookaheadFrames != _activeLookaheadFrames)
+        {
+            // Crossfade between delay taps so the reported latency changes
+            // without a read-position click.
+            _previousLookaheadFrames = _activeLookaheadFrames;
+            _activeLookaheadFrames = targetLookaheadFrames;
+            _lookaheadFadeRemaining = 64;
         }
 
         for (int frame = 0; frame < frames; frame++)
@@ -207,8 +220,6 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
                 _currentMakeupDb, targetMakeup, ParameterSmoothing.FastAlpha);
             _currentMix = ParameterSmoothing.Approach(
                 _currentMix, targetMix, ParameterSmoothing.FastAlpha);
-            _currentLookaheadFrames = ParameterSmoothing.Approach(
-                _currentLookaheadFrames, targetLookaheadFrames, ParameterSmoothing.FastAlpha);
             _currentHighPassCoefficient = ParameterSmoothing.Approach(
                 _currentHighPassCoefficient, targetHighPassCoefficient, ParameterSmoothing.FastAlpha);
             _currentRmsBlend = ParameterSmoothing.Approach(
@@ -221,7 +232,7 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
             _delayLeft[_delayPosition] = left;
             _delayRight[_delayPosition] = right;
 
-            double read = _delayPosition - _currentLookaheadFrames;
+            double read = _delayPosition - _activeLookaheadFrames;
             while (read < 0.0)
             {
                 read += DelayLength;
@@ -236,13 +247,45 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
             float delayedRight = _delayRight[first] +
                 ((_delayRight[second] - _delayRight[first]) * fraction);
 
-            float detector = (left + right) * 0.5f;
-            float highPassed = detector - _highPassInput +
-                (_currentHighPassCoefficient * _highPassOutput);
-            _highPassInput = detector;
-            _highPassOutput = highPassed;
+            if (_lookaheadFadeRemaining > 0)
+            {
+                double previousRead = _delayPosition - _previousLookaheadFrames;
+                while (previousRead < 0.0)
+                {
+                    previousRead += DelayLength;
+                }
 
-            float peakLevel = MathF.Abs(highPassed);
+                int previousFirst = (int)previousRead;
+                float previousFraction = (float)(previousRead - previousFirst);
+                int previousSecond = previousFirst + 1;
+                if (previousSecond >= DelayLength) previousSecond -= DelayLength;
+                float previousLeft = _delayLeft[previousFirst] +
+                    ((_delayLeft[previousSecond] - _delayLeft[previousFirst]) * previousFraction);
+                float previousRight = _delayRight[previousFirst] +
+                    ((_delayRight[previousSecond] - _delayRight[previousFirst]) * previousFraction);
+                float fade = 1f - (_lookaheadFadeRemaining / 64f);
+                delayedLeft = previousLeft + ((delayedLeft - previousLeft) * fade);
+                delayedRight = previousRight + ((delayedRight - previousRight) * fade);
+                _lookaheadFadeRemaining--;
+                if (_lookaheadFadeRemaining == 0)
+                {
+                    _previousLookaheadFrames = _activeLookaheadFrames;
+                }
+            }
+
+            // Detect each channel separately after the sidechain high-pass.
+            // Summing to mono first would cancel out-of-phase stereo and let
+            // loud material through uncompressed.
+            float highPassLeft = left - _highPassInputLeft +
+                (_currentHighPassCoefficient * _highPassOutputLeft);
+            _highPassInputLeft = left;
+            _highPassOutputLeft = highPassLeft;
+            float highPassRight = right - _highPassInputRight +
+                (_currentHighPassCoefficient * _highPassOutputRight);
+            _highPassInputRight = right;
+            _highPassOutputRight = highPassRight;
+
+            float peakLevel = MathF.Max(MathF.Abs(highPassLeft), MathF.Abs(highPassRight));
             _rmsPower += ((peakLevel * peakLevel) - _rmsPower) * rmsCoefficient;
             float rmsLevel = MathF.Sqrt(MathF.Max(0f, _rmsPower));
             float level = peakLevel + ((rmsLevel - peakLevel) * _currentRmsBlend);
@@ -292,8 +335,10 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
         Array.Clear(_delayLeft);
         Array.Clear(_delayRight);
         _delayPosition = 0;
-        _highPassInput = 0f;
-        _highPassOutput = 0f;
+        _highPassInputLeft = 0f;
+        _highPassOutputLeft = 0f;
+        _highPassInputRight = 0f;
+        _highPassOutputRight = 0f;
         _rmsPower = 0f;
         _gainReductionDb = 0f;
         _initialized = false;
@@ -302,8 +347,9 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
         _currentKneeDb = _kneeDb;
         _currentMakeupDb = _makeupDb;
         _currentMix = _mix;
-        _currentLookaheadFrames = Math.Clamp(
-            _lookaheadMs * SampleRate / 1000f, 0f, MaxLookahead);
+        _activeLookaheadFrames = LookaheadSamples;
+        _previousLookaheadFrames = _activeLookaheadFrames;
+        _lookaheadFadeRemaining = 0;
         _currentHighPassCoefficient =
             MathF.Exp(-2f * MathF.PI * _sidechainHpfHz / SampleRate);
         _currentRmsBlend = _rmsDetector ? 1f : 0f;

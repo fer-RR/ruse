@@ -21,6 +21,7 @@ public sealed class SidechainDuckerProcessor : IAudioProcessor, IParameterizedPr
 
     private float _keyLevel;
     private float _gain = 1f;
+    private bool _keyUpdated;
 
     public string TypeId => Id;
     public string DisplayName => "Sidechain ducker";
@@ -107,6 +108,7 @@ public sealed class SidechainDuckerProcessor : IAudioProcessor, IParameterizedPr
         double time = rms > _keyLevel ? KeyAttackSeconds : KeyReleaseSeconds;
         double coefficient = 1.0 - Math.Exp(-seconds / time);
         _keyLevel = (float)(_keyLevel + ((rms - _keyLevel) * coefficient));
+        _keyUpdated = true;
     }
 
     public void Process(Span<float> samples, int frames)
@@ -116,13 +118,23 @@ public sealed class SidechainDuckerProcessor : IAudioProcessor, IParameterizedPr
             return;
         }
 
+        float attack = Coefficient(_attackMs);
+        float release = Coefficient(_releaseMs);
+
+        // If the key link disappears, release its remembered level so the
+        // processor cannot stay ducked forever.
+        if (!_keyUpdated)
+        {
+            _keyLevel *= release;
+        }
+
+        _keyUpdated = false;
+
         float threshold = MathF.Pow(10f, _thresholdDb / 20f);
         float target = _keyLevel >= threshold
             ? MathF.Pow(10f, _duckDb / 20f)
             : 1f;
 
-        float attack = Coefficient(_attackMs);
-        float release = Coefficient(_releaseMs);
         float coefficient = target < _gain ? attack : release;
         float mix = _mix;
 
@@ -147,6 +159,7 @@ public sealed class SidechainDuckerProcessor : IAudioProcessor, IParameterizedPr
     {
         _keyLevel = 0f;
         _gain = 1f;
+        _keyUpdated = false;
     }
 
     private static float Coefficient(float milliseconds)

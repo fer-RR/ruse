@@ -1,21 +1,28 @@
+using NAudio.Dsp;
+
 namespace Ruse.App.Audio;
 
 /// <summary>
-/// Four-pole nonlinear low-pass in the Moog ladder style, with 2x oversampling
-/// and a cheap tanh approximation in the feedback path. Cutoff, resonance,
-/// drive and output are ramped across each block so live edits do not click.
+/// Four-pole nonlinear low-pass in the Moog ladder style, with true 2x
+/// oversampling and a cheap tanh approximation in the feedback path. Cutoff,
+/// resonance, drive and output are ramped across each block so live edits do
+/// not click.
 /// </summary>
 public sealed class MoogLadderProcessor : IAudioProcessor, IParameterizedProcessor
 {
     public const string Id = "moog-ladder";
 
     private const int SampleRate = 48000;
+    private const int OversampleFactor = 2;
+    private const int OversampleRate = SampleRate * OversampleFactor;
     private const int MaxChannels = 2;
+    private const int OversamplerLatencySamples = 2;
     private const double Thermal = 0.000025;
 
     private readonly AudioParameter[] _parameters;
     private readonly double[,] _delay = new double[MaxChannels, 6];
     private readonly double[,] _tanhStage = new double[MaxChannels, 3];
+    private readonly Oversampler[] _oversamplers = new Oversampler[MaxChannels];
 
     private volatile float _cutoff = 1000f;
     private volatile float _resonance = 0.4f;
@@ -38,6 +45,11 @@ public sealed class MoogLadderProcessor : IAudioProcessor, IParameterizedProcess
 
     public MoogLadderProcessor()
     {
+        for (int channel = 0; channel < MaxChannels; channel++)
+        {
+            _oversamplers[channel] = new Oversampler(OversampleFactor, SampleRate);
+        }
+
         _parameters =
         [
             new AudioParameter
@@ -86,7 +98,7 @@ public sealed class MoogLadderProcessor : IAudioProcessor, IParameterizedProcess
     public string TypeId => Id;
     public string DisplayName => "Moog ladder";
     public IReadOnlyList<AudioParameter> Parameters => _parameters;
-    public int LatencySamples => 0;
+    public int LatencySamples => OversamplerLatencySamples;
 
     public void Process(Span<float> samples, int frames)
     {
@@ -96,9 +108,9 @@ public sealed class MoogLadderProcessor : IAudioProcessor, IParameterizedProcess
         }
 
         int channels = Math.Clamp(samples.Length / frames, 1, MaxChannels);
-        double cutoff = Math.Clamp(_cutoff, 20f, MathF.Min(20000f, SampleRate * 0.45f));
+        double cutoff = Math.Clamp(_cutoff, 20f, MathF.Min(20000f, OversampleRate * 0.45f));
         double resonance = Math.Clamp(_resonance, 0f, 1f);
-        ComputeTargets(cutoff, resonance);
+        ComputeTargets(cutoff, resonance, OversampleRate);
 
         _targetDrive = Math.Pow(10.0, _driveDb / 20.0);
         _targetOutput = Math.Pow(10.0, _outputDb / 20.0);
@@ -120,12 +132,20 @@ public sealed class MoogLadderProcessor : IAudioProcessor, IParameterizedProcess
         double res4 = _currentRes4;
         double drive = _currentDrive;
         double output = _currentOutput;
+        Span<float> oversampled = stackalloc float[OversampleFactor];
         for (int frame = 0; frame < frames; frame++)
         {
             int index = frame * channels;
             for (int channel = 0; channel < channels; channel++)
             {
-                double value = ProcessChannel(channel, samples[index + channel] * drive, tune, res4);
+                var oversampler = _oversamplers[channel];
+                oversampler.Upsample((float)(samples[index + channel] * drive), oversampled);
+                for (int i = 0; i < OversampleFactor; i++)
+                {
+                    oversampled[i] = (float)ProcessChannel(channel, oversampled[i], tune, res4);
+                }
+
+                double value = oversampler.Downsample(oversampled);
                 samples[index + channel] = (float)Math.Clamp(value * output, -4.0, 4.0);
             }
 
@@ -147,6 +167,11 @@ public sealed class MoogLadderProcessor : IAudioProcessor, IParameterizedProcess
     {
         Array.Clear(_delay);
         Array.Clear(_tanhStage);
+        for (int channel = 0; channel < MaxChannels; channel++)
+        {
+            _oversamplers[channel].Reset();
+        }
+
         _primed = false;
         _currentTune = 0.0;
         _targetTune = 0.0;
@@ -158,9 +183,9 @@ public sealed class MoogLadderProcessor : IAudioProcessor, IParameterizedProcess
         _targetOutput = 1.0;
     }
 
-    private void ComputeTargets(double cutoff, double resonance)
+    private void ComputeTargets(double cutoff, double resonance, int sampleRate)
     {
-        double fc = Math.Clamp(cutoff / SampleRate, 1e-5, 0.45);
+        double fc = Math.Clamp(cutoff / sampleRate, 1e-5, 0.45);
         double f = 0.5 * fc;
         double fc2 = fc * fc;
         double fc3 = fc2 * fc;
@@ -172,36 +197,30 @@ public sealed class MoogLadderProcessor : IAudioProcessor, IParameterizedProcess
 
     private double ProcessChannel(int channel, double input, double tune, double res4)
     {
-        double value = 0.0;
-        for (int pass = 0; pass < 2; pass++)
-        {
-            double x = input - (res4 * _delay[channel, 5]);
+        double x = input - (res4 * _delay[channel, 5]);
 
-            double inputTanh = FastTanh(x * Thermal);
-            double stg0 = _delay[channel, 0] + (tune * (inputTanh - _tanhStage[channel, 0]));
-            _delay[channel, 0] = stg0;
+        double inputTanh = FastTanh(x * Thermal);
+        double stg0 = _delay[channel, 0] + (tune * (inputTanh - _tanhStage[channel, 0]));
+        _delay[channel, 0] = stg0;
 
-            double t0 = FastTanh(stg0 * Thermal);
-            double stg1 = _delay[channel, 1] + (tune * (t0 - _tanhStage[channel, 1]));
-            _delay[channel, 1] = stg1;
-            _tanhStage[channel, 0] = t0;
+        double t0 = FastTanh(stg0 * Thermal);
+        double stg1 = _delay[channel, 1] + (tune * (t0 - _tanhStage[channel, 1]));
+        _delay[channel, 1] = stg1;
+        _tanhStage[channel, 0] = t0;
 
-            double t1 = FastTanh(stg1 * Thermal);
-            double stg2 = _delay[channel, 2] + (tune * (t1 - _tanhStage[channel, 2]));
-            _delay[channel, 2] = stg2;
-            _tanhStage[channel, 1] = t1;
+        double t1 = FastTanh(stg1 * Thermal);
+        double stg2 = _delay[channel, 2] + (tune * (t1 - _tanhStage[channel, 2]));
+        _delay[channel, 2] = stg2;
+        _tanhStage[channel, 1] = t1;
 
-            double t2 = FastTanh(stg2 * Thermal);
-            double stg3 = _delay[channel, 3] + (tune * (t2 - FastTanh(_delay[channel, 3] * Thermal)));
-            _delay[channel, 3] = stg3;
-            _tanhStage[channel, 2] = t2;
+        double t2 = FastTanh(stg2 * Thermal);
+        double stg3 = _delay[channel, 3] + (tune * (t2 - FastTanh(_delay[channel, 3] * Thermal)));
+        _delay[channel, 3] = stg3;
+        _tanhStage[channel, 2] = t2;
 
-            _delay[channel, 5] = (stg3 + _delay[channel, 4]) * 0.5;
-            _delay[channel, 4] = stg3;
-            value = _delay[channel, 5];
-        }
-
-        return value;
+        _delay[channel, 5] = (stg3 + _delay[channel, 4]) * 0.5;
+        _delay[channel, 4] = stg3;
+        return _delay[channel, 5];
     }
 
     private static double FastTanh(double x)

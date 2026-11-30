@@ -1,15 +1,27 @@
+using NAudio.Dsp;
+
 namespace Ruse.App.Audio;
 
 /// <summary>
 /// Adds high-frequency harmonics without simply boosting the high end. The
-/// signal is high-passed, saturated and mixed back over the dry signal.
+/// signal is high-passed, saturated with 2x oversampling and mixed back over
+/// the dry signal.
 /// </summary>
 public sealed class ExciterProcessor : IAudioProcessor, IParameterizedProcessor
 {
     public const string Id = "exciter";
 
+    private const int OversampleFactor = 2;
+    private const int MaxChannels = 2;
+
+    // NAudio's zero-stuff/IIR oversampler has a small causal group delay. Dry
+    // and wet must share it or the added high band combs against the dry path.
+    private const int OversamplerLatencySamples = 2;
+
     private readonly BiquadProcessor _highPass;
     private readonly AudioParameter[] _parameters;
+    private readonly Oversampler[] _oversamplers = new Oversampler[MaxChannels];
+    private readonly Oversampler[] _dryOversamplers = new Oversampler[MaxChannels];
 
     private volatile float _frequency = 4000f;
     private volatile float _driveDb = 12f;
@@ -22,6 +34,12 @@ public sealed class ExciterProcessor : IAudioProcessor, IParameterizedProcessor
 
     public ExciterProcessor()
     {
+        for (int channel = 0; channel < MaxChannels; channel++)
+        {
+            _oversamplers[channel] = new Oversampler(OversampleFactor, 48000);
+            _dryOversamplers[channel] = new Oversampler(OversampleFactor, 48000);
+        }
+
         _highPass = new BiquadProcessor(
             BiquadKind.HighPass, "exciter-high-pass", "Exciter high-pass", 4000f, "Frequency", hasQ: true);
         _highPass.Frequency = 4000f;
@@ -64,7 +82,7 @@ public sealed class ExciterProcessor : IAudioProcessor, IParameterizedProcessor
     public string TypeId => Id;
     public string DisplayName => "Exciter";
     public IReadOnlyList<AudioParameter> Parameters => _parameters;
-    public int LatencySamples => _highPass.LatencySamples;
+    public int LatencySamples => OversamplerLatencySamples;
 
     public void Process(Span<float> samples, int frames)
     {
@@ -92,11 +110,31 @@ public sealed class ExciterProcessor : IAudioProcessor, IParameterizedProcessor
         _highPass.Frequency = _frequency;
         _highPass.Process(_scratch.AsSpan(0, samples.Length), frames);
 
-        for (int i = 0; i < samples.Length; i++)
+        int channels = frames > 0 ? Math.Clamp(samples.Length / frames, 1, MaxChannels) : 1;
+        Span<float> oversampled = stackalloc float[OversampleFactor];
+        for (int frame = 0; frame < frames; frame++)
         {
             _currentDrive = ParameterSmoothing.Approach(_currentDrive, targetDrive, ParameterSmoothing.FastAlpha);
             _currentAmount = ParameterSmoothing.Approach(_currentAmount, targetAmount, ParameterSmoothing.FastAlpha);
-            samples[i] += MathF.Tanh(_scratch[i] * _currentDrive) * _currentAmount;
+            int index = frame * channels;
+            for (int channel = 0; channel < channels; channel++)
+            {
+                int i = index + channel;
+                float dry = samples[i];
+                var dryOversampler = _dryOversamplers[channel];
+                dryOversampler.Upsample(dry, oversampled);
+                float alignedDry = dryOversampler.Downsample(oversampled);
+                var oversampler = _oversamplers[channel];
+                oversampler.Upsample(_scratch[i] * _currentDrive, oversampled);
+                for (int s = 0; s < OversampleFactor; s++)
+                {
+                    oversampled[s] = MathF.Tanh(oversampled[s]);
+                }
+
+                samples[i] = alignedDry +
+                    (oversampler.Downsample(oversampled) * _currentAmount);
+            }
+
         }
     }
 
@@ -104,5 +142,10 @@ public sealed class ExciterProcessor : IAudioProcessor, IParameterizedProcessor
     {
         _primed = false;
         _highPass.Reset();
+        for (int channel = 0; channel < MaxChannels; channel++)
+        {
+            _oversamplers[channel].Reset();
+            _dryOversamplers[channel].Reset();
+        }
     }
 }

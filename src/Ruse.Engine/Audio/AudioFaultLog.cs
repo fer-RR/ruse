@@ -42,6 +42,12 @@ internal static class AudioFaultLog
     public static void ReportGraphFault(Exception exception) =>
         Enqueue(new Entry { Title = "Audio graph", Exception = exception, Graph = true });
 
+    /// <summary>
+    /// Starts the drainer off the audio thread so the first fault never creates
+    /// a thread from a render callback.
+    /// </summary>
+    public static void WarmUp() => EnsureThread();
+
     private static void Enqueue(Entry entry)
     {
         EnsureThread();
