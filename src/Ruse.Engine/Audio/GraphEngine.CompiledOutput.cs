@@ -1,0 +1,239 @@
+using System.Diagnostics;
+using System.Numerics;
+using Ruse.App.Diagnostics;
+
+namespace Ruse.App.Audio;
+
+internal sealed partial class GraphEngine : IDisposable
+{
+    private sealed partial class CompiledGraph
+    {
+        public sealed class OutputContribution
+        {
+            public SourceState? Source { get; init; }
+            public NodeState? Modifier { get; init; }
+            public volatile float Gain;
+            public DelayLine? Delay { get; set; }
+            public volatile float AppliedGain = float.NaN;
+
+            public int Latency => Source != null ? 0 : Modifier?.Latency ?? 0;
+        }
+
+        public sealed class OutputState
+        {
+            private readonly OutputNode _output;
+            private readonly int _blockFrames;
+            private readonly float[] _mix;
+            private readonly float[] _temp;
+            private float _volumeGain;
+            private float _soloGate = 1f;
+
+            public OutputState(OutputNode output, int blockFrames, float[] mix, float[] temp)
+            {
+                _output = output;
+                _blockFrames = Math.Max(1, blockFrames);
+                _mix = mix;
+                _temp = temp;
+                _volumeGain = MixerGroupBus.Muted(output.GroupKey)
+                    ? 0f
+                    : output.Volume * OutputNode.MasterGain * MixerGroupBus.Gain(output.GroupKey);
+            }
+
+            public OutputNode Output => _output;
+            public List<OutputContribution> Contributions { get; } = new();
+
+            public void Render(bool anySoloOutput)
+            {
+                bool suppressed = anySoloOutput && !_output.Solo &&
+                    (!MixerGroupBus.AnyOutputSolo || !MixerGroupBus.Solo(_output.GroupKey));
+                if (suppressed && _soloGate <= 0.0001f)
+                {
+                    Array.Clear(_mix);
+                    _output.SetMixResult(0f, 0f, -60f, -60f, false);
+                    _output.SubmitEngineBlock(_mix);
+                    return;
+                }
+
+                Array.Clear(_mix);
+                for (int i = 0; i < Contributions.Count; i++)
+                {
+                    var contribution = Contributions[i];
+                    if (contribution.Source is { } source)
+                    {
+                        float targetGain = source.Source.Muted || MixerGroupBus.Muted(source.Source.GroupKey)
+                            ? 0f
+                            : contribution.Gain * source.Source.Gain *
+                              MixerGroupBus.Gain(source.Source.GroupKey);
+                        float applied = float.IsNaN(contribution.AppliedGain)
+                            ? targetGain
+                            : contribution.AppliedGain;
+                        source.Block.AsSpan().CopyTo(_temp);
+                        contribution.Delay?.Process(_temp, Channels);
+                        if (applied == targetGain)
+                        {
+                            if (targetGain == 1f)
+                            {
+                                Add(_temp);
+                            }
+                            else
+                            {
+                                AddScaled(_temp, _mix, targetGain);
+                            }
+                        }
+                        else
+                        {
+                            float step = (targetGain - applied) / _blockFrames;
+                            for (int frame = 0; frame < _blockFrames; frame++)
+                            {
+                                applied += step;
+                                int index = frame * Channels;
+                                _mix[index] += _temp[index] * applied;
+                                _mix[index + 1] += _temp[index + 1] * applied;
+                            }
+                        }
+
+                        contribution.AppliedGain = targetGain;
+                    }
+                    else if (contribution.Modifier is { } modifier)
+                    {
+                        float targetGain = contribution.Gain;
+                        float applied = float.IsNaN(contribution.AppliedGain)
+                            ? targetGain
+                            : contribution.AppliedGain;
+                        modifier.Block.AsSpan().CopyTo(_temp);
+                        contribution.Delay?.Process(_temp, Channels);
+                        if (applied == targetGain)
+                        {
+                            if (targetGain == 1f)
+                            {
+                                Add(_temp);
+                            }
+                            else
+                            {
+                                AddScaled(_temp, _mix, targetGain);
+                            }
+                        }
+                        else
+                        {
+                            float step = (targetGain - applied) / _blockFrames;
+                            for (int frame = 0; frame < _blockFrames; frame++)
+                            {
+                                applied += step;
+                                int index = frame * Channels;
+                                _mix[index] += _temp[index] * applied;
+                                _mix[index + 1] += _temp[index + 1] * applied;
+                            }
+                        }
+
+                        contribution.AppliedGain = targetGain;
+                    }
+                }
+
+                bool clipped = false;
+                for (int i = 0; i < _mix.Length; i++)
+                {
+                    if (!float.IsFinite(_mix[i]))
+                    {
+                        _mix[i] = 0f;
+                        clipped = true;
+                    }
+                }
+
+                float targetVolume = _output.Muted || OutputNode.MasterMuted ||
+                    MixerGroupBus.Muted(_output.GroupKey)
+                    ? 0f
+                    : _output.Volume * OutputNode.MasterGain *
+                      MixerGroupBus.Gain(_output.GroupKey);
+
+                if (targetVolume != _volumeGain)
+                {
+                    float step = (targetVolume - _volumeGain) / _mix.Length;
+                    for (int i = 0; i < _mix.Length; i++)
+                    {
+                        _volumeGain += step;
+                        _mix[i] *= _volumeGain;
+                    }
+
+                    _volumeGain = targetVolume;
+                }
+                else if (targetVolume != 1f)
+                {
+                    ScaleInto(_mix, targetVolume);
+                }
+
+                // Ramp solo suppression instead of muting non-solo outputs
+                // with a hard step.
+                float targetSoloGate = suppressed ? 0f : 1f;
+                if (Math.Abs(targetSoloGate - _soloGate) > 1e-6f)
+                {
+                    float step = (targetSoloGate - _soloGate) / _blockFrames;
+                    for (int frame = 0; frame < _blockFrames; frame++)
+                    {
+                        _soloGate += step;
+                        int index = frame * Channels;
+                        _mix[index] *= _soloGate;
+                        _mix[index + 1] *= _soloGate;
+                    }
+
+                    _soloGate = targetSoloGate;
+                }
+                else if (_soloGate != 1f)
+                {
+                    ScaleInto(_mix, _soloGate);
+                }
+
+                if (OutputNode.ClipGuardEnabled)
+                {
+                    _output.ApplyClipGuard(_mix, _blockFrames);
+                }
+                else
+                {
+                    _output.ClipGuardActive = false;
+                }
+
+                for (int i = 0; i < _mix.Length; i++)
+                {
+                    float sample = _mix[i];
+                    if (!float.IsFinite(sample))
+                    {
+                        _mix[i] = 0f;
+                        clipped = true;
+                    }
+                    else if (sample > 1f)
+                    {
+                        _mix[i] = 1f;
+                        clipped = true;
+                    }
+                    else if (sample < -1f)
+                    {
+                        _mix[i] = -1f;
+                        clipped = true;
+                    }
+                }
+
+                double sumLeft = 0;
+                double sumRight = 0;
+                int frames = Math.Max(1, _mix.Length / 2);
+                for (int i = 0; i + 1 < _mix.Length; i += 2)
+                {
+                    sumLeft += _mix[i] * _mix[i];
+                    sumRight += _mix[i + 1] * _mix[i + 1];
+                }
+
+                float meterLeft = Math.Min(1.0f, MathF.Sqrt((float)(sumLeft / frames)) * 3f);
+                float meterRight = Math.Min(1.0f, MathF.Sqrt((float)(sumRight / frames)) * 3f);
+                float dbLeft = (float)(20.0 * Math.Log10(Math.Max(1e-6, Math.Sqrt(sumLeft / frames))));
+                float dbRight = (float)(20.0 * Math.Log10(Math.Max(1e-6, Math.Sqrt(sumRight / frames))));
+                _output.SetMixResult(
+                    float.IsFinite(meterLeft) ? meterLeft : 0f,
+                    float.IsFinite(meterRight) ? meterRight : 0f,
+                    float.IsFinite(dbLeft) ? dbLeft : -60f,
+                    float.IsFinite(dbRight) ? dbRight : -60f,
+                    clipped);
+                _output.SubmitEngineBlock(_mix);
+            }
+
+            private void Add(float[] source) => AddInto(_mix, source);
+        }
+    }
+}

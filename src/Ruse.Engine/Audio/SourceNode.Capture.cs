@@ -1,0 +1,681 @@
+using System.Diagnostics;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
+
+namespace Ruse.App.Audio;
+
+public sealed partial class SourceNode : IDisposable
+{
+    public void Start()
+    {
+        if (Kind == SourceKind.Application && !SupportsApplicationCapture)
+        {
+            _faulted = true;
+            return;
+        }
+
+        if (_capture is AudioFileCapture ended && !ended.IsRunning)
+        {
+            ended.Dispose();
+            _capture = null;
+        }
+
+        // A capture stream that stopped by itself keeps its old object here so
+        // the UI can still show the fault. Tear it down on retry; otherwise
+        // Start() would return forever after a device unplug or driver reset.
+        if (_capture != null && _faulted)
+        {
+            bool wasTtsStreaming = _ttsStreaming;
+            try
+            {
+                Stop();
+            }
+            finally
+            {
+                // A dead endpoint can throw while disposing. Retry must still
+                // be able to create a fresh capture.
+                if (_capture != null)
+                {
+                    UnwireStopEvents(_capture);
+                    _capture = null;
+                }
+
+                _ttsStreaming = wasTtsStreaming;
+            }
+        }
+
+        if (_capture != null)
+        {
+            return;
+        }
+
+        if (Kind is SourceKind.File or SourceKind.Tts && !HasFile && !_ttsStreaming)
+        {
+            return;
+        }
+
+        _faulted = false;
+        _stopRequested = false;
+        _driftFrames = 0;
+        _driftLastTicks = 0;
+        _driftLastPacketTicks = 0;
+
+        var subscriptions = Volatile.Read(ref _subscriptionSnapshot);
+        for (int i = 0; i < subscriptions.Length; i++)
+        {
+            subscriptions[i].Reset();
+        }
+
+        switch (Kind)
+        {
+            case SourceKind.Application:
+                StartApplicationCapture();
+                break;
+            case SourceKind.Device:
+                StartDeviceCapture();
+                break;
+            case SourceKind.SystemLoopback:
+                StartSystemLoopback();
+                break;
+            case SourceKind.File:
+                StartFileCapture();
+                break;
+            case SourceKind.Tts:
+                if (_ttsStreaming) StartTtsStreamCapture();
+                else StartTtsCapture();
+                break;
+            case SourceKind.Tone:
+                if (IsMetronome) StartMetronomeCapture();
+                else StartToneCapture();
+                break;
+            case SourceKind.Synth:
+                StartSynthCapture();
+                break;
+            case SourceKind.Network:
+                StartNetworkCapture();
+                break;
+            case SourceKind.Timeline:
+                _timelineRunning = true;
+                _sourceChannels = 2;
+                _sourceSampleRate = AudioEngineConfig.SampleRate;
+                break;
+        }
+    }
+
+    private void WireStopEvents(object capture)
+    {
+        switch (capture)
+        {
+            case ProcessLoopbackCapture plc:
+                plc.RecordingStopped += OnCaptureStopped;
+                break;
+            case DeviceCapture dc:
+                dc.RecordingStopped += OnCaptureStopped;
+                break;
+            case WasapiRecorder wlc:
+                wlc.RecordingStopped += OnCaptureStopped;
+                break;
+        }
+    }
+
+    private void UnwireStopEvents(object capture)
+    {
+        switch (capture)
+        {
+            case ProcessLoopbackCapture plc:
+                plc.RecordingStopped -= OnCaptureStopped;
+                break;
+            case DeviceCapture dc:
+                dc.RecordingStopped -= OnCaptureStopped;
+                break;
+            case WasapiRecorder wlc:
+                wlc.RecordingStopped -= OnCaptureStopped;
+                break;
+        }
+    }
+
+
+    private void OnCaptureStopped(object? sender, NAudio.Wave.StoppedEventArgs e)
+    {
+        if (_stopRequested)
+        {
+            return;
+        }
+
+        _faulted = true;
+        string reason = e.Exception?.Message ?? "capture stream stopped";
+        Faulted?.Invoke(this, reason);
+    }
+
+    private void StartApplicationCapture()
+    {
+        if (!ProcessLoopbackCapture.IsSupported)
+        {
+            throw new PlatformNotSupportedException("Per-application capture requires Windows 11 or Windows Server 2022.");
+        }
+
+        var capture = new ProcessLoopbackCapture(ProcessId!.Value);
+
+        // The endpoint format is only known once the capture thread has
+        // initialized; 48 kHz 32-bit PCM is the provisional assumption and is
+        // corrected on the first packet. It has to be in place before the
+        // capture starts, otherwise the first packet is decoded with a stale
+        // converter. 32-bit avoids the 16-bit dither floor on silent apps.
+        SetSourceFormat(2, FormatConverter.TargetSampleRate, isFloat: false, bitsPerSample: 32);
+
+        capture.DataAvailable += OnDataAvailable;
+        WireStopEvents(capture);
+        _capture = capture;
+        try
+        {
+            capture.Start();
+        }
+        catch
+        {
+            _capture = null;
+            capture.DataAvailable -= OnDataAvailable;
+            UnwireStopEvents(capture);
+            capture.Dispose();
+            throw;
+        }
+    }
+
+    private void StartDeviceCapture()
+    {
+        var capture = new DeviceCapture(DeviceId!);
+        SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate,
+            isFloat: IsFloatFormat(capture.WaveFormat),
+            bitsPerSample: capture.WaveFormat.BitsPerSample);
+        capture.DataAvailable += OnDataAvailable;
+        WireStopEvents(capture);
+        _capture = capture;
+        try
+        {
+            capture.Start();
+        }
+        catch
+        {
+            _capture = null;
+            capture.DataAvailable -= OnDataAvailable;
+            UnwireStopEvents(capture);
+            capture.Dispose();
+            throw;
+        }
+    }
+
+    private void StartTtsCapture()
+    {
+        if (!TrustedPath.IsLocalFile(FilePath) || !File.Exists(FilePath))
+        {
+            throw new FileNotFoundException("The generated speech file is missing.", FilePath);
+        }
+        var capture = new TtsAudioCapture(FilePath);
+        SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate, bitsPerSample: 32);
+        capture.DataAvailable += OnDataAvailable;
+        _capture = capture;
+        try
+        {
+            capture.Start();
+        }
+        catch
+        {
+            _capture = null;
+            capture.DataAvailable -= OnDataAvailable;
+            capture.Dispose();
+            throw;
+        }
+    }
+    
+    private void StartTtsStreamCapture()
+    {
+        var capture = new TtsStreamCapture();
+        SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate, bitsPerSample: 32);
+        capture.DataAvailable += OnDataAvailable;
+        _capture = capture;
+        try
+        {
+            capture.Start();
+        }
+        catch
+        {
+            _capture = null;
+            capture.DataAvailable -= OnDataAvailable;
+            capture.Dispose();
+            throw;
+        }
+    }
+
+    private void StartNetworkCapture()
+    {
+        var capture = new NetworkPcmCapture(NetworkPort, NetworkPcm.DefaultBufferMs);
+        SetSourceFormat(NetworkPcm.Channels, NetworkPcm.SampleRate, bitsPerSample: 32);
+        capture.DataAvailable += OnDataAvailable;
+        _capture = capture;
+        try
+        {
+            capture.Start();
+        }
+        catch
+        {
+            _capture = null;
+            capture.DataAvailable -= OnDataAvailable;
+            capture.Dispose();
+            throw;
+        }
+    }
+    
+    private void StartMetronomeCapture()
+    {
+        var capture = new MetronomeCapture(_metronomeBpm, _metronomeBeatsPerBar);
+        SetSourceFormat(FormatConverter.TargetChannels, FormatConverter.TargetSampleRate);
+        capture.DataAvailable += OnDataAvailable;
+        _capture = capture;
+        try
+        {
+            capture.Start();
+        }
+        catch
+        {
+            _capture = null;
+            capture.DataAvailable -= OnDataAvailable;
+            capture.Dispose();
+            throw;
+        }
+    }
+
+    private void StartToneCapture()
+    {
+        var capture = new ToneGeneratorCapture(ToneFrequency, ToneWave, ToneLevelDb);
+        SetSourceFormat(FormatConverter.TargetChannels, FormatConverter.TargetSampleRate);
+        capture.DataAvailable += OnDataAvailable;
+        _capture = capture;
+        try
+        {
+            capture.Start();
+        }
+        catch
+        {
+            _capture = null;
+            capture.DataAvailable -= OnDataAvailable;
+            capture.Dispose();
+            throw;
+        }
+    }
+
+    private void StartSynthCapture()
+    {
+        var capture = new SynthGeneratorCapture(Synth);
+        SetSourceFormat(FormatConverter.TargetChannels, FormatConverter.TargetSampleRate);
+        capture.DataAvailable += OnDataAvailable;
+        _capture = capture;
+        try
+        {
+            capture.Start();
+        }
+        catch
+        {
+            _capture = null;
+            capture.DataAvailable -= OnDataAvailable;
+            capture.Dispose();
+            throw;
+        }
+    }
+
+    private void StartFileCapture()
+    {
+        if (!TrustedPath.IsLocalFile(FilePath) || !File.Exists(FilePath))
+        {
+            throw new FileNotFoundException("Choose an audio file for this player.", FilePath);
+        }
+
+        var capture = new AudioFileCapture(FilePath, FileLoop, FileSpeed)
+        {
+            PitchSemitones = FilePitchSemitones,
+            TapeMode = FileTapeMode,
+        };
+        _fileDurationSeconds = capture.DurationSeconds;
+        SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate,
+            bitsPerSample: capture.WaveFormat.BitsPerSample);
+        capture.DataAvailable += OnDataAvailable;
+        _capture = capture;
+        try
+        {
+            capture.Start();
+        }
+        catch
+        {
+            _capture = null;
+            capture.DataAvailable -= OnDataAvailable;
+            capture.Dispose();
+            throw;
+        }
+    }
+
+    private void StartSystemLoopback()
+    {
+        using var enumerator = new MMDeviceEnumerator();
+        Exception? failure = null;
+
+        // Loopback cannot use IAudioClient3 low-latency mode. Try a 10 ms
+        // internal buffer first and fall back to the safer 20 ms if the
+        // endpoint or driver rejects it. Use a fresh endpoint for each try
+        // because a failed recorder may have invalidated the device wrapper.
+        foreach (int bufferMs in new[] { 10, 20 })
+        {
+            MMDevice? device = null;
+            WasapiRecorder? capture = null;
+            try
+            {
+                device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                capture = new WasapiRecorderBuilder()
+                    .WithDevice(device)
+                    .WithSharedMode()
+                    .WithEventSync()
+                    .WithBufferLength(bufferMs)
+                    .WithLoopbackCapture()
+                    .WithMmcssThreadPriority("Pro Audio")
+                    .Build();
+
+                _loopbackBuffer = new byte[Math.Max(16384, capture.WaveFormat.AverageBytesPerSecond / 5)];
+                SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate,
+                    isFloat: IsFloatFormat(capture.WaveFormat),
+                    bitsPerSample: capture.WaveFormat.BitsPerSample);
+                capture.DataAvailable += OnLoopbackData;
+                WireStopEvents(capture);
+                _capture = capture;
+                _loopbackDevice = device;
+                capture.StartRecording();
+                return;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+                _capture = null;
+                if (capture != null)
+                {
+                    capture.DataAvailable -= OnLoopbackData;
+                    UnwireStopEvents(capture);
+                    capture.Dispose();
+                }
+
+                if (ReferenceEquals(_loopbackDevice, device))
+                {
+                    _loopbackDevice = null;
+                }
+
+                device?.Dispose();
+            }
+        }
+
+        throw new InvalidOperationException("Loopback capture could not start.", failure);
+    }
+
+
+    // WasapiRecorder delivers a span; bridge it to the reusable packet shape the
+    // rest of the pipeline uses, with a reusable buffer to avoid per-packet allocs.
+    private byte[] _loopbackBuffer = new byte[16384];
+    private MMDevice? _loopbackDevice;
+    private readonly AudioPacketEventArgs _loopbackArgs = new();
+
+    private void OnLoopbackData(ReadOnlySpan<byte> buffer, AudioClientBufferFlags flags, long devicePosition, long qpcPosition)
+    {
+        if (buffer.Length == 0)
+        {
+            return;
+        }
+
+        if (_loopbackBuffer.Length < buffer.Length)
+        {
+            _loopbackBuffer = new byte[Math.Max(buffer.Length, _loopbackBuffer.Length * 2)];
+        }
+
+        if ((flags & AudioClientBufferFlags.Silent) != 0)
+        {
+            Array.Clear(_loopbackBuffer, 0, buffer.Length);
+        }
+        else
+        {
+            buffer.CopyTo(_loopbackBuffer);
+        }
+
+        _loopbackArgs.Set(_loopbackBuffer, buffer.Length);
+        OnDataAvailable(this, _loopbackArgs);
+    }
+
+    internal static bool IsFloatFormat(WaveFormat format) =>
+        format.Encoding == WaveFormatEncoding.IeeeFloat ||
+        (format is WaveFormatExtensible extensible &&
+         extensible.SubFormat == AudioMediaSubtypes.MEDIASUBTYPE_IEEE_FLOAT);
+
+    private void SetSourceFormat(int channels, int sampleRate, bool isFloat = true, int bitsPerSample = 0)
+    {
+        bool formatChanged = channels != _sourceChannels || sampleRate != _sourceSampleRate;
+        _sourceChannels = channels;
+        _sourceSampleRate = sampleRate;
+        _sourceIsFloat = isFloat;
+        _sourceBitsPerSample = bitsPerSample > 0 ? bitsPerSample : isFloat ? 32 : 16;
+        // Reuse the converter when only the sample interpretation changes.
+        // Process loopback often reports the same 48 kHz stereo format on its
+        // first packet, and rebuilding the resampler there allocates on the
+        // capture callback.
+        if (_converter == null || formatChanged)
+        {
+            _converter = new FormatConverter(channels, sampleRate);
+            _converter.PrepareResampler();
+        }
+        _driftFrames = 0;
+        // Start the drift window on the first delivered packet, not now: the
+        // time between format setup and capture startup would otherwise be
+        // counted as missing audio and read as a large false clock error.
+        _driftLastTicks = 0;
+        _driftLastPacketTicks = 0;
+        _driftPpm = 0;
+        if (formatChanged)
+        {
+            InvalidateNativeSubscriptions();
+        }
+    }
+
+    public static bool MeasureAllocations { get; set; }
+
+    private void OnDataAvailable(object? sender, AudioPacketEventArgs e)
+    {
+        if (!MeasureAllocations)
+        {
+            Decode(sender, e);
+            return;
+        }
+
+        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        try
+        {
+            Decode(sender, e);
+        }
+        finally
+        {
+            CaptureAllocatedBytes += GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+        }
+    }
+
+    private void Decode(object? sender, AudioPacketEventArgs e)
+    {
+        if (e.BytesRecorded <= 0)
+        {
+            return;
+        }
+
+        // The process loopback endpoint only reveals its real format once the
+        // capture thread has initialized, so reconcile it on the first packet.
+        if (sender is ProcessLoopbackCapture plc && plc.WaveFormat != null &&
+            (plc.WaveFormat.Channels != _sourceChannels ||
+             plc.WaveFormat.SampleRate != _sourceSampleRate ||
+             plc.WaveFormat.BitsPerSample != _sourceBitsPerSample ||
+             IsFloatFormat(plc.WaveFormat) != _sourceIsFloat))
+        {
+            SetSourceFormat(
+                plc.WaveFormat.Channels,
+                plc.WaveFormat.SampleRate,
+                isFloat: IsFloatFormat(plc.WaveFormat),
+                bitsPerSample: plc.WaveFormat.BitsPerSample);
+        }
+
+        if (_converter == null)
+        {
+            return;
+        }
+
+        if (_sourceIsFloat)
+        {
+            var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(
+                e.Buffer.AsSpan(0, e.BytesRecorded));
+            for (int offset = 0; offset < samples.Length; offset += MaxDecodeSamples)
+            {
+                int count = Math.Min(MaxDecodeSamples, samples.Length - offset);
+                ProcessSamples(samples.Slice(offset, count));
+            }
+
+            return;
+        }
+
+        // PCM is decoded in bounded chunks so one oversized capture packet can
+        // never grow the scratch buffer without limit.
+        int bytesPerSample = Math.Max(1, _sourceBitsPerSample / 8);
+        int sampleCount = e.BytesRecorded / bytesPerSample;
+        for (int offset = 0; offset < sampleCount; offset += MaxDecodeSamples)
+        {
+            int count = Math.Min(MaxDecodeSamples, sampleCount - offset);
+            if (_pcmScratch.Length < count)
+            {
+                _pcmScratch = new float[Math.Max(count, 4096)];
+            }
+
+            DecodePcm(e.Buffer, offset, count);
+            ProcessSamples(_pcmScratch.AsSpan(0, count));
+        }
+    }
+
+    private void DecodePcm(byte[] buffer, int sampleOffset, int sampleCount)
+    {
+        int bytesPerSample = Math.Max(1, _sourceBitsPerSample / 8);
+        int byteOffset = sampleOffset * bytesPerSample;
+        switch (_sourceBitsPerSample)
+        {
+            case 8:
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    _pcmScratch[i] = (buffer[byteOffset + i] - 128) * (1f / 128f);
+                }
+                break;
+            case 24:
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    int offset = byteOffset + i * 3;
+                    int value = buffer[offset] | (buffer[offset + 1] << 8) | (buffer[offset + 2] << 16);
+                    if ((value & 0x800000) != 0)
+                    {
+                        value |= unchecked((int)0xFF000000);
+                    }
+                    _pcmScratch[i] = value * (1f / 8388608f);
+                }
+                break;
+            case 32:
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    _pcmScratch[i] = BitConverter.ToInt32(buffer, byteOffset + i * 4) * (1f / 2147483648f);
+                }
+                break;
+            default:
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    _pcmScratch[i] = BitConverter.ToInt16(buffer, byteOffset + i * 2) * (1f / 32768f);
+                }
+                break;
+        }
+    }
+
+    private void ProcessSamples(ReadOnlySpan<float> samples)
+    {
+        var converter = _converter;
+        if (converter == null || samples.IsEmpty)
+        {
+            return;
+        }
+
+        int sourceFrames = samples.Length / _sourceChannels;
+        if (sourceFrames > 0)
+        {
+            UpdateClockDrift(sourceFrames);
+            Interlocked.Add(ref _sourceFrames, sourceFrames);
+            PublishNative(samples);
+        }
+
+        _convertScratch.Clear();
+        converter.Convert(samples, _convertScratch);
+
+        if (_convertScratch.Count == 0)
+        {
+            return;
+        }
+
+        float timelineGate = TimelineGate;
+        if (timelineGate != _timelineGateSmoothed)
+        {
+            float gate = _timelineGateSmoothed;
+            const float gateAlpha = 0.0104f; // ~2 ms at 48 kHz
+            for (int index = 0; index < _convertScratch.Count; index++)
+            {
+                gate += (timelineGate - gate) * gateAlpha;
+                _convertScratch[index] *= gate;
+            }
+
+            if (Math.Abs(timelineGate - gate) < 1e-4f)
+            {
+                gate = timelineGate;
+            }
+
+            _timelineGateSmoothed = gate;
+        }
+        else if (timelineGate != 1f)
+        {
+            for (int index = 0; index < _convertScratch.Count; index++)
+            {
+                _convertScratch[index] *= timelineGate;
+            }
+        }
+
+        Publish(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_convertScratch));
+
+        // Interleaved stereo -> frames.
+        CapturedFrames += _convertScratch.Count / 2;
+
+        // Meter and clip flag on the converted stereo signal.
+        double sumLeft = 0;
+        double sumRight = 0;
+        float peak = 0;
+        int frames = _convertScratch.Count / 2;
+        for (int i = 0; i + 1 < _convertScratch.Count; i += 2)
+        {
+            float left = _convertScratch[i];
+            float right = _convertScratch[i + 1];
+            sumLeft += left * left;
+            sumRight += right * right;
+            peak = Math.Max(peak, Math.Max(Math.Abs(left), Math.Abs(right)));
+        }
+
+        float meterLeft = frames > 0 ? Math.Min(1.0f, MathF.Sqrt((float)(sumLeft / frames)) * 3f) : 0f;
+        float meterRight = frames > 0 ? Math.Min(1.0f, MathF.Sqrt((float)(sumRight / frames)) * 3f) : 0f;
+        float dbLeft = frames > 0
+            ? (float)(20.0 * Math.Log10(Math.Max(1e-6, Math.Sqrt(sumLeft / frames))))
+            : -60f;
+        float dbRight = frames > 0
+            ? (float)(20.0 * Math.Log10(Math.Max(1e-6, Math.Sqrt(sumRight / frames))))
+            : -60f;
+        _meterLevelLeft = float.IsFinite(meterLeft) ? meterLeft : 0f;
+        _meterLevelRight = float.IsFinite(meterRight) ? meterRight : 0f;
+        _meterLevel = Math.Max(_meterLevelLeft, _meterLevelRight);
+        _meterDbLeft = float.IsFinite(dbLeft) ? dbLeft : -60f;
+        _meterDbRight = float.IsFinite(dbRight) ? dbRight : -60f;
+        _clipping = float.IsFinite(peak) && peak > 1f;
+    }
+}

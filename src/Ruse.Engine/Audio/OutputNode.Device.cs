@@ -1,0 +1,174 @@
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+
+namespace Ruse.App.Audio;
+
+public sealed partial class OutputNode : IDisposable
+{
+    private WasapiPlayer OpenWasapiOutput(IWaveProvider provider, bool exclusive)
+    {
+        try
+        {
+            return Open(exclusive);
+        }
+        catch (Exception ex) when (exclusive)
+        {
+            Ruse.App.Diagnostics.AppLog.Warning(
+                $"Output '{Title}': exclusive mode unavailable; using shared mode. {ex.Message}");
+            return Open(false);
+        }
+
+        WasapiPlayer Open(bool wantExclusive)
+        {
+            var builder = new WasapiPlayerBuilder()
+                .WithDevice(_device)
+                .WithEventSync()
+                .WithMmcssThreadPriority("Pro Audio");
+
+            if (wantExclusive)
+            {
+                builder = builder
+                    .WithExclusiveMode()
+                    .WithLatency(Math.Clamp(ChooseWasapiLatencyMs(), 3, 10));
+            }
+            else
+            {
+                builder = builder.WithSharedMode();
+                if (LowLatencyWasapi)
+                {
+                    builder = builder.WithLowLatency();
+                }
+
+                builder = builder.WithLatency(ChooseWasapiLatencyMs());
+            }
+
+            WasapiPlayer player = builder.Build();
+            try
+            {
+                player.Init(provider);
+                if (wantExclusive)
+                {
+                    Ruse.App.Diagnostics.AppLog.Info(
+                        $"Output '{Title}': exclusive WASAPI stream opened at {player.LatencyMilliseconds} ms.");
+                }
+
+                return player;
+            }
+            catch
+            {
+                player.Dispose();
+                throw;
+            }
+        }
+    }
+
+    private int ChooseWasapiLatencyMs()
+    {
+        try
+        {
+            using var client = _device.CreateAudioClient();
+            var mix = client.MixFormat;
+            var info = client.GetSharedModeEnginePeriod(mix);
+            if (info.MinPeriodInFrames == 0)
+            {
+                return 5;
+            }
+
+            double milliseconds = info.MinPeriodInFrames * 1000.0 / Math.Max(1, mix.SampleRate);
+            return Math.Clamp((int)Math.Ceiling(milliseconds), 3, 10);
+        }
+        catch
+        {
+            // IAudioClient3 is optional; use the conservative shared-mode value.
+            return 5;
+        }
+    }
+
+    // Small enough for low latency, large enough to absorb a scheduling hiccup.
+    private const double TargetBufferMs = 12;
+
+    /// <summary>Target one endpoint period instead of two when true.</summary>
+    public static volatile bool AggressiveCushion;
+
+    // Native plugins start at 6 ms. A route that keeps underrunning steps up
+    // to 10/14/18 ms through the automatic cushion downgrade.
+    private const double NativePluginTargetBufferMs = 6;
+
+    private double RenderTargetBufferMs
+    {
+        get
+        {
+            DecayLatencyPenalty();
+            int manualMs = AudioEngineConfig.OutputBufferManualMs;
+            if (manualMs > 0)
+            {
+                return Math.Clamp(manualMs + _latencyPenaltyMs, 2, 40);
+            }
+
+            if (HasNativePlugin || (!UseGraphEngine && RoutesHaveNativeProcessor()))
+            {
+                return Math.Min(30, NativePluginTargetBufferMs + _latencyPenaltyMs);
+            }
+
+            // Keep roughly two device periods buffered; that is the minimum
+            // that survives one late pump wake without inserting silence.
+            // Aggressive mode keeps one period instead.
+            double endpointMs = _outputLatencyMs;
+
+            if (endpointMs <= 0)
+            {
+                endpointMs = AggressiveCushion ? 4 : TargetBufferMs;
+            }
+
+            int periods = AudioEngineConfig.OutputBufferPeriods;
+            if (periods <= 0)
+            {
+                periods = AggressiveCushion ? 1 : 2;
+            }
+
+            double minimum = periods > 1 ? 6 : 3;
+            return Math.Clamp(endpointMs * periods + _latencyPenaltyMs, minimum, 24);
+        }
+    }
+
+    private bool RoutesHaveNativeProcessor()
+    {
+        var routes = _routeSnapshot;
+        for (int r = 0; r < routes.Length; r++)
+        {
+            var templates = routes[r].Templates;
+            for (int i = 0; i < templates.Length; i++)
+            {
+                if (HasNativeProcessor(templates[i]))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasNativeProcessor(IAudioProcessor processor)
+    {
+        if (processor is ISharedProcessor)
+        {
+            return true;
+        }
+
+        if (processor is ChainProcessor chain)
+        {
+            foreach (var inner in chain.Processors)
+            {
+                if (HasNativeProcessor(inner))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Set by diagnostics to pace a test sink at real time instead of full speed.</summary>
+}

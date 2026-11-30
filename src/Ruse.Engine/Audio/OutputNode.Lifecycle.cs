@@ -1,0 +1,465 @@
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+
+namespace Ruse.App.Audio;
+
+public sealed partial class OutputNode : IDisposable
+{
+    public void Start()
+    {
+        if (_running)
+        {
+            return;
+        }
+
+        if (IsFileRecorder && !HasRecordingPath)
+        {
+            // An unarmed recorder stays idle; the node UI says to choose a file.
+            return;
+        }
+
+        if (_pumpThread != null)
+        {
+            Stop();
+            if (_pumpThread != null)
+            {
+                return;
+            }
+        }
+
+        AudioFaultLog.WarmUp();
+        if (_wasapiOut != null)
+        {
+            ResetFailedStart();
+        }
+
+        bool native = _nativeSource != null;
+        int pumpRate = native ? _nativeSource!.SampleRate : 48000;
+        bool nativeProcessed = native && _nativeProcessors.Length > 0;
+        int pumpChannels = native
+            ? (nativeProcessed || (_nativeSource!.Channels == 1 && !IsFileRecorder)
+                ? 2
+                : _nativeSource!.Channels)
+            : 2;
+        int recordRate = native ? pumpRate : _recorderSampleRate;
+        int recordChannels = native
+            ? (nativeProcessed ? 2 : _nativeSource!.Channels)
+            : 2;
+        if (native)
+        {
+            if (!CanNativePassthrough(_nativeSource!, out string reason))
+            {
+                _running = false;
+                Faulted?.Invoke(this, reason);
+                return;
+            }
+
+            _nativeSampleRate = pumpRate;
+            _nativeChannels = _nativeSource!.Channels;
+            if (_nativeSubscription == null || _nativeSubscription.Invalidated)
+            {
+                _nativeSubscription?.Dispose();
+                _nativeSubscription = _nativeSource!.SubscribeNative();
+            }
+
+            if (_nativeSubscription == null)
+            {
+                _running = false;
+                Faulted?.Invoke(this, "The source does not have a native mono/stereo stream yet.");
+                return;
+            }
+
+            for (int i = 0; i < _nativeProcessors.Length; i++)
+            {
+                (_nativeProcessors[i] as INativeProcessor)?.
+                    ConfigureNative(pumpRate, pumpChannels);
+            }
+
+            Ruse.App.Diagnostics.AppLog.Info(
+                $"Output '{Title}': native passthrough {pumpRate} Hz, " +
+                $"source {_nativeSource.Channels}ch, endpoint {pumpChannels}ch, " +
+                $"processors={_nativeProcessors.Length}, recorder={IsFileRecorder}.");
+
+            int nativeBlockFrames = Math.Max(1, (int)Math.Round(pumpRate * 0.005));
+            int nativeScratch = nativeBlockFrames * Math.Max(1, _nativeChannels);
+            if (_nativeScratch.Length < nativeScratch)
+            {
+                _nativeScratch = new float[nativeScratch];
+            }
+
+            _nativeFaultReported = false;
+            _nativeClipGuard.ConfigureSampleRate(pumpRate);
+            _nativeClipGuard.SetLookahead(Math.Clamp(
+                (int)Math.Round(ClipGuardLookaheadFrames * pumpRate / 48000.0), 1, 256));
+            _nativeClipGuard.Reset();
+            _nativeDriftResampler.Reset();
+            _nativeDriftActive = false;
+        }
+
+        _outputSampleRate = IsFileRecorder ? recordRate : pumpRate;
+        _stopRequested = false;
+        Underruns = 0;
+        NativeSkippedFrames = 0;
+        _outputPpm = 0;
+        _outputPpmReady = false;
+        _renderedOnce = false;
+        _outputClock.Restart();
+        _outputClockFrames = 0;
+        _outputClockLastTicks = 0;
+        _startedAt = Environment.TickCount64;
+        _lastUnderrunTick = 0;
+        _lastPenaltyDecayTick = 0;
+        _underrunBurst = 0;
+        _latencyDowngrades = 0;
+        _latencyPenaltyMs = 0;
+        ClearEngineAudio();
+        _outputResampler.Reset();
+        _clipGuard.Reset();
+        _nativeAppliedGain = float.NaN;
+        _directOutputGain = float.NaN;
+        ClipGuardActive = false;
+        _pumpFaultStreak = 0;
+        _pumpFaultReported = false;
+
+        try
+        {
+        if (IsNetworkOutput)
+        {
+            _networkSender?.Dispose();
+            _networkSender = new NetworkPcmSender(_networkHost, _networkPort);
+            _testSink = _networkSender.Send;
+            _outputLatencyMs = 0;
+        }
+
+        if (IsFileRecorder)
+        {
+            _lastRecordedSeconds = 0;
+            _lastRecordingError = null;
+            try
+            {
+                _recorder = new AudioFileRecorder(
+                    _recordingPath!, _recordingFormat, recordRate, recordChannels);
+                _recorderSkipFrames = _nativeSource == null && ClipGuardEnabled && !BypassClipGuardForTest
+                    ? _clipGuard.LatencySamples
+                    : 0;
+                _recorderConverter = native || recordRate == 48000
+                    ? null
+                    : new FormatConverter(2, 48000, recordRate);
+                Title = System.IO.Path.GetFileName(_recordingPath!);
+            }
+            catch (Exception ex)
+            {
+                _running = false;
+                _lastRecordingError = $"Could not open the recording file: {ex.Message}";
+                Faulted?.Invoke(this, _lastRecordingError);
+                return;
+            }
+        }
+        else if (_testSink == null)
+        {
+            // The mix is interleaved IEEE float, so the provider must advertise
+            // float too — a PCM32 format would reinterpret the float bit patterns
+            // as integers and play noise instead of audio.
+            var format = WaveFormat.CreateIeeeFloatWaveFormat(pumpRate, pumpChannels);
+            bool direct = DirectGraphOutput && UseGraphEngine && _nativeSource == null;
+            IWaveProvider provider;
+
+            if (direct)
+            {
+                _directMix = new float[8192 * 2];
+                _directBytes = new byte[_directMix.Length * sizeof(float)];
+                _directProvider = new DirectGraphProvider(this, format);
+                provider = _directProvider;
+            }
+            else
+            {
+                // Keep only a small cushion so we don't add latency. DiscardOnBufferOverflow
+                // makes the render pull fresh audio instead of falling further behind.
+                _buffer = new OutputWaveBuffer(format, 120);
+                provider = _buffer;
+            }
+
+            {
+                _wasapiOut = OpenWasapiOutput(provider, ExclusiveMode);
+                _wasapiOut.PlaybackStopped += OnPlaybackStopped;
+
+                // These reflect what the engine actually granted, so read them only
+                // after Init — before that they report the requested defaults.
+                if (!_wasapiOut.LowLatencyActive &&
+                    _wasapiOut.LowLatencyUnavailableReason is { Length: > 0 } reason)
+                {
+                    Ruse.App.Diagnostics.AppLog.Info(
+                        $"Output '{Title}': low latency unavailable ({reason}); using standard shared mode.");
+                }
+
+                _lowLatency = _wasapiOut.LowLatencyActive;
+                _outputLatencyMs = _wasapiOut.LatencyMilliseconds > 0 ? _wasapiOut.LatencyMilliseconds : 5;
+                _outputSampleRate = _wasapiOut.OutputWaveFormat.SampleRate > 0
+                    ? _wasapiOut.OutputWaveFormat.SampleRate
+                    : pumpRate;
+
+                if (native && _wasapiOut.OutputWaveFormat.SampleRate != pumpRate)
+                {
+                    Faulted?.Invoke(this,
+                        $"The device opened at {_wasapiOut.OutputWaveFormat.SampleRate} Hz instead of {pumpRate} Hz; native passthrough would be resampled.");
+                    ResetFailedStart();
+                    return;
+                }
+
+                if (direct)
+                {
+                    _running = true;
+                    RefreshRoutes();
+                    Ruse.App.Diagnostics.AppLog.Info($"Output '{Title}': direct graph callback at {_outputLatencyMs:0.0} ms endpoint latency.");
+                    _wasapiOut.Play();
+                    return;
+                }
+
+                _wasapiOut.Play();
+            }
+        }
+
+        RefreshRoutes();
+
+        _watchdog = AudioThreadWatchdog.Register($"OutputPump-{Title}", TimeSpan.FromSeconds(5),
+            () => NotifyStalled("The output pump stopped responding."));
+        _running = true;
+        _pumpThread = new Thread(() => PumpLoop(pumpRate, pumpChannels))
+        {
+            IsBackground = true,
+            Name = $"OutputPump-{Title}",
+            Priority = ThreadPriority.AboveNormal,
+        };
+        _pumpThread.Start();
+        }
+        catch
+        {
+            ResetFailedStart();
+            throw;
+        }
+    }
+
+    private void ResetFailedStart()
+    {
+        _stopRequested = true;
+        _running = false;
+        var watchdog = _watchdog;
+        _watchdog = null;
+        watchdog?.Dispose();
+        if (IsNetworkOutput)
+        {
+            _networkSender?.Dispose();
+            _networkSender = null;
+            _testSink = null;
+        }
+
+        var wasapi = _wasapiOut;
+        _wasapiOut = null;
+        if (wasapi != null)
+        {
+            wasapi.PlaybackStopped -= OnPlaybackStopped;
+            try
+            {
+                wasapi.Dispose();
+            }
+            catch
+            {
+            }
+        }
+        var buffer = _buffer;
+        _buffer = null;
+        buffer?.Dispose();
+        _directProvider = null;
+        _directMix = Array.Empty<float>();
+        _directBytes = Array.Empty<byte>();
+        var recorder = _recorder;
+        _recorder = null;
+        _recorderSkipFrames = 0;
+        _recorderConverter = null;
+        _recorderConverted.Clear();
+        recorder?.Dispose();
+    }
+
+    public bool Stop()
+    {
+        if (!_running && _wasapiOut == null && _recorder == null && _pumpThread == null)
+        {
+            return true;
+        }
+
+        _stopRequested = true;
+        _running = false;
+        _watchdog?.Dispose();
+        _watchdog = null;
+        var pump = _pumpThread;
+        if (pump != null && pump != Thread.CurrentThread)
+        {
+            if (!pump.Join(5000))
+            {
+                _pumpThread = pump;
+                Ruse.App.Diagnostics.AppLog.Warning($"Output '{Title}' pump did not stop in time; keeping its resources.");
+                return false;
+            }
+        }
+
+        _pumpThread = null;
+        _nativeSubscription?.Dispose();
+        _nativeSubscription = null;
+        DisposeRetiredNativeInstances();
+        _recorderConverter = null;
+        _recorderConverted.Clear();
+        ClearEngineAudio();
+        _outputResampler.Reset();
+        _clipGuard.Reset();
+        ClipGuardActive = false;
+
+        var wasapi = _wasapiOut;
+        _wasapiOut = null;
+        if (wasapi != null)
+        {
+            wasapi.PlaybackStopped -= OnPlaybackStopped;
+            try
+            {
+                wasapi.Stop();
+                wasapi.Dispose();
+            }
+            catch
+            {
+            }
+        }
+
+
+        if (_recorder != null)
+        {
+            bool finished = false;
+            try
+            {
+                finished = _recorder.Stop(TimeSpan.FromSeconds(2));
+            }
+            catch (Exception ex)
+            {
+                _lastRecordingError = $"Could not finish the recording: {ex.Message}";
+            }
+
+            // Read these after Stop: encoders can still fail while flushing
+            // their final blocks.
+            _lastRecordedSeconds = _recorder.Duration;
+            _lastRecordingError = _recorder.LastError ?? _lastRecordingError;
+
+            if (finished)
+            {
+                _recorder.Dispose();
+            }
+            else
+            {
+                Ruse.App.Diagnostics.AppLog.Warning(
+                    $"Recorder '{_recorder.Path}' is still finalizing; leaving it running in the background.");
+            }
+
+            _recorder = null;
+        }
+
+        _networkSender?.Dispose();
+        _networkSender = null;
+        if (IsNetworkOutput)
+        {
+            _testSink = null;
+        }
+
+        var outputBuffer = _buffer;
+        _buffer = null;
+        outputBuffer?.Dispose();
+        _directProvider = null;
+        _meterLevel = 0;
+        _meterLevelLeft = 0;
+        _meterLevelRight = 0;
+        _meterDbLeft = -60f;
+        _meterDbRight = -60f;
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (!Stop())
+        {
+            // Retry teardown in the background instead of leaking the device
+            // and routes forever when a driver thread is slow to exit.
+            if (Interlocked.Exchange(ref _disposeRetryQueued, 1) == 0)
+            {
+                ThreadPool.QueueUserWorkItem(_ => RetryDispose());
+                Ruse.App.Diagnostics.AppLog.Warning(
+                    $"Output '{Title}' pump did not stop; retrying resource teardown in the background.");
+            }
+
+            return;
+        }
+
+        DisposeResources();
+    }
+
+    private void RetryDispose()
+    {
+        try
+        {
+            for (int attempt = 0; attempt < 30; attempt++)
+            {
+                Thread.Sleep(1000);
+                if (Stop())
+                {
+                    DisposeResources();
+                    return;
+                }
+            }
+
+            Ruse.App.Diagnostics.AppLog.Warning(
+                $"Output '{Title}' pump never stopped; its resources remain for this process.");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _disposeRetryQueued, 0);
+        }
+    }
+
+    private void DisposeResources()
+    {
+        if (Interlocked.Exchange(ref _resourcesDisposed, 1) != 0)
+        {
+            return;
+        }
+
+        _device?.Dispose();
+
+        // Release every route's copy of the source audio.
+        foreach (var route in _routeSnapshot)
+        {
+            route.Dispose();
+        }
+
+        _routeSnapshot = Array.Empty<Route>();
+    }
+
+    private sealed class DirectGraphProvider : IWaveProvider
+    {
+        private readonly OutputNode _owner;
+
+        public DirectGraphProvider(OutputNode owner, WaveFormat format)
+        {
+            _owner = owner;
+            WaveFormat = format;
+        }
+
+        public WaveFormat WaveFormat { get; }
+
+        public int Read(byte[] buffer, int offset, int count)
+        {
+            _owner.ReadDirect(buffer.AsSpan(offset, count));
+            return count;
+        }
+
+        public int Read(Span<byte> buffer)
+        {
+            _owner.ReadDirect(buffer);
+            return buffer.Length;
+        }
+    }
+}
