@@ -81,7 +81,7 @@ function ChainElementRow({ element, index, total, effect, onParameterChange, onM
           aria-label={t('Drag to reorder')}
         ><GripVertical size={14} /></button>
         <span className="chain-element-index">{index + 1}</span>
-        <strong>{effect?.name ?? element.typeId}</strong>
+        <strong>{t(effect?.name ?? element.typeId)}</strong>
         <button type="button" className="icon-button compact" title={t('Move up')} aria-label={t('Move up')} disabled={index === 0} onClick={() => onMove(-1)}><ChevronUp size={14} /></button>
         <button type="button" className="icon-button compact" title={t('Move down')} aria-label={t('Move down')} disabled={index === total - 1} onClick={() => onMove(1)}><ChevronDown size={14} /></button>
         <button type="button" className="icon-button compact danger-text" title={t('Remove effect')} aria-label={t('Remove effect')} onClick={onRemove}><Trash2 size={14} /></button>
@@ -179,7 +179,7 @@ export default function ChainEditorDialog({ request, effects, onSave, onDelete, 
         </DndContext>
         <div className="chain-add-row">
           <select value={effectToAdd} onChange={event => setEffectToAdd(event.target.value)} aria-label={t('Effect to add')}>
-            {effects.map(effect => <option key={effect.id} value={effect.id}>{effect.name}</option>)}
+            {effects.map(effect => <option key={effect.id} value={effect.id}>{t(effect.name)}</option>)}
           </select>
           <button className="tool-button" disabled={!effectToAdd} onClick={() => {
             const effect = effectById.get(effectToAdd);

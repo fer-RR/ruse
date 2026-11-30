@@ -62,7 +62,7 @@ export default function ParameterControl({ nodeId, midiEnabled, parameter, value
   if (parameter.isToggle) {
     return (
       <label className="parameter-row toggle-row nodrag">
-        <span>{parameter.name}</span>
+        <span>{t(parameter.name)}</span>
         <span className="parameter-row-actions">
           {midiButton}
           <input type="checkbox" checked={local >= 0.5} onChange={event => update(event.target.checked ? 1 : 0)} />
@@ -74,11 +74,11 @@ export default function ParameterControl({ nodeId, midiEnabled, parameter, value
   if (parameter.isChoice) {
     return (
       <label className="parameter-row nodrag">
-        <span>{parameter.name}</span>
+        <span>{t(parameter.name)}</span>
         <span className="parameter-row-actions">
           {midiButton}
           <select value={Math.round(local)} onChange={event => update(Number(event.target.value))}>
-            {parameter.options.map((option, index) => <option key={option} value={index}>{option}</option>)}
+            {parameter.options.map((option, index) => <option key={option} value={index}>{t(option)}</option>)}
           </select>
         </span>
       </label>
@@ -89,14 +89,15 @@ export default function ParameterControl({ nodeId, midiEnabled, parameter, value
   const sliderValue = logarithmic
     ? Math.log(local / parameter.min) / Math.log(parameter.max / parameter.min)
     : local;
+  const formatted = formatParameter(parameter, local);
 
   return (
     <label className="parameter-stack nodrag">
       <span className="parameter-label">
-        <span>{parameter.name}</span>
+        <span>{t(parameter.name)}</span>
         <span className="parameter-label-actions">
           {midiButton}
-          <strong>{formatParameter(parameter, local)}</strong>
+          <strong>{formatted}</strong>
         </span>
       </span>
       <input
@@ -105,11 +106,11 @@ export default function ParameterControl({ nodeId, midiEnabled, parameter, value
         max={logarithmic ? 1 : parameter.max}
         step={logarithmic ? 0.001 : parameter.isInteger ? 1 : (parameter.max - parameter.min) / 1000}
         value={sliderValue}
-        aria-label={parameter.name}
+        aria-label={t(parameter.name)}
         aria-valuemin={parameter.min}
         aria-valuemax={parameter.max}
         aria-valuenow={local}
-        aria-valuetext={formatParameter(parameter, local)}
+        aria-valuetext={formatted}
         onChange={event => {
           const raw = Number(event.target.value);
           const next = logarithmic ? parameter.min * Math.pow(parameter.max / parameter.min, raw) : raw;

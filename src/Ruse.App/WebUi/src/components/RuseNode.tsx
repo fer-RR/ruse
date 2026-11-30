@@ -1572,7 +1572,7 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
             detected={telemetry?.detectedLanguage}
           />}
           {data.flavor === 'chain' && !!(data.chainElements?.length) && <div className="chain-chips">
-            {data.chainElements.map((name, index) => <span className="chain-chip" key={`${name}-${index}`}>{name}</span>)}
+            {data.chainElements.map((name, index) => <span className="chain-chip" key={`${name}-${index}`}>{t(name)}</span>)}
           </div>}
           {data.isConvolutionReverb && <IrControls node={data} />}
           {data.isNoiseSuppression && <NoiseProfileControls node={data} />}
