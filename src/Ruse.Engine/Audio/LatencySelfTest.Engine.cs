@@ -156,14 +156,31 @@ public static partial class LatencySelfTest
     {
         var buffer = new OutputWaveBuffer(
             NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(48000, 2), 120);
-        var source = new byte[960];
-        for (int i = 0; i < source.Length; i++) source[i] = (byte)(i & 0xFF);
+        var payloadSamples = new float[240];
+        Array.Fill(payloadSamples, 0.5f);
+        var source = new byte[payloadSamples.Length * sizeof(float)];
+        Buffer.BlockCopy(payloadSamples, 0, source, 0, source.Length);
         int written = buffer.Write(source, 0, source.Length);
         var destination = new byte[1920];
         int read = buffer.Read(destination, 0, destination.Length);
-        bool payload = written == source.Length && read == destination.Length;
-        for (int i = 0; i < source.Length && payload; i++) payload = destination[i] == source[i];
-        for (int i = source.Length; i < destination.Length && payload; i++) payload = destination[i] == 0;
+        var readSamples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(destination);
+        bool payload = written == source.Length && read == destination.Length &&
+                       readSamples.Length == 480;
+        for (int i = 0; i < payloadSamples.Length && payload; i++)
+        {
+            payload = Math.Abs(readSamples[i] - payloadSamples[i]) < 1e-6f;
+        }
+
+        // The missing half fades from the last payload sample to silence
+        // instead of ending in a hard step.
+        bool faded = payload &&
+                     Math.Abs(readSamples[payloadSamples.Length] - 0.5f) < 0.02f &&
+                     Math.Abs(readSamples[^1]) < 1e-6f;
+        for (int i = payloadSamples.Length + 2; i < readSamples.Length && faded; i += 2)
+        {
+            faded = Math.Abs(readSamples[i]) <= Math.Abs(readSamples[i - 2]) + 1e-6f;
+        }
+
         bool starvation = buffer.StarvedBytes == 960 && buffer.StarvedReads == 1;
         buffer.Clear();
 
@@ -184,6 +201,57 @@ public static partial class LatencySelfTest
         reader.Join(1000);
         waitBuffer.Dispose();
         return payload && starvation && buffer.BufferedBytes == 0 && idleWait && signalled;
+    }
+
+    public static bool TestCaptureJitterBuffer()
+    {
+        const int framesPerPacket = 480; // 10 ms at 48 kHz
+        const int blockFrames = 240;     // 5 ms engine block
+        var source = new SourceNode("jitter buffer", SourceKind.Device)
+        {
+            CaptureBufferMs = SourceNode.LiveCaptureBufferMs,
+        };
+
+        try
+        {
+            using var subscription = source.Subscribe();
+            var block = new float[blockFrames * 2];
+
+            // The consumer must wait for the prefill instead of reading half a
+            // block and fading the rest.
+            source.WriteTestSamples(new float[framesPerPacket * 2]);
+            if (subscription.Read(block) != 0)
+            {
+                return false;
+            }
+
+            source.WriteTestSamples(new float[framesPerPacket * 2]);
+            if (subscription.Read(block) != block.Length)
+            {
+                return false;
+            }
+
+            // Steady state with 10 ms bursts and 5 ms reads: the jitter buffer
+            // must absorb packet-centre timing without a single short read.
+            int shortReads = 0;
+            for (int packet = 0; packet < 20; packet++)
+            {
+                source.WriteTestSamples(new float[framesPerPacket * 2]);
+                for (int b = 0; b < 2; b++)
+                {
+                    if (subscription.Read(block) != block.Length)
+                    {
+                        shortReads++;
+                    }
+                }
+            }
+
+            return shortReads == 0;
+        }
+        finally
+        {
+            source.Dispose();
+        }
     }
 
     public static bool TestRingFrameAlignment()

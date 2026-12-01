@@ -1,5 +1,11 @@
 namespace Ruse.App.Audio;
 
+/// <summary>A pull source of interleaved floats.</summary>
+public interface ISampleSource
+{
+    int Read(Span<float> destination);
+}
+
 /// <summary>
 /// Single-producer / single-consumer float ring buffer. The producer and
 /// consumer use separate indices with acquire/release publication, so neither
@@ -11,7 +17,7 @@ namespace Ruse.App.Audio;
 /// that need drop-oldest behavior should trim on the consumer side with
 /// <see cref="Skip"/>.
 /// </remarks>
-public sealed class FloatRingBuffer
+public sealed class FloatRingBuffer : ISampleSource
 {
     private readonly float[] _buffer;
     private readonly int _capacityFloats;

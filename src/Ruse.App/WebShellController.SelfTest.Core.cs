@@ -20,6 +20,7 @@ internal sealed partial class WebShellController
         MixerGroupBus.SetMuted(groupTestKey, true);
         MixerGroupBus.SetSolo(groupTestKey, true);
         run.Check("output wave buffer", LatencySelfTest.TestOutputWaveBuffer());
+        run.Check("capture jitter buffer", LatencySelfTest.TestCaptureJitterBuffer());
         run.Check("ring frame alignment", LatencySelfTest.TestRingFrameAlignment());
         run.Check("output wave frame alignment", LatencySelfTest.TestOutputWaveFrameAlignment());
         run.Check("graph swap under load", LatencySelfTest.TestGraphSwapUnderLoad());

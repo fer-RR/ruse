@@ -45,6 +45,8 @@ public sealed partial class SourceNode : IDisposable
 
         internal void Write(ReadOnlySpan<float> samples) => _buffer.Write(samples);
 
+        internal void RequestFadeIn() => _fadeRemaining = FadeFrames;
+
         /// <summary>Reads the next block of audio for this consumer.</summary>
         public int Read(Span<float> destination)
         {
@@ -71,8 +73,18 @@ public sealed partial class SourceNode : IDisposable
             int maxFrames = (int)(StaleLimitMs * FormatConverter.TargetSampleRate / 1000.0);
             int keepFrames = (int)(KeepMs * FormatConverter.TargetSampleRate / 1000.0);
             int available = _buffer.AvailableToRead / 2;
+            int targetFrames = (int)((_owner?.PrebufferMs ?? 0) * FormatConverter.TargetSampleRate / 1000.0);
             bool skipped = false;
-            if (available > maxFrames)
+            if (targetFrames > 0 &&
+                available > targetFrames + (int)(0.040 * FormatConverter.TargetSampleRate))
+            {
+                // Live capture: hold the jitter buffer at its target so a burst
+                // of late packets cannot turn into a permanently larger
+                // monitoring delay. The fade below hides the trim.
+                SkippedFrames += _buffer.Skip((available - targetFrames) * 2) / 2;
+                skipped = true;
+            }
+            else if (available > maxFrames)
             {
                 SkippedFrames += _buffer.Skip((available - keepFrames) * 2) / 2;
                 skipped = true;
@@ -122,11 +134,18 @@ public sealed partial class SourceNode : IDisposable
     }
 
     /// <summary>Raw native-rate copy used by a native passthrough output.</summary>
-    public sealed class NativeSubscription : IDisposable
+    public sealed class NativeSubscription : IDisposable, ISampleSource
     {
+        private const int FadeFrames = 240;
+
         private readonly FloatRingBuffer _buffer;
         private SourceNode? _owner;
         private bool _invalidated;
+        private bool _primed;
+        private bool _starved;
+        private int _fadeRemaining;
+        private float _lastLeft;
+        private float _lastRight;
 
         internal NativeSubscription(SourceNode owner, int sampleRate, int channels)
         {
@@ -145,16 +164,145 @@ public sealed partial class SourceNode : IDisposable
 
         internal void Write(ReadOnlySpan<float> samples) => _buffer.Write(samples);
 
-        /// <summary>Drops stale native frames when the endpoint clock lags the source.</summary>
-        public int Skip(int frames) =>
-            _buffer.Skip(Math.Max(0, frames) * Channels) / Math.Max(1, Channels);
+        internal void RequestFadeIn()
+        {
+            _fadeRemaining = FadeFrames;
+            _starved = false;
+        }
 
-        public int Read(Span<float> destination) => _buffer.Read(destination);
+        /// <summary>Drops stale native frames when the endpoint clock lags the source.</summary>
+        public int Skip(int frames)
+        {
+            int channels = Math.Max(1, Channels);
+            int skipped = _buffer.Skip(Math.Max(0, frames) * channels) / channels;
+            if (skipped > 0)
+            {
+                _primed = true;
+                _fadeRemaining = FadeFrames;
+                _starved = false;
+            }
+
+            return skipped;
+        }
+
+        /// <summary>
+        /// Reads raw source frames, priming a small jitter buffer on first use
+        /// and crossfading whenever the stream starves, trims or recovers. A
+        /// test source has no capture buffer, so it is read immediately and
+        /// without fades.
+        /// </summary>
+        public int Read(Span<float> destination)
+        {
+            if (destination.IsEmpty)
+            {
+                return 0;
+            }
+
+            int channels = Math.Max(1, Channels);
+            int frames = destination.Length / channels;
+            if (frames <= 0)
+            {
+                return 0;
+            }
+
+            int prefillFrames = (int)((_owner?.PrebufferMs ?? 0) * SampleRate / 1000.0);
+            if (!_primed)
+            {
+                if (prefillFrames > 0 && _buffer.AvailableToRead < prefillFrames * channels)
+                {
+                    destination.Clear();
+                    return 0;
+                }
+
+                _primed = true;
+                _fadeRemaining = prefillFrames > 0 ? FadeFrames : 0;
+                _lastLeft = 0f;
+                _lastRight = 0f;
+            }
+            else if (prefillFrames > 0 && _fadeRemaining == 0)
+            {
+                int availableFrames = _buffer.AvailableToRead / channels;
+                if (availableFrames > prefillFrames + (int)(0.040 * SampleRate))
+                {
+                    Skip(availableFrames - prefillFrames);
+                }
+            }
+
+            if (_starved)
+            {
+                _fadeRemaining = FadeFrames;
+                _starved = false;
+            }
+
+            int read = _buffer.Read(destination);
+            int readFrames = read / channels;
+
+            if (_fadeRemaining > 0 && readFrames > 0)
+            {
+                int fade = Math.Min(readFrames, _fadeRemaining);
+                for (int frame = 0; frame < fade; frame++)
+                {
+                    float t = 1f - ((_fadeRemaining - frame) / (float)FadeFrames);
+                    int index = frame * channels;
+                    destination[index] = _lastLeft + ((destination[index] - _lastLeft) * t);
+                    if (channels > 1)
+                    {
+                        destination[index + 1] =
+                            _lastRight + ((destination[index + 1] - _lastRight) * t);
+                    }
+                }
+
+                _fadeRemaining -= fade;
+            }
+
+            if (readFrames < frames)
+            {
+                int missing = frames - readFrames;
+                int fadeFrames = Math.Min(missing, FadeFrames);
+                float lastLeft = readFrames > 0
+                    ? destination[(readFrames - 1) * channels]
+                    : _lastLeft;
+                float lastRight = channels > 1
+                    ? (readFrames > 0 ? destination[((readFrames - 1) * channels) + 1] : _lastRight)
+                    : lastLeft;
+                for (int frame = 0; frame < fadeFrames; frame++)
+                {
+                    float t = 1f - ((frame + 1) / (float)Math.Max(1, fadeFrames));
+                    int index = (readFrames + frame) * channels;
+                    destination[index] = lastLeft * t;
+                    if (channels > 1)
+                    {
+                        destination[index + 1] = lastRight * t;
+                    }
+                }
+
+                int clearStart = (readFrames + fadeFrames) * channels;
+                destination[clearStart..].Clear();
+                _starved = true;
+                _fadeRemaining = 0;
+                _lastLeft = 0f;
+                _lastRight = 0f;
+            }
+            else if (readFrames > 0)
+            {
+                _lastLeft = destination[(readFrames - 1) * channels];
+                _lastRight = channels > 1
+                    ? destination[((readFrames - 1) * channels) + 1]
+                    : _lastLeft;
+            }
+
+            return read;
+        }
 
         internal void Invalidate()
         {
             _invalidated = true;
             _buffer.Clear();
+            _primed = false;
+            _starved = false;
+            _fadeRemaining = 0;
+            _lastLeft = 0f;
+            _lastRight = 0f;
         }
 
         public void Dispose()
@@ -254,3 +402,4 @@ public sealed partial class SourceNode : IDisposable
         }
     }
 }
+

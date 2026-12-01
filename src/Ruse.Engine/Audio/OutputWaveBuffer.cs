@@ -1,28 +1,36 @@
+using System.Runtime.InteropServices;
 using NAudio.Wave;
 
 namespace Ruse.App.Audio;
 
 /// <summary>
 /// Lock-free byte ring used between the output pump and the endpoint callback.
-/// Unlike a managed buffered provider, reads never allocate or block; an
-/// underrun is returned as silence instead of leaving the device buffer
-/// undefined.
+/// Unlike a managed buffered provider, reads never allocate or block; a
+/// starvation is faded out and the next read is faded back in instead of
+/// stepping straight from audio to silence.
 /// </summary>
 internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
 {
+    private const int FadeFrames = 240;
     private readonly byte[] _buffer;
     private readonly int _blockAlign;
+    private readonly int _channels;
     private readonly AutoResetEvent _consumed = new(false);
     private int _read;
     private int _write;
     private long _droppedBytes;
     private long _starvedBytes;
     private long _starvedReads;
+    private float _lastLeft;
+    private float _lastRight;
+    private bool _starved;
+    private int _fadeInRemaining;
 
     public OutputWaveBuffer(WaveFormat format, int capacityMs)
     {
         WaveFormat = format;
         _blockAlign = Math.Max(1, format.BlockAlign);
+        _channels = Math.Max(1, format.Channels);
         int capacity = Math.Max(4096,
             format.AverageBytesPerSecond * Math.Clamp(capacityMs, 20, 500) / 1000);
         capacity -= capacity % _blockAlign;
@@ -132,12 +140,86 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
             }
         }
 
-        // Always give the endpoint a full buffer; missing samples are silence.
+        // Always give the endpoint a full buffer; missing samples are faded to
+        // silence and the next read is faded back in.
         if (copied < destination.Length)
         {
-            int missing = destination.Length - copied;
-            Interlocked.Add(ref _starvedBytes, missing);
+            Interlocked.Add(ref _starvedBytes, destination.Length - copied);
             Interlocked.Increment(ref _starvedReads);
+        }
+
+        if (WaveFormat.Encoding == WaveFormatEncoding.IeeeFloat &&
+            WaveFormat.BitsPerSample == 32)
+        {
+            var samples = MemoryMarshal.Cast<byte, float>(destination);
+            int frames = samples.Length / _channels;
+            int readFrames = copied / (sizeof(float) * _channels);
+            if (_starved && readFrames > 0)
+            {
+                _fadeInRemaining = FadeFrames;
+                _starved = false;
+            }
+
+            if (_fadeInRemaining > 0 && readFrames > 0)
+            {
+                int fade = Math.Min(readFrames, _fadeInRemaining);
+                for (int frame = 0; frame < fade; frame++)
+                {
+                    float t = 1f - ((_fadeInRemaining - frame) / (float)FadeFrames);
+                    int index = frame * _channels;
+                    samples[index] = _lastLeft + ((samples[index] - _lastLeft) * t);
+                    if (_channels > 1)
+                    {
+                        samples[index + 1] =
+                            _lastRight + ((samples[index + 1] - _lastRight) * t);
+                    }
+                }
+
+                _fadeInRemaining -= fade;
+            }
+
+            if (copied < destination.Length)
+            {
+                int missingFrames = Math.Max(0, frames - readFrames);
+                int fade = Math.Min(missingFrames, FadeFrames);
+                float lastLeft = readFrames > 0
+                    ? samples[(readFrames - 1) * _channels]
+                    : _lastLeft;
+                float lastRight = _channels > 1
+                    ? (readFrames > 0 ? samples[((readFrames - 1) * _channels) + 1] : _lastRight)
+                    : lastLeft;
+                for (int frame = 0; frame < fade; frame++)
+                {
+                    float t = 1f - ((frame + 1) / (float)Math.Max(1, fade));
+                    int index = (readFrames + frame) * _channels;
+                    samples[index] = lastLeft * t;
+                    if (_channels > 1)
+                    {
+                        samples[index + 1] = lastRight * t;
+                    }
+                }
+
+                int clearStart = (readFrames + fade) * _channels * sizeof(float);
+                if (clearStart < destination.Length)
+                {
+                    destination[clearStart..].Clear();
+                }
+
+                _starved = true;
+                _fadeInRemaining = 0;
+                _lastLeft = 0f;
+                _lastRight = 0f;
+            }
+            else if (readFrames > 0)
+            {
+                _lastLeft = samples[(readFrames - 1) * _channels];
+                _lastRight = _channels > 1
+                    ? samples[((readFrames - 1) * _channels) + 1]
+                    : _lastLeft;
+            }
+        }
+        else if (copied < destination.Length)
+        {
             destination[copied..].Clear();
         }
 
@@ -148,6 +230,10 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
     {
         Volatile.Write(ref _read, 0);
         Volatile.Write(ref _write, 0);
+        _lastLeft = 0f;
+        _lastRight = 0f;
+        _starved = false;
+        _fadeInRemaining = 0;
     }
 
     /// <summary>
@@ -169,3 +255,4 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
 
     public void Dispose() => _consumed.Dispose();
 }
+

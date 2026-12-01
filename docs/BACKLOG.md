@@ -2,6 +2,26 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Click/pop audit — 2026-12-01
+
+- [x] Live capture jitter buffer: 20 ms prefill, hold near target, 5 ms
+  crossfaded trim, and crossfades on WASAPI `DataDiscontinuity`.
+- [x] Native passthrough reads the faded subscription; starvation tails fade
+  out/in and backlog trims crossfade instead of hard steps.
+- [x] Engine-ring, endpoint-ring and drift-resampler underruns fade both ways;
+  route starts fade in; exclusive outputs keep at least two endpoint periods.
+- [x] Drift gating: two stable 10 s windows, re-seed on an outlier window, no
+  stale global output ppm, NaN until ready.
+- [x] Tape saturation normalizes `ReadWow`; Pitch shift recreates its vocoder
+  when Quality/Oversampling changes; DSP regressions for both.
+- [x] Sustained low-latency GC while routing.
+- [x] Regressions: capture jitter buffer, output wave fade shape, tape wow
+  range, pitch quality switch.
+- [ ] Crossfade compiled snapshots when an effect's latency changes (pitch
+  shift 43/85 ms, harmonizer, RNNoise/DeepFilterNet, compressor lookahead).
+- [ ] Smooth third-party room-reverb Size and harmonizer mode transitions.
+- [ ] Fade the output out on route stop as well as in on start.
+
 ## Audio engine audit — 2026-11-30
 
 - [x] Tape saturation DC offset: the biased tanh left ~0.064 mean on a 0.5

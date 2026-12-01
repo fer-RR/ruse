@@ -220,8 +220,17 @@ public sealed partial class OutputNode : IDisposable
             }
 
             double ratio = 1.0 + (Math.Clamp(source.DriftPpm, -500.0, 500.0) * 1e-6);
-            _nativeDriftResampler.Process(
-                subscription.Buffer, mix.AsSpan(0, outFrames * channels), channels, ratio);
+            int produced = _nativeDriftResampler.Process(
+                subscription, mix.AsSpan(0, outFrames * channels), channels, ratio);
+            if (produced < outFrames)
+            {
+                ShortReadFrames += outFrames - produced;
+                if (_renderedOnce)
+                {
+                    Underruns++;
+                    RegisterUnderrun();
+                }
+            }
         }
         else if (sourceChannels == channels)
         {
@@ -229,7 +238,13 @@ public sealed partial class OutputNode : IDisposable
             if (read < mix.Length)
             {
                 ShortReadFrames += (mix.Length - read) / Math.Max(1, channels);
-                Array.Clear(mix, read, mix.Length - read);
+                // NativeSubscription already faded the missing tail and ramps
+                // the next block back in; do not overwrite it with a hard zero.
+                if (_renderedOnce)
+                {
+                    Underruns++;
+                    RegisterUnderrun();
+                }
             }
         }
         else
@@ -250,11 +265,11 @@ public sealed partial class OutputNode : IDisposable
             int readFrames = read / Math.Max(1, sourceChannels);
             for (int frame = 0; frame < outFrames; frame++)
             {
-                int sourceIndex = frame < readFrames ? frame * sourceChannels : -1;
-                float left = sourceIndex >= 0 ? _nativeScratch[sourceIndex] : 0f;
-                float right = sourceIndex >= 0 && sourceChannels > 1
-                    ? _nativeScratch[sourceIndex + 1]
-                    : left;
+                // NativeSubscription already filled the whole span, fading any
+                // missing tail instead of leaving a hard zero step.
+                int sourceIndex = frame * sourceChannels;
+                float left = _nativeScratch[sourceIndex];
+                float right = sourceChannels > 1 ? _nativeScratch[sourceIndex + 1] : left;
                 mix[frame * channels] = left;
                 if (channels > 1)
                 {
@@ -265,6 +280,11 @@ public sealed partial class OutputNode : IDisposable
             if (readFrames < outFrames)
             {
                 ShortReadFrames += outFrames - readFrames;
+                if (_renderedOnce)
+                {
+                    Underruns++;
+                    RegisterUnderrun();
+                }
             }
         }
 
@@ -356,6 +376,7 @@ public sealed partial class OutputNode : IDisposable
         _meterDbRight = (float)(20.0 * Math.Log10(Math.Max(1e-6, Math.Sqrt(sumRight / frames))));
         Clipping = peak > 1f;
 
+        _renderedOnce = true;
         WriteSink(mix, byteBuffer, channels);
     }
 

@@ -36,6 +36,8 @@ public sealed partial class SourceNode : IDisposable
     private long _driftLastTicks;
     private long _driftLastPacketTicks;
     private double _driftPpm;
+    private int _driftWindows;
+    private volatile bool _driftReady;
     private double _outputClockPpm = double.NaN;
     private bool _ttsStreaming;
 
@@ -171,8 +173,20 @@ public sealed partial class SourceNode : IDisposable
     public ToneWaveform ToneWave { get; private set; } = ToneWaveform.Sine;
     public float ToneLevelDb { get; private set; } = -18f;
 
-    /// <summary>Software generators need a small lead so their wall-clock pump cannot starve the mixer.</summary>
-    public double PrebufferMs => Kind is SourceKind.Tone or SourceKind.Synth or SourceKind.File or SourceKind.Tts ? 30.0 : 0.0;
+    /// <summary>
+    /// Extra audio buffered for a live capture before consumers start reading.
+    /// A real capture start sets this to absorb WASAPI packet jitter; test
+    /// sources leave it at zero so injected blocks are returned immediately.
+    /// </summary>
+    public double CaptureBufferMs { get; set; }
+
+    /// <summary>Jitter buffer used by a real capture stream (about two 10 ms packets).</summary>
+    public const double LiveCaptureBufferMs = 20.0;
+
+    /// <summary>Small lead used by software generators and the live capture jitter buffer.</summary>
+    public double PrebufferMs => Kind is SourceKind.Tone or SourceKind.Synth or SourceKind.File or SourceKind.Tts
+        ? 30.0
+        : CaptureBufferMs > 0 ? CaptureBufferMs : 0.0;
 
     public double CaptureLatencyMs => Kind switch
     {

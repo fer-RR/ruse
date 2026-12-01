@@ -9,11 +9,16 @@ public sealed class AudioPacketEventArgs : EventArgs
 {
     public byte[] Buffer { get; private set; } = Array.Empty<byte>();
     public int BytesRecorded { get; private set; }
+
+    /// <summary>True when the capture endpoint reported a timestamp gap.</summary>
+    public bool Discontinuity { get; private set; }
+
     public ReadOnlySpan<byte> BufferSpan => Buffer.AsSpan(0, BytesRecorded);
 
-    public void Set(byte[] buffer, int bytesRecorded)
+    public void Set(byte[] buffer, int bytesRecorded, bool discontinuity = false)
     {
         Buffer = buffer;
         BytesRecorded = bytesRecorded;
+        Discontinuity = discontinuity;
     }
 }

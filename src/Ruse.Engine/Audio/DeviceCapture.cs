@@ -82,7 +82,10 @@ public sealed class DeviceCapture : IDisposable
             buffer.CopyTo(_packetBuffer);
         }
 
-        _packetArgs.Set(_packetBuffer, buffer.Length);
+        _packetArgs.Set(
+            _packetBuffer,
+            buffer.Length,
+            (flags & AudioClientBufferFlags.DataDiscontinuity) != 0);
         DataAvailable?.Invoke(this, _packetArgs);
     }
 

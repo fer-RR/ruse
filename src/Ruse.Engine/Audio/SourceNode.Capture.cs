@@ -60,6 +60,9 @@ public sealed partial class SourceNode : IDisposable
         _driftFrames = 0;
         _driftLastTicks = 0;
         _driftLastPacketTicks = 0;
+        _driftPpm = 0;
+        _driftWindows = 0;
+        _driftReady = false;
 
         var subscriptions = Volatile.Read(ref _subscriptionSnapshot);
         for (int i = 0; i < subscriptions.Length; i++)
@@ -155,6 +158,7 @@ public sealed partial class SourceNode : IDisposable
             throw new PlatformNotSupportedException("Per-application capture requires Windows 11 or Windows Server 2022.");
         }
 
+        CaptureBufferMs = LiveCaptureBufferMs;
         var capture = new ProcessLoopbackCapture(ProcessId!.Value);
 
         // The endpoint format is only known once the capture thread has
@@ -183,6 +187,7 @@ public sealed partial class SourceNode : IDisposable
 
     private void StartDeviceCapture()
     {
+        CaptureBufferMs = LiveCaptureBufferMs;
         var capture = new DeviceCapture(DeviceId!);
         SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate,
             isFloat: IsFloatFormat(capture.WaveFormat),
@@ -248,6 +253,7 @@ public sealed partial class SourceNode : IDisposable
 
     private void StartNetworkCapture()
     {
+        CaptureBufferMs = LiveCaptureBufferMs;
         var capture = new NetworkPcmCapture(NetworkPort, NetworkPcm.DefaultBufferMs);
         SetSourceFormat(NetworkPcm.Channels, NetworkPcm.SampleRate, bitsPerSample: 32);
         capture.DataAvailable += OnDataAvailable;
@@ -354,6 +360,7 @@ public sealed partial class SourceNode : IDisposable
 
     private void StartSystemLoopback()
     {
+        CaptureBufferMs = LiveCaptureBufferMs;
         using var enumerator = new MMDeviceEnumerator();
         Exception? failure = null;
 
@@ -439,7 +446,10 @@ public sealed partial class SourceNode : IDisposable
             buffer.CopyTo(_loopbackBuffer);
         }
 
-        _loopbackArgs.Set(_loopbackBuffer, buffer.Length);
+        _loopbackArgs.Set(
+            _loopbackBuffer,
+            buffer.Length,
+            (flags & AudioClientBufferFlags.DataDiscontinuity) != 0);
         OnDataAvailable(this, _loopbackArgs);
     }
 
@@ -471,6 +481,8 @@ public sealed partial class SourceNode : IDisposable
         _driftLastTicks = 0;
         _driftLastPacketTicks = 0;
         _driftPpm = 0;
+        _driftWindows = 0;
+        _driftReady = false;
         if (formatChanged)
         {
             InvalidateNativeSubscriptions();
@@ -498,11 +510,31 @@ public sealed partial class SourceNode : IDisposable
         }
     }
 
+    private void MarkCaptureDiscontinuity()
+    {
+        var subscriptions = Volatile.Read(ref _subscriptionSnapshot);
+        for (int i = 0; i < subscriptions.Length; i++)
+        {
+            subscriptions[i].RequestFadeIn();
+        }
+
+        var native = Volatile.Read(ref _nativeSnapshot);
+        for (int i = 0; i < native.Length; i++)
+        {
+            native[i].RequestFadeIn();
+        }
+    }
+
     private void Decode(object? sender, AudioPacketEventArgs e)
     {
         if (e.BytesRecorded <= 0)
         {
             return;
+        }
+
+        if (e.Discontinuity)
+        {
+            MarkCaptureDiscontinuity();
         }
 
         // The process loopback endpoint only reveals its real format once the

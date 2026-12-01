@@ -113,6 +113,12 @@ public sealed partial class OutputNode : IDisposable
         _latencyDowngrades = 0;
         _latencyPenaltyMs = 0;
         ClearEngineAudio();
+        if (_testSink == null)
+        {
+            // Real endpoints start with empty buffers. Ramp the first block in
+            // so a route restart cannot step straight from silence to full level.
+            _engineFadeIn = EngineTrimFadeFrames;
+        }
         _outputResampler.Reset();
         _clipGuard.Reset();
         _nativeAppliedGain = float.NaN;

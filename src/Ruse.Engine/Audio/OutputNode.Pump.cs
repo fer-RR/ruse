@@ -232,7 +232,7 @@ public sealed partial class OutputNode : IDisposable
 
     private void FadeUnderrun(float[] buffer, int read, int channels)
     {
-        const int fadeFrames = 64;
+        const int fadeFrames = EngineTrimFadeFrames;
         int frames = buffer.Length / Math.Max(1, channels);
         int readFrames = read / Math.Max(1, channels);
         int missing = Math.Max(0, frames - readFrames);
@@ -245,7 +245,7 @@ public sealed partial class OutputNode : IDisposable
             : lastLeft;
         for (int frame = 0; frame < fade; frame++)
         {
-            float t = 1f - ((frame + 1) / (float)fadeFrames);
+            float t = 1f - ((frame + 1) / (float)Math.Max(1, fade));
             int index = (readFrames + frame) * channels;
             buffer[index] = lastLeft * t;
             if (channels > 1)
@@ -258,6 +258,7 @@ public sealed partial class OutputNode : IDisposable
         Array.Clear(buffer, clearStart, buffer.Length - clearStart);
         _engineLastLeft = 0f;
         _engineLastRight = 0f;
+        _engineFadeIn = EngineTrimFadeFrames;
     }
     private void WriteSilence(float[] mix, byte[] byteBuffer, int channels)
     {
@@ -296,8 +297,20 @@ public sealed partial class OutputNode : IDisposable
 
         if (_outputClockResampler && _outputPpmReady && Math.Abs(_outputPpm) > 5)
         {
-            _outputResampler.Process(
+            int produced = _outputResampler.Process(
                 _engineBuffer, mix, channels, 1.0 + (_outputPpm * 1e-6));
+            int frames = mix.Length / Math.Max(1, channels);
+            if (produced < frames)
+            {
+                if (_renderedOnce)
+                {
+                    Underruns++;
+                    RegisterUnderrun();
+                }
+
+                ShortReadFrames += frames - produced;
+            }
+
             _renderedOnce = true;
             WriteSink(mix, byteBuffer, channels);
 
@@ -317,6 +330,45 @@ public sealed partial class OutputNode : IDisposable
         }
         int read = _engineBuffer.Read(mix);
         bool shortRead = read < mix.Length;
+
+        if (_engineTrimFade > 0 && read >= channels)
+        {
+            int frames = read / channels;
+            int fade = Math.Min(frames, _engineTrimFade);
+            for (int frame = 0; frame < fade; frame++)
+            {
+                float t = 1f - ((_engineTrimFade - frame) / (float)EngineTrimFadeFrames);
+                int index = frame * channels;
+                mix[index] = _engineLastLeft + ((mix[index] - _engineLastLeft) * t);
+                if (channels > 1)
+                {
+                    mix[index + 1] = _engineLastRight + ((mix[index + 1] - _engineLastRight) * t);
+                }
+            }
+
+            _engineTrimFade -= fade;
+        }
+
+        // Fade in a block that follows a starvation (or the first block after a
+        // route start) before the new short-read handling sets a new fade.
+        if (_engineFadeIn > 0 && read >= channels)
+        {
+            int readFrames = read / channels;
+            int fade = Math.Min(readFrames, _engineFadeIn);
+            for (int frame = 0; frame < fade; frame++)
+            {
+                float t = 1f - ((_engineFadeIn - frame) / (float)EngineTrimFadeFrames);
+                int index = frame * channels;
+                mix[index] = _engineLastLeft + ((mix[index] - _engineLastLeft) * t);
+                if (channels > 1)
+                {
+                    mix[index + 1] = _engineLastRight + ((mix[index + 1] - _engineLastRight) * t);
+                }
+            }
+
+            _engineFadeIn -= fade;
+        }
+
         if (shortRead)
         {
             FadeUnderrun(mix, read, channels);
@@ -329,25 +381,10 @@ public sealed partial class OutputNode : IDisposable
             ShortReadFrames += (mix.Length - read) / channels;
         }
 
-        if (_engineTrimFade > 0 && read >= 2)
+        if (!shortRead && read >= channels)
         {
-            int frames = read / 2;
-            int fade = Math.Min(frames, _engineTrimFade);
-            for (int frame = 0; frame < fade; frame++)
-            {
-                float t = 1f - ((_engineTrimFade - frame) / (float)EngineTrimFadeFrames);
-                int index = frame * 2;
-                mix[index] = _engineLastLeft + ((mix[index] - _engineLastLeft) * t);
-                mix[index + 1] = _engineLastRight + ((mix[index + 1] - _engineLastRight) * t);
-            }
-
-            _engineTrimFade -= fade;
-        }
-
-        if (!shortRead && read >= 2)
-        {
-            _engineLastLeft = mix[read - 2];
-            _engineLastRight = mix[read - 1];
+            _engineLastLeft = mix[read - channels];
+            _engineLastRight = channels > 1 ? mix[read - 1] : _engineLastLeft;
         }
 
         _renderedOnce = true;
@@ -418,9 +455,20 @@ public sealed partial class OutputNode : IDisposable
 
         if (_outputClockResampler && _outputPpmReady && Math.Abs(_outputPpm) > 5)
         {
-            _outputResampler.Process(
+            int produced = _outputResampler.Process(
                 _engineBuffer, _directMix.AsSpan(0, sampleCount), channels,
                 1.0 + (_outputPpm * 1e-6));
+            if (produced < sampleCount / channels)
+            {
+                if (_renderedOnce)
+                {
+                    Underruns++;
+                    RegisterUnderrun();
+                }
+
+                ShortReadFrames += (sampleCount / channels) - produced;
+            }
+
             _renderedOnce = true;
             WakeEngine();
             return;
@@ -455,6 +503,23 @@ public sealed partial class OutputNode : IDisposable
             _engineTrimFade -= fade;
         }
 
+        if (_engineFadeIn > 0 && read >= channels)
+        {
+            int readFrames = read / channels;
+            int fade = Math.Min(readFrames, _engineFadeIn);
+            for (int frame = 0; frame < fade; frame++)
+            {
+                float t = 1f - ((_engineFadeIn - frame) / (float)EngineTrimFadeFrames);
+                int index = frame * channels;
+                _directMix[index] =
+                    _engineLastLeft + ((_directMix[index] - _engineLastLeft) * t);
+                _directMix[index + 1] =
+                    _engineLastRight + ((_directMix[index + 1] - _engineLastRight) * t);
+            }
+
+            _engineFadeIn -= fade;
+        }
+
         if (!shortRead && read >= channels)
         {
             _engineLastLeft = _directMix[read - 2];
@@ -484,7 +549,7 @@ public sealed partial class OutputNode : IDisposable
 
     private void RegisterUnderrun()
     {
-        if (!UseGraphEngine || _latencyDowngrades >= 3)
+        if (_latencyDowngrades >= 3)
         {
             return;
         }
@@ -815,3 +880,4 @@ public sealed partial class OutputNode : IDisposable
 
     /// <summary>Total bytes handed to the render endpoint (diagnostics).</summary>
 }
+

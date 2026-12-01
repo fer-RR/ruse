@@ -143,6 +143,7 @@ public sealed partial class OutputNode : IDisposable
     private const int EngineTrimFadeFrames = 240;
     private readonly FloatRingBuffer _engineBuffer = new(48000 * 2 * EngineRingSeconds, 2);
     private int _engineTrimFade;
+    private int _engineFadeIn;
     private float _engineLastLeft;
     private float _engineLastRight;
     private readonly OutputDriftResampler _outputResampler = new();
@@ -179,6 +180,7 @@ public sealed partial class OutputNode : IDisposable
     {
         _engineBuffer.Clear();
         _engineTrimFade = 0;
+        _engineFadeIn = 0;
         _engineLastLeft = 0f;
         _engineLastRight = 0f;
     }

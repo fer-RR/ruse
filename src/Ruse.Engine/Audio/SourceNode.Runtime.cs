@@ -40,22 +40,49 @@ public sealed partial class SourceNode : IDisposable
 
         double measuredRate = _driftFrames / elapsed;
         double sourcePpm = (measuredRate / _sourceSampleRate - 1.0) * 1_000_000.0;
-        if (_driftPpm == 0 || Math.Abs(sourcePpm - _driftPpm) >= 2.0)
+        if (_driftWindows == 0)
         {
-            // A longer window and a 2 ppm deadband keep estimator noise from
-            // modulating the resampler when the clocks are only a few ppm apart.
-            _driftPpm = _driftPpm == 0 ? sourcePpm : _driftPpm * 0.9 + sourcePpm * 0.1;
+            // Seed with the first window rather than running it through the
+            // IIR: a noisy startup estimate would otherwise take many minutes
+            // to converge and bend the resampler while it does.
+            _driftPpm = sourcePpm;
+        }
+        else if (Math.Abs(sourcePpm - _driftPpm) >= 100.0)
+        {
+            // The first window was an outlier, or the device clock changed.
+            // Re-seed instead of converging at 10% per ten seconds.
+            _driftPpm = sourcePpm;
+        }
+        else if (Math.Abs(sourcePpm - _driftPpm) >= 2.0)
+        {
+            // A 2 ppm deadband keeps estimator noise out of the resampler.
+            _driftPpm = _driftPpm * 0.9 + sourcePpm * 0.1;
         }
 
-        double outputPpm = double.IsNaN(_outputClockPpm) ? AudioClock.OutputPpm : _outputClockPpm;
-        double correction = Math.Clamp(_driftPpm - outputPpm, -500.0, 500.0);
-        _converter.SetDriftPpm(correction);
+        _driftWindows++;
+        if (_driftWindows >= 2)
+        {
+            // The first window is often noisy (the capture stream is still
+            // settling). Do not engage the resampler or native correction
+            // until a second full window confirms the estimate.
+            _driftReady = true;
+        }
+
+        if (_driftReady)
+        {
+            double outputPpm = double.IsNaN(_outputClockPpm) ? 0.0 : _outputClockPpm;
+            double correction = Math.Clamp(_driftPpm - outputPpm, -500.0, 500.0);
+            _converter.SetDriftPpm(correction);
+        }
+
         _driftFrames = 0;
         _driftLastTicks = now;
     }
 
     /// <summary>Measured source clock error relative to the engine output clock.</summary>
-    public double DriftPpm => _driftPpm - (double.IsNaN(_outputClockPpm) ? AudioClock.OutputPpm : _outputClockPpm);
+    public double DriftPpm => _driftReady
+        ? _driftPpm - (double.IsNaN(_outputClockPpm) ? 0.0 : _outputClockPpm)
+        : double.NaN;
 
     /// <summary>Uses a specific output clock when this source reaches one device.</summary>
     public void SetOutputClockPpm(double? ppm)
@@ -230,3 +257,4 @@ public sealed partial class SourceNode : IDisposable
         }
     }
 }
+

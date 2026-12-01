@@ -53,6 +53,28 @@ the graph-mutation locking work that was staged after 0.9.26.
 - Compressor lookahead edits crossfade the delay taps; Exciter/Tape route the
   dry path through a matching oversampler so partial mixes stay phase-aligned.
 
+## Click and dropout fixes
+
+- Live captures prime a 20 ms jitter buffer before the first read and hold it
+  near that level, trimming with a 5 ms crossfade. WASAPI discontinuity flags
+  also trigger a crossfade.
+- Native passthrough uses the same faded subscription: short packets fade to
+  silence and back instead of cutting to hard zeros, and stale backlog trims
+  fade instead of jumping.
+- Engine-ring, endpoint-ring and output drift-resampler underruns now fade out
+  and back in. A route start fades in, and exclusive outputs keep at least two
+  endpoint periods of buffer (a 5 ms manual setting on a 3 ms endpoint becomes
+  8 ms).
+- Clock-drift correction waits for a second stable 10 s window, re-seeds from
+  an outlier window, and no longer borrows a stale global output ppm. Native
+  drift correction therefore no longer engages at route start with values such
+  as 990 ppm.
+- Tape saturation normalizes its wow read index, so a bad or non-finite
+  Wow/flutter value can no longer fault the chain. Pitch shift swaps in a
+  freshly configured phase vocoder when Quality or Oversampling changes
+  instead of throwing on the next block.
+- The GC runs in sustained low-latency mode while routing.
+
 ## Graph and diagnostics
 
 - Graph mutation, snapshot compile and the snapshot swap are serialized, and

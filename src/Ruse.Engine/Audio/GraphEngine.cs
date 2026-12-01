@@ -20,6 +20,8 @@ internal sealed partial class GraphEngine : IDisposable
     private readonly object _sync = new();
     private readonly AutoResetEvent _wake = new(false);
     private readonly Action _wakeCallback;
+    private System.Runtime.GCLatencyMode _previousLatencyMode = System.Runtime.GCLatencyMode.Interactive;
+    private bool _latencyModeSet;
     private Thread? _thread;
     private volatile bool _running;
     private volatile CompiledGraph? _compiled;
@@ -75,6 +77,21 @@ internal sealed partial class GraphEngine : IDisposable
 
             _running = true;
             AudioFaultLog.WarmUp();
+            if (!_latencyModeSet)
+            {
+                try
+                {
+                    // Keep gen2 collections short while audio is live; a long
+                    // pause can outlast the engine ring cushion.
+                    _previousLatencyMode = System.Runtime.GCSettings.LatencyMode;
+                    System.Runtime.GCSettings.LatencyMode =
+                        System.Runtime.GCLatencyMode.SustainedLowLatency;
+                    _latencyModeSet = true;
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            }
             CompileLocked();
             _watchdog = AudioThreadWatchdog.Register("GraphEngine", TimeSpan.FromSeconds(5), OnWatchdogStall);
             _thread = new Thread(Loop)
@@ -164,6 +181,19 @@ internal sealed partial class GraphEngine : IDisposable
         if (old != null)
         {
             RetireCompiled(old, null);
+        }
+
+        if (_latencyModeSet)
+        {
+            try
+            {
+                System.Runtime.GCSettings.LatencyMode = _previousLatencyMode;
+            }
+            catch (InvalidOperationException)
+            {
+            }
+
+            _latencyModeSet = false;
         }
 
         return thread == null || thread.Join(1000);
@@ -429,3 +459,4 @@ internal sealed partial class GraphEngine : IDisposable
     [System.Runtime.InteropServices.DllImport("winmm.dll", EntryPoint = "timeEndPeriod")]
     private static extern uint TimeEndPeriod(uint period);
 }
+

@@ -102,6 +102,15 @@ public sealed partial class OutputNode : IDisposable
             int manualMs = AudioEngineConfig.OutputBufferManualMs;
             if (manualMs > 0)
             {
+                if (ExclusiveMode && _outputLatencyMs > 0)
+                {
+                    // Exclusive endpoints consume in device periods. Keep at
+                    // least two periods (plus a margin) so one late pump wake
+                    // cannot starve the device.
+                    manualMs = Math.Max(
+                        manualMs, (int)Math.Ceiling(_outputLatencyMs * 2.0) + 2);
+                }
+
                 return Math.Clamp(manualMs + _latencyPenaltyMs, 2, 40);
             }
 
