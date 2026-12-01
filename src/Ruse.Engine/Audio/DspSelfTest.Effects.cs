@@ -208,5 +208,51 @@ public static partial class DspSelfTest
         check("tape dc offset",
             Math.Abs(dcMean) < 1e-4,
             $"mean {dcMean:0.000000}");
+
+        // A broken or hand-edited parameter value must never index outside the
+        // wow buffer (the 0.9.27 build could throw there and fault the chain).
+        var tapeHostile = new TapeSaturationProcessor();
+        Set(tapeHostile, "Wow/flutter", 100f);
+        var hostileOutput = Process(tapeHostile, Tone(1000.0, 0.5, TestFrames));
+        Set(tapeHostile, "Wow/flutter", float.NaN);
+        var nanOutput = Process(tapeHostile, Tone(1000.0, 0.5, TestFrames));
+        check("tape wow range",
+            hostileOutput.All(float.IsFinite) && nanOutput.All(float.IsFinite) &&
+            Rms(hostileOutput, AnalysisStart, AnalysisFrames) > 0.1,
+            $"wow {Rms(hostileOutput, AnalysisStart, AnalysisFrames):0.###}, " +
+            $"nan {Rms(nanOutput, AnalysisStart, AnalysisFrames):0.###}");
+
+        // Changing the FFT size used to leave NAudio's buffers stale and threw
+        // on the next block. The processor now swaps in a recreated effect.
+        var pitchSwitch = new PitchShiftProcessor(PitchShiftProcessor.Id, "Pitch shift", 2048);
+        var pitchSwitchTone = Tone(440.0, 0.2, TestFrames);
+        var pitchBlock = new float[BlockFrames * Channels];
+        bool pitchSwitchOk = true;
+        void RunPitch()
+        {
+            for (int offset = 0; offset < TestFrames; offset += BlockFrames)
+            {
+                int count = Math.Min(BlockFrames, TestFrames - offset);
+                Array.Copy(pitchSwitchTone, offset * Channels, pitchBlock, 0, count * Channels);
+                try
+                {
+                    pitchSwitch.Process(pitchBlock.AsSpan(0, count * Channels), count);
+                }
+                catch
+                {
+                    pitchSwitchOk = false;
+                    break;
+                }
+            }
+        }
+
+        RunPitch();
+        Set(pitchSwitch, "Quality", 1f);
+        RunPitch();
+        check("pitch quality switch",
+            pitchSwitchOk && pitchBlock.All(float.IsFinite) &&
+            pitchSwitch.LatencySamples > 2048,
+            $"latency {pitchSwitch.LatencySamples}, ok {pitchSwitchOk}");
     }
 }
+

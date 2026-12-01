@@ -13,19 +13,22 @@ public sealed class PitchShiftProcessor : IAudioProcessor, IParameterizedProcess
     public const string Id = "pitch-shift";
     public const string LegacyHqId = "pitch-shift-hq";
 
-    private readonly PitchShiftEffect _effect;
+    // The NAudio effect allocates its working buffers for the FFT size it was
+    // configured with. Changing FftSize on a live instance leaves those buffers
+    // stale and the next Process throws, so a quality change swaps in a freshly
+    // configured effect instead.
+    private PitchShiftEffect _effect;
     private readonly AudioParameter[] _parameters;
+    private int _fftSize;
+    private int _oversampling;
 
     public PitchShiftProcessor(string typeId, string displayName, int fftSize)
     {
         TypeId = typeId;
         DisplayName = displayName;
-        _effect = new PitchShiftEffect
-        {
-            FftSize = fftSize,
-            Oversampling = 4,
-        };
-        _effect.Configure(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+        _fftSize = fftSize;
+        _oversampling = 4;
+        _effect = CreateEffect(_fftSize, _oversampling);
 
         _parameters = new[]
         {
@@ -48,8 +51,8 @@ public sealed class PitchShiftProcessor : IAudioProcessor, IParameterizedProcess
                 IsChoice = true,
                 IsInteger = true,
                 Options = new[] { "Balanced", "HQ" },
-                Get = () => _effect.FftSize <= 2048 ? 0f : 1f,
-                Set = value => _effect.FftSize = value < 0.5f ? 2048 : 4096,
+                Get = () => _fftSize <= 2048 ? 0f : 1f,
+                Set = value => SetQuality(value < 0.5f ? 2048 : 4096),
             },
             new AudioParameter
             {
@@ -60,16 +63,13 @@ public sealed class PitchShiftProcessor : IAudioProcessor, IParameterizedProcess
                 IsChoice = true,
                 IsInteger = true,
                 Options = new[] { "1x", "2x", "4x" },
-                Get = () => _effect.Oversampling switch
+                Get = () => _oversampling switch
                 {
                     1 => 0f,
                     2 => 1f,
                     _ => 2f,
                 },
-                Set = value =>
-                {
-                    _effect.Oversampling = value < 0.5f ? 1 : value < 1.5f ? 2 : 4;
-                },
+                Set = value => SetOversampling(value < 0.5f ? 1 : value < 1.5f ? 2 : 4),
             },
             new AudioParameter
             {
@@ -91,4 +91,52 @@ public sealed class PitchShiftProcessor : IAudioProcessor, IParameterizedProcess
     public void Process(Span<float> samples, int frames) => _effect.Process(samples);
 
     public void Reset() => _effect.Reset();
+
+    private static PitchShiftEffect CreateEffect(int fftSize, int oversampling)
+    {
+        var effect = new PitchShiftEffect
+        {
+            FftSize = fftSize,
+            Oversampling = oversampling,
+        };
+        effect.Configure(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+        return effect;
+    }
+
+    private void SetQuality(int fftSize)
+    {
+        if (fftSize == _fftSize)
+        {
+            return;
+        }
+
+        _fftSize = fftSize;
+        SwapEffect();
+    }
+
+    private void SetOversampling(int oversampling)
+    {
+        if (oversampling == _oversampling)
+        {
+            return;
+        }
+
+        _oversampling = oversampling;
+        SwapEffect();
+    }
+
+    private void SwapEffect()
+    {
+        var previous = _effect;
+        var pitch = previous.PitchSemitones;
+        var mix = previous.Mix;
+        var next = CreateEffect(_fftSize, _oversampling);
+        next.PitchSemitones = pitch;
+        next.Mix = mix;
+
+        // Reference assignment is atomic. The render thread may finish its
+        // current block on the old instance; it is left to the GC rather than
+        // disposed while it could still be in use.
+        _effect = next;
+    }
 }

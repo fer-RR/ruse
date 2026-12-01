@@ -63,7 +63,8 @@ public sealed class TapeSaturationProcessor : IAudioProcessor, IParameterizedPro
             Parameter("Drive", 0f, 36f, 6f, "dB", () => _driveDb, v => _driveDb = Math.Clamp(v, 0f, 36f)),
             Parameter("Bias", 0f, 1f, 0.2f, "", () => _bias, v => _bias = Math.Clamp(v, 0f, 1f)),
             Parameter("Tone", 0f, 100f, 70f, "%", () => _tone, v => _tone = Math.Clamp(v, 0f, 100f)),
-            Parameter("Wow/flutter", 0f, 100f, 0f, "%", () => _wowFlutter, v => _wowFlutter = Math.Clamp(v, 0f, 100f)),
+            Parameter("Wow/flutter", 0f, 100f, 0f, "%", () => _wowFlutter, v =>
+                _wowFlutter = float.IsFinite(v) ? Math.Clamp(v, 0f, 100f) : 0f),
             Parameter("Head bump", 0f, 100f, 0f, "%", () => _headBumpAmount, v => _headBumpAmount = Math.Clamp(v, 0f, 100f)),
             Parameter("Compression", 0f, 100f, 0f, "%", () => _compression, v => _compression = Math.Clamp(v, 0f, 100f)),
             Parameter("Output", -24f, 12f, 0f, "dB", () => _outputDb, v => _outputDb = Math.Clamp(v, -24f, 12f)),
@@ -86,6 +87,9 @@ public sealed class TapeSaturationProcessor : IAudioProcessor, IParameterizedPro
         int channels = Math.Clamp(samples.Length / frames, 1, MaxChannels);
         float targetDrive = MathF.Pow(10f, _driveDb / 20f);
         float targetOutput = MathF.Pow(10f, _outputDb / 20f);
+        float targetWowFlutter = float.IsFinite(_wowFlutter)
+            ? Math.Clamp(_wowFlutter, 0f, 100f)
+            : 0f;
         if (!_primed)
         {
             _currentDrive = targetDrive;
@@ -93,7 +97,7 @@ public sealed class TapeSaturationProcessor : IAudioProcessor, IParameterizedPro
             _currentBias = _bias;
             _currentMix = _mix;
             _currentTone = _tone;
-            _currentWowFlutter = _wowFlutter;
+            _currentWowFlutter = targetWowFlutter;
             _currentHeadBump = _headBumpAmount;
             _currentCompression = _compression;
             _primed = true;
@@ -115,7 +119,7 @@ public sealed class TapeSaturationProcessor : IAudioProcessor, IParameterizedPro
             _currentOutput = ParameterSmoothing.Approach(_currentOutput, targetOutput, ParameterSmoothing.FastAlpha);
             _currentMix = ParameterSmoothing.Approach(_currentMix, _mix, ParameterSmoothing.FastAlpha);
             _currentWowFlutter = ParameterSmoothing.Approach(
-                _currentWowFlutter, _wowFlutter, ParameterSmoothing.FastAlpha);
+                _currentWowFlutter, targetWowFlutter, ParameterSmoothing.FastAlpha);
             _currentHeadBump = ParameterSmoothing.Approach(
                 _currentHeadBump, _headBumpAmount, ParameterSmoothing.FastAlpha);
             _currentCompression = ParameterSmoothing.Approach(
@@ -212,9 +216,32 @@ public sealed class TapeSaturationProcessor : IAudioProcessor, IParameterizedPro
 
     private float ReadWow(int channel, float delayFrames)
     {
+        // Defensive: a non-finite or out-of-range modulation value must never
+        // turn into an out-of-bounds read. Normalize the index instead of
+        // trusting the caller's delay.
+        if (!float.IsFinite(delayFrames))
+        {
+            delayFrames = 0f;
+        }
+
+        delayFrames = Math.Clamp(delayFrames, 0f, WowBufferLength - 2);
         float read = _wowWrite - delayFrames;
-        while (read < 0f) read += WowBufferLength;
+        read %= WowBufferLength;
+        if (read < 0f)
+        {
+            read += WowBufferLength;
+        }
+
         int first = (int)read;
+        if (first < 0)
+        {
+            first = 0;
+        }
+        else if (first >= WowBufferLength)
+        {
+            first = WowBufferLength - 1;
+        }
+
         int second = first + 1;
         if (second >= WowBufferLength) second = 0;
         float fraction = read - first;
