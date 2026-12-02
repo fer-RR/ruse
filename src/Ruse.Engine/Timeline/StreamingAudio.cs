@@ -316,6 +316,11 @@ internal sealed class StreamingAudioStore : IDisposable
 
     public void Prefetch(string cachePath, int block, int count = PrefetchBlocks)
     {
+        if (_stop)
+        {
+            return;
+        }
+
         lock (_gate)
         {
             int frames = _frames.TryGetValue(cachePath, out var known) ? known : 0;
@@ -328,11 +333,17 @@ internal sealed class StreamingAudioStore : IDisposable
             }
         }
 
-        _wake.Set();
+        Signal();
     }
 
     public bool TryGetBlock(string cachePath, int block, out float[]? data)
     {
+        if (_stop)
+        {
+            data = null;
+            return false;
+        }
+
         var key = (cachePath, block);
         lock (_gate)
         {
@@ -352,7 +363,7 @@ internal sealed class StreamingAudioStore : IDisposable
             }
         }
 
-        _wake.Set();
+        Signal();
         data = null;
         return false;
     }
@@ -360,7 +371,7 @@ internal sealed class StreamingAudioStore : IDisposable
     public bool WaitForBlock(string cachePath, int block, int timeoutMs)
     {
         var started = Environment.TickCount64;
-        while (Environment.TickCount64 - started < timeoutMs)
+        while (!_stop && Environment.TickCount64 - started < timeoutMs)
         {
             if (TryGetBlock(cachePath, block, out _))
             {
@@ -370,7 +381,18 @@ internal sealed class StreamingAudioStore : IDisposable
             Thread.Sleep(2);
         }
 
-        return TryGetBlock(cachePath, block, out _);
+        return !_stop && TryGetBlock(cachePath, block, out _);
+    }
+
+    private void Signal()
+    {
+        try
+        {
+            _wake.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private void RequestLocked(string cachePath, int block)
