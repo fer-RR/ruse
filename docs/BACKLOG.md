@@ -17,6 +17,9 @@ Keep this short. Nothing is started unless noted.
 - [x] Sustained low-latency GC while routing.
 - [x] Regressions: capture jitter buffer, output wave fade shape, tape wow
   range, pitch quality switch.
+- [x] Network address selection prefers a physical, default-route adapter
+  (Hyper-V/WSL/VPN adapters are listed but not selected when a physical LAN
+  exists); the support report lists every candidate with its adapter name.
 - [x] Exposed the capture buffer (Auto/manual), exclusive safety margin and
   dropout crossfade in Settings > Audio; added capture buffer and estimated
   internal latency to the latency overview.

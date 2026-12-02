@@ -134,6 +134,14 @@ internal sealed partial class WebShellController
         if (networkIp != null)
         {
             lines.Add($"Network local LAN IP: {networkIp}");
+            var networkAddresses = NetworkPcm.GetLocalAddressCandidates();
+            if (networkAddresses.Count > 1)
+            {
+                lines.Add("Network addresses: " + string.Join(
+                    ", ",
+                    networkAddresses.Select(address =>
+                        $"{address.Address} ({address.InterfaceName})")));
+            }
         }
 
         lines.Add($"Nodes: {_nodes.Count} / links: {_links.Count} / running: {_running}");
@@ -301,6 +309,14 @@ internal sealed partial class WebShellController
             $"Local LAN IP: {localIp}",
             "Network nodes:",
         };
+
+        var addresses = NetworkPcm.GetLocalAddressCandidates();
+        if (addresses.Count > 1)
+        {
+            lines.Insert(1, "Local addresses: " + string.Join(
+                ", ",
+                addresses.Select(address => $"{address.Address} ({address.InterfaceName})")));
+        }
 
         foreach (var entry in _nodes.Values.Where(entry =>
                      entry.Source?.Kind == SourceKind.Network || entry.Output?.IsNetworkOutput == true))

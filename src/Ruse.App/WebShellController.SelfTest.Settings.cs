@@ -89,6 +89,28 @@ internal sealed partial class WebShellController
             _nodes.Remove(networkProbeId);
             networkProbe.Dispose();
         }
+
+        run.Check("local address selection",
+            NetworkPcm.SelectLocalAddress(new[]
+            {
+                new NetworkPcm.LocalAddressCandidate(
+                    "172.22.112.1", "vEthernet (Default Switch)", true, false, true, false),
+                new NetworkPcm.LocalAddressCandidate(
+                    "192.168.0.153", "Ethernet", false, true, true, true),
+            }) == "192.168.0.153" &&
+            NetworkPcm.SelectLocalAddress(new[]
+            {
+                new NetworkPcm.LocalAddressCandidate(
+                    "10.0.0.5", "Ethernet", false, false, true, false),
+                new NetworkPcm.LocalAddressCandidate(
+                    "10.8.0.2", "VPN", true, true, true, true),
+            }) == "10.0.0.5" &&
+            NetworkPcm.SelectLocalAddress(new[]
+            {
+                new NetworkPcm.LocalAddressCandidate(
+                    "172.22.112.1", "vEthernet", true, false, true, false),
+            }) == "172.22.112.1" &&
+            NetworkPcm.SelectLocalAddress(Array.Empty<NetworkPcm.LocalAddressCandidate>()) == "127.0.0.1");
     
         string secretId = "support-text-probe-" + Guid.NewGuid().ToString("N");
         const string secretText = "private transcript and note text";

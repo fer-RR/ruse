@@ -48,6 +48,15 @@ tuning that was previously internal. It includes the 0.9.27 effects pass.
   parallel-send wrappers are built per snapshot.
 - Effect names, parameter labels and choices are localized.
 
+## Network address
+
+- Network nodes and support reports now advertise the physical, default-route
+  LAN address instead of a virtual Hyper-V/WSL/VPN adapter. On the test
+  machine this changes the reported address from `172.22.112.1` (Hyper-V
+  Default Switch) to `192.168.0.153` (Ethernet).
+- The support report lists every usable address with its adapter name, so a
+  virtual adapter is visible instead of silently selected.
+
 ## Validation
 
 - Debug build: 0 warnings, 0 errors.

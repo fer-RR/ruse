@@ -20,8 +20,27 @@ public static class NetworkPcm
     public const int DefaultChatPort = 7895;
     public const int DefaultBufferMs = 40;
 
-    public static string GetLocalAddress()
+    /// <summary>
+    /// One usable IPv4 address and the adapter that owns it. Ruse-to-Ruse
+    /// should advertise a physical, default-route LAN address rather than a
+    /// Hyper-V/WSL/VPN virtual adapter.
+    /// </summary>
+    public readonly record struct LocalAddressCandidate(
+        string Address,
+        string InterfaceName,
+        bool IsVirtual,
+        bool HasGateway,
+        bool IsPrivate,
+        bool IsDefaultRoute);
+
+    public static string GetLocalAddress() =>
+        SelectLocalAddress(GetLocalAddressCandidates());
+
+    /// <summary>Every usable IPv4 LAN address with its adapter.</summary>
+    public static IReadOnlyList<LocalAddressCandidate> GetLocalAddressCandidates()
     {
+        string? defaultAddress = GetDefaultRouteAddress();
+        var candidates = new List<LocalAddressCandidate>();
         foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (network.OperationalStatus != OperationalStatus.Up ||
@@ -30,18 +49,105 @@ public static class NetworkPcm
                 continue;
             }
 
-            foreach (var address in network.GetIPProperties().UnicastAddresses)
+            IPInterfaceProperties properties;
+            try
             {
-                if (address.Address.AddressFamily == AddressFamily.InterNetwork &&
-                    !IPAddress.IsLoopback(address.Address) &&
-                    !address.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+                properties = network.GetIPProperties();
+            }
+            catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException)
+            {
+                continue;
+            }
+
+            bool hasGateway = properties.GatewayAddresses.Any(gateway =>
+                gateway.Address.AddressFamily == AddressFamily.InterNetwork &&
+                !gateway.Address.Equals(IPAddress.Any));
+            bool isVirtual = IsVirtualInterface(network);
+
+            foreach (var address in properties.UnicastAddresses)
+            {
+                if (address.Address.AddressFamily != AddressFamily.InterNetwork ||
+                    IPAddress.IsLoopback(address.Address) ||
+                    address.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
                 {
-                    return address.Address.ToString();
+                    continue;
                 }
+
+                string text = address.Address.ToString();
+                candidates.Add(new LocalAddressCandidate(
+                    text,
+                    network.Name,
+                    isVirtual,
+                    hasGateway,
+                    IsPrivateIPv4(address.Address),
+                    string.Equals(text, defaultAddress, StringComparison.Ordinal)));
             }
         }
 
-        return "127.0.0.1";
+        return candidates;
+    }
+
+    /// <summary>
+    /// Picks the best address from a candidate set: physical adapters first,
+    /// then the default-route adapter, a default gateway, and a private range.
+    /// </summary>
+    public static string SelectLocalAddress(IReadOnlyList<LocalAddressCandidate> candidates)
+    {
+        if (candidates.Count == 0)
+        {
+            return "127.0.0.1";
+        }
+
+        var physical = candidates.Where(candidate => !candidate.IsVirtual).ToList();
+        var pool = physical.Count > 0 ? physical : candidates.ToList();
+        return pool
+            .OrderByDescending(candidate => candidate.IsDefaultRoute)
+            .ThenByDescending(candidate => candidate.HasGateway)
+            .ThenByDescending(candidate => candidate.IsPrivate)
+            .First()
+            .Address;
+    }
+
+    private static bool IsVirtualInterface(NetworkInterface network)
+    {
+        string text = (network.Name + " " + network.Description).ToLowerInvariant();
+        return text.Contains("hyper-v", StringComparison.Ordinal) ||
+               text.Contains("vethernet", StringComparison.Ordinal) ||
+               text.Contains("virtual", StringComparison.Ordinal) ||
+               text.Contains("vmware", StringComparison.Ordinal) ||
+               text.Contains("virtualbox", StringComparison.Ordinal) ||
+               text.Contains("wsl", StringComparison.Ordinal) ||
+               text.Contains("docker", StringComparison.Ordinal) ||
+               text.Contains("tap-", StringComparison.Ordinal) ||
+               text.Contains("tailscale", StringComparison.Ordinal) ||
+               text.Contains("zerotier", StringComparison.Ordinal) ||
+               text.Contains("wireguard", StringComparison.Ordinal) ||
+               text.Contains("vpn", StringComparison.Ordinal);
+    }
+
+    private static bool IsPrivateIPv4(IPAddress address)
+    {
+        byte[] bytes = address.GetAddressBytes();
+        return bytes.Length == 4 &&
+               (bytes[0] == 10 ||
+                (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+                (bytes[0] == 192 && bytes[1] == 168));
+    }
+
+    private static string? GetDefaultRouteAddress()
+    {
+        try
+        {
+            // A UDP connect only asks the routing table which local address
+            // would be used; it does not send a packet.
+            using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            probe.Connect(new IPEndPoint(IPAddress.Parse("8.8.8.8"), 65530));
+            return (probe.LocalEndPoint as IPEndPoint)?.Address.ToString();
+        }
+        catch
+        {
+            return null;
+        }
     }
 }
 
