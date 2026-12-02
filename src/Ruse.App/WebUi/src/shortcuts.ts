@@ -40,6 +40,10 @@ const INTERACTIVE_SELECTOR =
   '[role="menuitem"], [role="slider"], [role="checkbox"], [role="radio"], ' +
   '[role="button"], [role="switch"], [role="tab"], [role="option"]';
 
+const SPACE_OWNED_SELECTOR =
+  'input[type="checkbox"], input[type="radio"], ' +
+  '[role="checkbox"], [role="radio"], [role="switch"]';
+
 /** True when the keyboard focus is on a control that owns its own keys. */
 export function isInteractiveTarget(target: unknown): boolean {
   if (!target || typeof target !== 'object') return false;
@@ -53,6 +57,17 @@ export function isInteractiveTarget(target: unknown): boolean {
     return element.closest(INTERACTIVE_SELECTOR) != null;
   }
   return ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes((element.tagName ?? '').toUpperCase());
+}
+
+/**
+ * Checkboxes, radios and switches own Space for their toggle. Everything
+ * else, including buttons, yields it to the timeline transport.
+ */
+export function isSpaceOwnedByControl(target: unknown): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const element = target as { closest?: (selector: string) => unknown };
+  return typeof element.closest === 'function' &&
+    element.closest(SPACE_OWNED_SELECTOR) != null;
 }
 
 export function hasOpenDialog(): boolean {

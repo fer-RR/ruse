@@ -763,10 +763,30 @@ internal sealed partial class WebShellController
             return;
         }
 
+        // Playback stops itself at the last clip. Pressing play again from
+        // there starts the timeline over instead of immediately stopping.
+        if (!_timeline.HasLoop && _timeline.ContentEndSample > 0 &&
+            _timeline.PlayheadSample >= _timeline.ContentEndSample)
+        {
+            _timeline.Seek(0);
+        }
+
         PrepareTimelinePlayback();
         _timeline.Play();
         SyncTimelineVst3Transport(reset: _timeline.PlayheadSample == 0);
         PublishTimeline(false);
+    }
+
+    private void TimelineToggle()
+    {
+        if (_timeline?.IsPlaying == true)
+        {
+            TimelinePause();
+        }
+        else
+        {
+            TimelinePlay();
+        }
     }
 
     /// <summary>
@@ -2041,6 +2061,24 @@ internal sealed partial class WebShellController
         });
     }
 
+    /// <summary>
+    /// Playback should end when the last clip has played. Effects keep their
+    /// tails because only the transport stops; the graph keeps rendering.
+    /// </summary>
+    private bool ShouldStopTimelineAtEnd(long sample)
+    {
+        if (_timeline == null || _timeline.HasLoop || _timelineMetronome ||
+            _timelineRecordingActive || _timelineRecordingStarting ||
+            _midiRecordActive || _midiRecordStarting ||
+            _instrumentTakeActive || _instrumentTakeStarting)
+        {
+            return false;
+        }
+
+        long end = _timeline.ContentEndSample;
+        return end > 0 && sample >= end;
+    }
+
     private void PublishTimelinePlayhead()
     {
         if (_timeline == null)
@@ -2050,6 +2088,19 @@ internal sealed partial class WebShellController
 
         long sample = _timeline.PlayheadSample;
         bool playing = _timeline.IsPlaying;
+        if (playing && ShouldStopTimelineAtEnd(sample))
+        {
+            long end = _timeline.ContentEndSample;
+            if (sample > end)
+            {
+                _timeline.Seek(end);
+                sample = end;
+            }
+
+            TimelinePause();
+            playing = false;
+        }
+
         if (!playing && sample == _lastPlayheadSample && !_lastPlayheadPlaying)
         {
             return;

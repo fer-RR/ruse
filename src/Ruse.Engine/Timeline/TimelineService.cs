@@ -58,6 +58,33 @@ public sealed partial class TimelineService : IDisposable
 
     /// <summary>Lock-free playback state for real-time callers.</summary>
     public bool IsPlayingNow => _playing;
+
+    /// <summary>
+    /// Last sample owned by a clip. Each track caches its own end when its
+    /// clips change, so the UI timer only walks the track list.
+    /// </summary>
+    public long ContentEndSample
+    {
+        get
+        {
+            var tracks = _renderState.Tracks;
+            long end = 0;
+            for (int i = 0; i < tracks.Length; i++)
+            {
+                long trackEnd = tracks[i].ContentEnd;
+                if (trackEnd > end)
+                {
+                    end = trackEnd;
+                }
+            }
+
+            return end;
+        }
+    }
+
+    /// <summary>True when a loop range would keep playback running at the end.</summary>
+    public bool HasLoop => _renderState.LoopEnd > _renderState.LoopStart;
+
     public bool HasTracks { get { lock (_gate) return _tracks.Count > 0; } }
     public bool CanUndo { get { lock (_gate) return _undoHistory.Count > 0; } }
     public bool CanRedo { get { lock (_gate) return _redoHistory.Count > 0; } }
@@ -866,6 +893,7 @@ public sealed partial class TimelineService : IDisposable
                 clip.FadeInSamples = (int)Math.Min(target, Math.Round(fadeIn * factor));
                 clip.FadeOutSamples = (int)Math.Min(target, Math.Round(fadeOut * factor));
                 clip.Peaks = ComputePeaks(processed);
+                playback.RefreshClips();
             }
 
             return true;
@@ -1132,6 +1160,7 @@ public sealed partial class TimelineService : IDisposable
                 clip.FadeInSamples = Math.Min((int)clip.LengthSamples, fadeOut);
                 clip.FadeOutSamples = Math.Min((int)clip.LengthSamples, fadeIn);
                 clip.Peaks = ComputePeaks(reversed);
+                playback.RefreshClips();
             }
 
             return true;
@@ -1941,6 +1970,7 @@ public sealed partial class TimelineService : IDisposable
 
             Remember();
             clip.StartSample = nextStart;
+            playback.RefreshClips();
             PublishRenderState();
             return true;
         }
@@ -3327,6 +3357,7 @@ public sealed partial class TimelineService : IDisposable
     {
         private ClipSnapshot _clipSnapshot = ClipSnapshot.Empty;
         private AutomationBinding[] _automation = Array.Empty<AutomationBinding>();
+        private long _contentEnd;
 
         public TrackPlayback(TimelineTrack track)
         {
@@ -3345,6 +3376,7 @@ public sealed partial class TimelineService : IDisposable
         public float CurrentGain { get; set; } = 1f;
         public ClipSnapshot ClipSnapshot => _clipSnapshot;
         public TimelineClip[] Clips => _clipSnapshot.Clips;
+        public long ContentEnd => Interlocked.Read(ref _contentEnd);
         public AutomationBinding[] Automation => _automation;
 
         public void RefreshClips()
@@ -3359,14 +3391,21 @@ public sealed partial class TimelineService : IDisposable
             var clips = Track.Clips.ToArray();
             var playback = new ClipPlayback[clips.Length];
             var midiEvents = new TimelineMidiEvent[clips.Length][];
+            long contentEnd = 0;
             for (int i = 0; i < clips.Length; i++)
             {
                 playback[i] = existing.TryGetValue(clips[i].Id, out var state)
                     ? state
                     : new ClipPlayback();
                 midiEvents[i] = BuildMidiEvents(clips[i]);
+                long clipEnd = clips[i].StartSample + clips[i].LengthSamples;
+                if (clipEnd > contentEnd)
+                {
+                    contentEnd = clipEnd;
+                }
             }
 
+            Interlocked.Exchange(ref _contentEnd, contentEnd);
             _clipSnapshot = new ClipSnapshot(clips, playback, midiEvents);
         }
 

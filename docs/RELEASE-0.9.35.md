@@ -56,6 +56,19 @@ measurement plan.
   per-clip MIDI cap. Audio files longer than 30 seconds now use the disk
   streaming cache described below instead of staying fully decoded in RAM.
 
+## Timeline transport
+
+- Playback now stops when the playhead reaches the last clip instead of
+  running silently forever. Only the transport stops, so delay, reverb and
+  other effect tails keep ringing. The end position is cached per track and
+  checked on the existing 100 ms UI tick.
+- Pressing Play after the end starts the timeline over from zero. Loop ranges,
+  the metronome, and recording modes keep the transport running past the last
+  clip.
+- Space toggles the timeline transport even when a timeline toolbar button has
+  focus. Text fields and checkbox/switch controls keep their normal Space
+  behavior.
+
 ## Hybrid disk streaming
 
 - Source files longer than 30 seconds are decoded once into a 48 kHz stereo

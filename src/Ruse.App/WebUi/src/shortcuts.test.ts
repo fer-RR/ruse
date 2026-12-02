@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isInteractiveTarget, shouldIgnoreShortcut } from './shortcuts';
+import { isInteractiveTarget, isSpaceOwnedByControl, shouldIgnoreShortcut } from './shortcuts';
 
 describe('shortcut guards', () => {
   it('treats form controls and menu items as interactive', () => {
@@ -22,5 +22,13 @@ describe('shortcut guards', () => {
   it('ignores shortcuts while a modal is open or the event was handled', () => {
     expect(shouldIgnoreShortcut({ target: { tagName: 'DIV' } }, true)).toBe(true);
     expect(shouldIgnoreShortcut({ defaultPrevented: true, target: { tagName: 'DIV' } }, false)).toBe(true);
+  });
+
+  it('keeps Space on toggles but gives it to the timeline from buttons', () => {
+    expect(isSpaceOwnedByControl({ tagName: 'BUTTON' })).toBe(false);
+    expect(isSpaceOwnedByControl({ tagName: 'DIV' })).toBe(false);
+    expect(isSpaceOwnedByControl({ tagName: 'INPUT', closest: () => ({}) })).toBe(true);
+    expect(isSpaceOwnedByControl({ tagName: 'BUTTON', closest: () => null })).toBe(false);
+    expect(isSpaceOwnedByControl(null)).toBe(false);
   });
 });

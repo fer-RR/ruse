@@ -492,6 +492,7 @@ internal sealed partial class WebShellController : IDisposable
             case "timeline-count-in-on-record": SetTimelineCountInOnRecord(Bool(message, "value")); break;
             case "timeline-play": TimelinePlay(); break;
             case "timeline-pause": TimelinePause(); break;
+            case "timeline-toggle": TimelineToggle(); break;
             case "timeline-stop": TimelineStop(); break;
             case "timeline-record": ToggleTimelineRecording(); break;
             case "timeline-seek": TimelineSeek((long)Number(message, "sample")); break;

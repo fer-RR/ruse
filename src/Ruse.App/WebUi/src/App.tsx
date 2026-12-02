@@ -12,7 +12,7 @@ import type { CanvasMenu, FrameRemoval, RecorderRemoval, RenamePrompt } from './
 import { chainLayout, nearestFreePosition } from './layout';
 import { handleGraphDrop } from './graphDrop';
 import { catalogKey } from './library';
-import { SHORTCUTS, hasOpenDialog, shouldIgnoreShortcut } from './shortcuts';
+import { SHORTCUTS, hasOpenDialog, isSpaceOwnedByControl, shouldIgnoreShortcut } from './shortcuts';
 import { ensureThemeStyles } from './themeStyles';
 import { getNodeTelemetry, publishTelemetry, setNodeTitles, useUiTelemetry } from './telemetry';
 import { setMotionMode, useReducedMotion } from './useReducedMotion';
@@ -1112,8 +1112,24 @@ export default function App() {
         send('refresh');
         return;
       }
-      if (shouldIgnoreShortcut(event, false)) return;
       if (editing) return;
+
+      // Space is the timeline transport even when a toolbar button has focus.
+      // Text fields keep their space, and checkboxes/switches keep their toggle.
+      if (event.key === ' ' && !event.ctrlKey && !event.metaKey && !event.altKey &&
+          !isSpaceOwnedByControl(target)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        if (!timelineOpen) {
+          setTimelineOpen(true);
+          send('timeline-open');
+        }
+        send('timeline-toggle');
+        return;
+      }
+
+      if (shouldIgnoreShortcut(event, false)) return;
       const modifier = event.ctrlKey || event.metaKey;
       const timelineHistory = timelineOpen && activeSurfaceRef.current === 'timeline';
       if (modifier && event.key.toLowerCase() === 'z') {
@@ -1177,15 +1193,6 @@ export default function App() {
         event.preventDefault();
         setSettingsTab('diagnostics');
         setShowSettings(true);
-      } else if (event.key === ' ') {
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.repeat) return;
-        if (!timelineOpen) {
-          setTimelineOpen(true);
-          send('timeline-open');
-        }
-        send(timeline.playing ? 'timeline-pause' : 'timeline-play');
       } else if (event.key.toLowerCase() === 'b') {
         if (activeSurfaceRef.current !== 'graph') return;
         const selected = getGraphNodes().find(node =>
@@ -1217,7 +1224,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [flow, reducedMotion, toggleDiagnostics, modalOpen, running, ui.micMuted, timeline.playing, timelineOpen, toggleTimeline]);
+  }, [flow, reducedMotion, toggleDiagnostics, modalOpen, running, ui.micMuted, timelineOpen, toggleTimeline]);
 
   const startSidebarResize = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();

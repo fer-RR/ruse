@@ -60,6 +60,7 @@ internal sealed partial class WebShellController
             run.Check("timeline fade limits",
                 timelineClip.FadeInSamples == 1000 && timelineClip.FadeOutSamples == 1200 &&
                 timelineClip.LengthSamples == 6000);
+            run.Check("timeline content end", timeline.ContentEndSample == 6000);
     
             {
                 var moveTimeline = new TimelineService();
@@ -511,9 +512,11 @@ internal sealed partial class WebShellController
             timeline.SetLoop(1000, 5000);
             timeline.Seek(6000);
             run.Check("timeline loop seek", timeline.PlayheadSample == 1000);
+            run.Check("timeline loop flag", timeline.HasLoop);
             timeline.SetLoop(5000, 1000);
             run.Check("timeline invalid loop clears",
-                timeline.Project.LoopStartSample < 0 && timeline.Project.LoopEndSample < 0);
+                timeline.Project.LoopStartSample < 0 && timeline.Project.LoopEndSample < 0 &&
+                !timeline.HasLoop);
     
             var automationValues = new List<float>();
             timeline.ApplyAutomation = (_, _, _, value) => automationValues.Add(value);
@@ -532,6 +535,7 @@ internal sealed partial class WebShellController
     
             timeline.MoveClip(timelineTrack.Id, timelineClip.Id, 2400);
             run.Check("timeline move clip", timeline.Project.Tracks[0].Clips[0].StartSample == 2400);
+            run.Check("timeline content end follows clips", timeline.ContentEndSample == 8400);
             run.Check("timeline undo", timeline.Undo() &&
                 timeline.Project.Tracks[0].Clips[0].StartSample == 0);
             run.Check("timeline redo", timeline.Redo() &&
