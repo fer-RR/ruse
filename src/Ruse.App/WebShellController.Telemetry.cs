@@ -474,7 +474,11 @@ internal sealed partial class WebShellController
         if (cache.TryGetValue(id, out float cached)) return cached;
         if (!visiting.Add(id)) return 0;
 
-        float level = 0;
+        // Instruments and VST3 chains can generate audio without an upstream
+        // source; include their own rendered output when propagating activity.
+        float level = _nodes.TryGetValue(id, out var self)
+            ? self.Modifier?.OutputLevel ?? 0f
+            : 0f;
         if (linkIndex.Incoming.TryGetValue(id, out var incoming))
         {
             foreach (var link in incoming)

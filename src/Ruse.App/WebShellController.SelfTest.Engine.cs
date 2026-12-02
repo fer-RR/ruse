@@ -430,6 +430,10 @@ internal sealed partial class WebShellController
             gateGraph.Dispose();
         }
     
+        var outputMeterNode = new ModifierNode("Output meter test");
+        outputMeterNode.UpdateOutputLevel(0.6f, 480);
+        run.Check("modifier output level", outputMeterNode.OutputLevel >= 0.5f);
+
         var generatorLoop = new SourceNode("Generator loop test", SourceKind.Tone);
         generatorLoop.SetTone(440f, ToneWaveform.Sine, -18f);
         var generatorSamples = GeneratorLoopRenderer.Render(generatorLoop, 4800);

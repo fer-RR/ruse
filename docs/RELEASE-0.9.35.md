@@ -46,6 +46,9 @@ per-drag scan in the route hint, and applies the timeline/MIDI audit fixes.
 - Position changes that round to the node's current position are discarded.
   With Snap to grid enabled, sub-cell pointer movement no longer causes a React
   Flow update or paint.
+- VST3 instruments now drive cable and node activation from their own rendered
+  output. Modifier telemetry previously only followed upstream sources, so a
+  generator instrument connected straight to an output stayed visually dark.
 
 ## Cache research
 

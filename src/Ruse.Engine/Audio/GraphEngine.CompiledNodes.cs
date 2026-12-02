@@ -597,13 +597,25 @@ internal sealed partial class GraphEngine : IDisposable
                     }
                 }
 
+                bool meterOutput = _modifier.MeterOutput;
                 bool finite = true;
+                float peak = 0f;
                 for (int s = 0; s < _block.Length; s++)
                 {
-                    if (!float.IsFinite(_block[s]))
+                    float sample = _block[s];
+                    if (!float.IsFinite(sample))
                     {
                         finite = false;
                         break;
+                    }
+
+                    if (meterOutput)
+                    {
+                        float absolute = sample < 0f ? -sample : sample;
+                        if (absolute > peak)
+                        {
+                            peak = absolute;
+                        }
                     }
                 }
 
@@ -641,6 +653,11 @@ internal sealed partial class GraphEngine : IDisposable
                 if (mixer)
                 {
                     _modifier.UpdateMixerMeter(_block, _blockFrames);
+                }
+
+                if (meterOutput)
+                {
+                    _modifier.UpdateOutputLevel(finite ? peak : 0f, _blockFrames);
                 }
 
                 TapWorker?.Feed(_block);

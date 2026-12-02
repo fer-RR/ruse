@@ -48,6 +48,38 @@ public sealed class ModifierNode : IDisposable
     private volatile bool _faulted;
     private long _faultCount;
 
+    private volatile float _outputPeak;
+    private long _outputPeakTick;
+
+    /// <summary>
+    /// True when this chain contains a VST3 processor. These nodes may generate
+    /// audio without an upstream source, so telemetry must measure their own
+    /// rendered output instead of only the hottest input.
+    /// </summary>
+    public bool MeterOutput { get; private set; }
+
+    /// <summary>Linear peak of this chain's rendered output, held briefly.</summary>
+    public float OutputLevel
+    {
+        get
+        {
+            long tick = Interlocked.Read(ref _outputPeakTick);
+            return tick != 0 && Environment.TickCount64 - tick < 250
+                ? _outputPeak
+                : 0f;
+        }
+    }
+
+    public void UpdateOutputLevel(float peak, int blockFrames)
+    {
+        float next = float.IsFinite(peak) ? Math.Clamp(peak, 0f, 4f) : 0f;
+        float decay = blockFrames > 0
+            ? MathF.Pow(0.9f, Math.Max(1f, blockFrames / 480f))
+            : 1f;
+        _outputPeak = Math.Max(next, _outputPeak * decay);
+        Interlocked.Exchange(ref _outputPeakTick, Environment.TickCount64);
+    }
+
     /// <summary>True after an effect in this chain threw and the chain was bypassed.</summary>
     public bool Faulted => _faulted;
 
@@ -239,12 +271,14 @@ public sealed class ModifierNode : IDisposable
     {
         _processors.Add(processor);
         ParallelChain = null;
+        RefreshMeterOutput();
     }
 
     public void Remove(IAudioProcessor processor)
     {
         _processors.Remove(processor);
         ParallelChain = null;
+        RefreshMeterOutput();
     }
 
     /// <summary>Removes every effect from the chain (used when restoring a preset).</summary>
@@ -252,6 +286,21 @@ public sealed class ModifierNode : IDisposable
     {
         _processors.Clear();
         ParallelChain = null;
+        MeterOutput = false;
+    }
+
+    private void RefreshMeterOutput()
+    {
+        for (int i = 0; i < _processors.Count; i++)
+        {
+            if (_processors[i] is IVst3Processor)
+            {
+                MeterOutput = true;
+                return;
+            }
+        }
+
+        MeterOutput = false;
     }
 
     public IReadOnlyList<IAudioProcessor> Processors => _processors;
