@@ -29,7 +29,8 @@ public sealed partial class OutputNode : IDisposable
             {
                 builder = builder
                     .WithExclusiveMode()
-                    .WithLatency(Math.Clamp(ChooseWasapiLatencyMs(), 3, 10));
+                    .WithLatency(Math.Clamp(
+                        ChooseWasapiLatencyMs(exclusive: true, useLowLatency: false), 3, 10));
             }
             else
             {
@@ -39,7 +40,8 @@ public sealed partial class OutputNode : IDisposable
                     builder = builder.WithLowLatency();
                 }
 
-                builder = builder.WithLatency(ChooseWasapiLatencyMs());
+                builder = builder.WithLatency(
+                    ChooseWasapiLatencyMs(exclusive: false, useLowLatency: LowLatencyWasapi));
             }
 
             WasapiPlayer player = builder.Build();
@@ -62,25 +64,46 @@ public sealed partial class OutputNode : IDisposable
         }
     }
 
-    private int ChooseWasapiLatencyMs()
+    private int ChooseWasapiLatencyMs(bool exclusive, bool useLowLatency)
     {
         try
         {
             using var client = _device.CreateAudioClient();
-            var mix = client.MixFormat;
-            var info = client.GetSharedModeEnginePeriod(mix);
-            if (info.MinPeriodInFrames == 0)
+            if (exclusive)
             {
-                return 5;
+                // Exclusive endpoints use the device period, not the shared
+                // engine period. Using the shared minimum here can request a
+                // period the exclusive endpoint rejects, forcing an avoidable
+                // fallback to shared mode.
+                double deviceMs = client.MinimumDevicePeriod / 10_000.0;
+                return Math.Clamp((int)Math.Ceiling(deviceMs), 3, 10);
             }
 
-            double milliseconds = info.MinPeriodInFrames * 1000.0 / Math.Max(1, mix.SampleRate);
-            return Math.Clamp((int)Math.Ceiling(milliseconds), 3, 10);
+            // IAudioClient3 is available from Windows 10 1607 onward. Avoid a
+            // failed COM call on older Windows 10 builds and use the device's
+            // normal shared period instead.
+            if (useLowLatency && client.SupportsAudioClient3)
+            {
+                var mix = client.MixFormat;
+                var info = client.GetSharedModeEnginePeriod(mix);
+                if (info.MinPeriodInFrames > 0)
+                {
+                    double milliseconds = info.MinPeriodInFrames * 1000.0 /
+                        Math.Max(1, mix.SampleRate);
+                    return Math.Clamp((int)Math.Ceiling(milliseconds), 3, 10);
+                }
+            }
+
+            // Standard shared mode is safer at the device's default period than
+            // at the engine minimum; the low-latency path above overrides this.
+            double defaultMs = client.DefaultDevicePeriod / 10_000.0;
+            return Math.Clamp((int)Math.Ceiling(defaultMs), 5, 20);
         }
         catch
         {
-            // IAudioClient3 is optional; use the conservative shared-mode value.
-            return 5;
+            // IAudioClient3 and device-period probing are optional; use the
+            // conservative shared-mode value on older Windows 10 builds.
+            return useLowLatency ? 5 : 10;
         }
     }
 

@@ -89,6 +89,19 @@ measurement plan.
   peak computation, so bouncing no longer decodes the whole song a second time.
 - On startup, stale files under `%TEMP%\Ruse` older than one day are removed.
 
+## WASAPI on Windows 10
+
+- Exclusive output now uses the device minimum period rather than the
+  shared-mode engine period, avoiding an unnecessary exclusive-to-shared
+  fallback on devices whose periods differ.
+- Shared latency probing checks `IAudioClient3` support before querying the
+  engine period, so pre-1607 Windows 10 builds fall back to the device default
+  period without a failed COM call. Standard shared output now targets that
+  default period; only the low-latency path uses the engine minimum.
+- `docs/WASAPI-WINDOWS10-2026-12-02.md` records the API matrix, capture paths,
+  low-latency sample-rate requirement, the build-20348 per-app capture limit,
+  and the raw-mode/category/default-routing options that are not exposed.
+
 ## Validation
 
 - Debug build: 0 warnings, 0 errors.
