@@ -77,6 +77,7 @@ internal sealed partial class WebShellController
     private long _midiLastTimelinePublishTimestamp;
     private MidiLearnTarget? _midiLearnTarget;
     private readonly HashSet<(string NodeId, int ProcessorIndex, int ParameterIndex)> _midiParameterChanges = new();
+    private readonly HashSet<string> _midiNodeStateChanges = new();
     private readonly object _midiParameterLock = new();
 
     private void InitializeMidi()
@@ -925,7 +926,11 @@ internal sealed partial class WebShellController
                 entry.Output.Volume = gain;
             }
 
-            PublishNodeState(entry.Id);
+            lock (_midiParameterLock)
+            {
+                _midiNodeStateChanges.Add(entry.Id);
+            }
+
             return;
         }
 
@@ -1276,21 +1281,31 @@ internal sealed partial class WebShellController
     private void FlushMidiParameterChanges()
     {
         (string NodeId, int ProcessorIndex, int ParameterIndex)[] changes;
+        string[] nodeStates;
         lock (_midiParameterLock)
         {
-            if (_midiParameterChanges.Count == 0)
-            {
-                return;
-            }
-
             changes = _midiParameterChanges.ToArray();
             _midiParameterChanges.Clear();
+            nodeStates = _midiNodeStateChanges.ToArray();
+            _midiNodeStateChanges.Clear();
+        }
+
+        if (changes.Length == 0 && nodeStates.Length == 0)
+        {
+            return;
         }
 
         for (int i = 0; i < changes.Length; i++)
         {
             var change = changes[i];
             PublishParameterChange(change.NodeId, change.ProcessorIndex, change.ParameterIndex);
+        }
+
+        // A mapped knob can send far faster than the 10 Hz telemetry tick. The
+        // audio gain already changed; publish the display state once per tick.
+        for (int i = 0; i < nodeStates.Length; i++)
+        {
+            PublishNodeState(nodeStates[i]);
         }
     }
 }

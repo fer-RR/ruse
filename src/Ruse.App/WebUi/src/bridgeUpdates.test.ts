@@ -8,6 +8,7 @@ import {
   applyNodeStateToFlow,
   applyNodeStateToGraph,
   applyParameterUpdate,
+  applyParameterUpdates,
   applySourceState,
 } from './bridgeUpdates';
 import type { RuseFlowNode } from './flow';
@@ -165,6 +166,24 @@ describe('bridge updates', () => {
     });
     expect(next[0].data.parameters[0].value).toBe(0.75);
     expect(next[1]).toBe(second);
+  });
+
+  it('batches parameter bursts and skips unchanged values', () => {
+    const first = node('a');
+    const second = node('b');
+    const unchanged = applyParameterUpdates([first, second], [
+      { id: 'a', processor: 0, parameter: 0, value: 1 },
+    ]);
+    expect(unchanged[0]).toBe(first);
+    expect(unchanged[1]).toBe(second);
+
+    const next = applyParameterUpdates([first, second], [
+      { id: 'a', processor: 0, parameter: 0, value: 0.5 },
+      { id: 'a', processor: 0, parameter: 0, value: 0.75 },
+      { id: 'b', processor: 0, parameter: 0, value: 0.25 },
+    ]);
+    expect(next[0].data.parameters[0].value).toBe(0.75);
+    expect(next[1].data.parameters[0].value).toBe(0.25);
   });
 
   it('merges source state into the matching node', () => {

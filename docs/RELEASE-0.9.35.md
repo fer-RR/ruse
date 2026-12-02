@@ -33,6 +33,16 @@ per-drag scan in the route hint, and applies the timeline/MIDI audit fixes.
   pointer event already carries the newest coalesced position and the preview
   redraws once per frame, so sampling the coalesced list would add work without
   changing the line. The decision is documented in the backlog.
+- Node gain/mute/color deltas no longer rebuild every React Flow node. Only a
+  structural graph revision remaps nodes, while deltas update the affected
+  flow node directly.
+- MIDI/automation parameter bursts are applied in one animation frame, and
+  unchanged parameter objects keep their identity so only the row that changed
+  re-renders. MIDI-mapped gain publishes its display state on the 10 Hz
+  telemetry tick instead of once per controller message.
+- Edge colors and native labels use a cached node lookup, so gain deltas do not
+  rebuild every cable. Node glow, shadows and transitions are suspended while
+  dragging, keeping the moving node on the compositor.
 
 ## Cache research
 

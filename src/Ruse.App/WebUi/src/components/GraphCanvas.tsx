@@ -247,7 +247,9 @@ export default function GraphCanvas({
         }
       });
     }
-  }, [graph, onFramesChange, flow, frameEditing, zCounter]);
+    // Node gain/mute/color deltas update the flow store directly. Only a
+    // structural graph revision needs the full node remap.
+  }, [graph.version, onFramesChange, flow, frameEditing, zCounter]);
 
   useEffect(() => {
     updateGraphNodes(current => {
@@ -298,10 +300,17 @@ export default function GraphCanvas({
     });
   }, [graph.links]);
 
+  // Edge color and native labels only depend on a few node fields. Keep the
+  // lookup stable when a gain/mute delta replaces the graph node list.
+  const edgeNodeSignature = useMemo(() => graph.nodes.map(node =>
+    `${node.id}:${node.accent ?? ''}:${node.sampleRate ?? 0}:${node.isNoteDetector ? 1 : 0}`
+  ).join('|'), [graph.nodes]);
+  const edgeNodeById = useMemo(() => new Map(graph.nodes.map(node => [node.id, node])),
+    [edgeNodeSignature]);
+
   const edges = useMemo<Edge[]>(() => {
-    const byId = new Map(graph.nodes.map(node => [node.id, node]));
     return graph.links.map(link => {
-      const source = byId.get(link.from);
+      const source = edgeNodeById.get(link.from);
       return {
         id: link.id,
         source: link.from,
@@ -322,7 +331,7 @@ export default function GraphCanvas({
         style: { stroke: source?.accent ?? '#5B8DEF', strokeWidth: 2, opacity: 0.84 },
       };
     });
-  }, [graph.links, graph.nodes, rejectedLinkId, settings.cablePhysics, selectedEdgeIds]);
+  }, [graph.links, edgeNodeById, rejectedLinkId, settings.cablePhysics, selectedEdgeIds]);
 
   const onEdgesChange = (changes: EdgeChange<Edge>[]) => {
     for (const change of changes) {

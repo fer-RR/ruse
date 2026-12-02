@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
@@ -11,7 +11,7 @@ export function formatParameter(parameter: ParameterModel, value: number): strin
   return `${value.toFixed(digits)}${parameter.unit ? ` ${parameter.unit}` : ''}`;
 }
 
-export default function ParameterControl({ nodeId, midiEnabled, parameter, value, onChange }: {
+function ParameterControl({ nodeId, midiEnabled, parameter, value, onChange }: {
   nodeId?: string;
   midiEnabled?: boolean;
   parameter: ParameterModel;
@@ -123,3 +123,12 @@ export default function ParameterControl({ nodeId, midiEnabled, parameter, value
     </label>
   );
 }
+
+// A MIDI or automation burst changes one value at a time. Reuse the parameter
+// objects for untouched rows so only the row that changed re-renders.
+export default memo(ParameterControl, (previous, next) =>
+  previous.nodeId === next.nodeId &&
+  previous.midiEnabled === next.midiEnabled &&
+  previous.parameter === next.parameter &&
+  previous.value === next.value &&
+  previous.onChange === next.onChange);

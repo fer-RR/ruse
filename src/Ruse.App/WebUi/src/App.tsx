@@ -45,7 +45,7 @@ import {
 import {
   applyLinkState, applyMixerInputStateToFlow, applyMixerInputStateToGraph,
   applyMixerStateToFlow, applyMixerStateToGraph, applyNodeStateToFlow,
-  applyNodeStateToGraph, applyParameterUpdate, applySourceState,
+  applyNodeStateToGraph, applyParameterUpdates, applySourceState,
 } from './bridgeUpdates';
 import type { TimelineAutomationTarget, TimelineState } from './timeline';
 import { publishTimelinePlayhead, resetTimelinePlayhead } from './timelinePlayhead';
@@ -242,7 +242,25 @@ export default function App() {
   const connectingRef = useRef(false);
   const draggingRef = useRef(false);
   const pendingTelemetry = useRef<TelemetrySnapshot | null>(null);
+  const pendingParameterUpdates = useRef(new Map<string, {
+    id: string; processor: number; parameter: number; value: number;
+  }>());
+  const pendingParameterFrame = useRef(0);
   const pendingMoves = useRef<Map<string, { x: number; y: number; at: number }>>(new Map());
+  const flushPendingParameterUpdates = useCallback(() => {
+    if (pendingParameterFrame.current) {
+      cancelAnimationFrame(pendingParameterFrame.current);
+      pendingParameterFrame.current = 0;
+    }
+
+    if (pendingParameterUpdates.current.size === 0) {
+      return;
+    }
+
+    const updates = [...pendingParameterUpdates.current.values()];
+    pendingParameterUpdates.current.clear();
+    updateGraphNodes(current => applyParameterUpdates(current, updates));
+  }, []);
   const framesRef = useRef<FrameModel[]>([]);
   const frameMoveCleanup = useRef<(() => void) | null>(null);
   const frameEditing = useRef(false);
@@ -258,6 +276,7 @@ export default function App() {
         publishTelemetry(pendingTelemetry.current);
         pendingTelemetry.current = null;
       }
+      flushPendingParameterUpdates();
     };
 
     const onVisibility = () => {
@@ -274,7 +293,7 @@ export default function App() {
       window.removeEventListener('pointercancel', resetInteraction);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [flushPendingParameterUpdates]);
 
   const graphRef = useRef(graph);
   const settingsRef = useRef(settings);
@@ -685,7 +704,16 @@ export default function App() {
       }
       case 'param': {
         const update = payload as { id: string; processor: number; parameter: number; value: number };
-        updateGraphNodes(current => applyParameterUpdate(current, update));
+        pendingParameterUpdates.current.set(
+          `${update.id}:${update.processor}:${update.parameter}`, update);
+        // Keep node dragging and cable gestures free of parameter renders; the
+        // queued changes flush as soon as the gesture ends.
+        if (!draggingRef.current && !connectingRef.current &&
+            !pendingParameterFrame.current) {
+          pendingParameterFrame.current = requestAnimationFrame(() => {
+            flushPendingParameterUpdates();
+          });
+        }
         break;
       }
       case 'source-state': {
@@ -830,6 +858,13 @@ export default function App() {
       case 'close-to-tray': setTrayPrompt(true); break;
     }
   }), []);
+
+  useEffect(() => () => {
+    if (pendingParameterFrame.current) {
+      cancelAnimationFrame(pendingParameterFrame.current);
+      pendingParameterFrame.current = 0;
+    }
+  }, []);
 
   useEffect(() => {
     send('ready');
@@ -1059,6 +1094,7 @@ export default function App() {
       publishTelemetry(pendingTelemetry.current);
       pendingTelemetry.current = null;
     }
+    flushPendingParameterUpdates();
   };
 
   const fitGraph = () => flow.fitView({ padding: 0.18, duration: reducedMotion ? 0 : 180 });

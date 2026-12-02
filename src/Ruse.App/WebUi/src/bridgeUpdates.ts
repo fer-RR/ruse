@@ -134,18 +134,66 @@ export function applyLinkState(graph: GraphSnapshot, update: LinkStateUpdate): G
   };
 }
 
-export function applyParameterUpdate(
+type ParameterUpdate = {
+  id: string;
+  processor: number;
+  parameter: number;
+  value: number;
+};
+
+/**
+ * Applies a burst of parameter changes in one pass. MIDI mappings can queue
+ * many changes per telemetry tick; rebuilding every node for each message
+ * would make the canvas compete with the audio UI. Unchanged values keep both
+ * the parameter object and the node identity so memoized controls can skip.
+ */
+export function applyParameterUpdates(
   nodes: RuseFlowNode[],
-  update: { id: string; processor: number; parameter: number; value: number },
+  updates: readonly ParameterUpdate[],
 ): RuseFlowNode[] {
-  return nodes.map(node => {
-    if (node.id !== update.id) return node;
-    const parameters = node.data.parameters.map(parameter =>
-      parameter.processorIndex === update.processor && parameter.parameterIndex === update.parameter
-        ? { ...parameter, value: update.value }
-        : parameter);
+  if (updates.length === 0) return nodes;
+
+  const byNode = new Map<string, Map<string, number>>();
+  for (const update of updates) {
+    let values = byNode.get(update.id);
+    if (!values) {
+      values = new Map();
+      byNode.set(update.id, values);
+    }
+
+    values.set(`${update.processor}:${update.parameter}`, update.value);
+  }
+
+  let changedAny = false;
+  const next = nodes.map(node => {
+    const values = byNode.get(node.id);
+    if (!values || values.size === 0) return node;
+    let changed = false;
+    const parameters = node.data.parameters.map(parameter => {
+      const value = values.get(`${parameter.processorIndex}:${parameter.parameterIndex}`);
+      if (value === undefined ||
+          parameter.value === value ||
+          (Number.isNaN(parameter.value) && Number.isNaN(value))) {
+        return parameter;
+      }
+
+      changed = true;
+      return { ...parameter, value };
+    });
+
+    if (!changed) return node;
+    changedAny = true;
     return { ...node, data: { ...node.data, parameters } };
   });
+
+  return changedAny ? next : nodes;
+}
+
+export function applyParameterUpdate(
+  nodes: RuseFlowNode[],
+  update: ParameterUpdate,
+): RuseFlowNode[] {
+  return applyParameterUpdates(nodes, [update]);
 }
 
 export function applySourceState(

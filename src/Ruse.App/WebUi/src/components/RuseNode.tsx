@@ -1271,6 +1271,32 @@ const TtsControls = memo(TtsControlsImpl);
 const Vst3Controls = memo(Vst3ControlsImpl);
 const TranslatorControls = memo(TranslatorControlsImpl);
 
+const NodeParameterRow = memo(function NodeParameterRow({
+  nodeId,
+  midiEnabled,
+  parameter,
+  onChange,
+}: {
+  nodeId: string;
+  midiEnabled: boolean;
+  parameter: RuseFlowNode['data']['parameters'][number];
+  onChange: (processor: number, parameter: number, value: number) => void;
+}) {
+  const handleChange = useCallback((value: number) => {
+    onChange(parameter.processorIndex, parameter.parameterIndex, value);
+  }, [onChange, parameter.processorIndex, parameter.parameterIndex]);
+
+  return (
+    <ParameterControl
+      nodeId={nodeId}
+      midiEnabled={midiEnabled}
+      parameter={parameter}
+      value={parameter.value}
+      onChange={handleChange}
+    />
+  );
+});
+
 const NodeParameterList = memo(function NodeParameterList({
   nodeId,
   midiEnabled,
@@ -1285,13 +1311,12 @@ const NodeParameterList = memo(function NodeParameterList({
   return (
     <>
       {parameters.map(parameter => (
-        <ParameterControl
+        <NodeParameterRow
           key={`${parameter.processorIndex}-${parameter.parameterIndex}`}
           nodeId={nodeId}
           midiEnabled={midiEnabled}
           parameter={parameter}
-          value={parameter.value}
-          onChange={value => onChange(parameter.processorIndex, parameter.parameterIndex, value)}
+          onChange={onChange}
         />
       ))}
     </>
