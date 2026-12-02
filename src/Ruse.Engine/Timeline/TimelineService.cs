@@ -16,8 +16,13 @@ public sealed partial class TimelineService : IDisposable
     public const string ClipPitchAutomationPrefix = "clip:";
     public const float MaxClipPitchSemitones = 24f;
 
-    private const int MaxClipSamples = 48_000 * 60 * 10;
+    internal const int MaxClipSamples = 48_000 * 60 * 10;
     private const int MaxMidiNotesPerClip = 20_000;
+    public static int StreamingThresholdFrames
+    {
+        get => StreamingAudioCache.StreamingThresholdFrames;
+        set => StreamingAudioCache.StreamingThresholdFrames = Math.Max(1, value);
+    }
 
     private readonly object _gate = new();
     private readonly Dictionary<string, TrackPlayback> _tracks = new();
@@ -37,6 +42,7 @@ public sealed partial class TimelineService : IDisposable
     private readonly List<HistorySnapshot> _undoHistory = new();
     private readonly List<HistorySnapshot> _redoHistory = new();
     private readonly Dictionary<float[], int> _historyArrays = new(ReferenceEqualityComparer.Instance);
+    private readonly StreamingAudioStore _streamStore = new();
     private long _historyArrayBytes;
     private long _historyMetadataBytes;
     private int _maxUndoSteps = 50;
@@ -91,6 +97,12 @@ public sealed partial class TimelineService : IDisposable
     public Action<float[], int>? MasterProcessor { get; set; }
     public double BounceTailSeconds { get; set; } = 2.0;
     public Action? HistoryTrimmed { get; set; }
+
+    /// <summary>
+    /// Offline renderers set this so a missing streamed block waits for the
+    /// prefetch worker instead of rendering silence. Never set on live playback.
+    /// </summary>
+    public bool OfflineStreamWait { get; set; }
 
     public long DecodedAudioBudgetBytes { get; set; }
 
@@ -170,13 +182,24 @@ public sealed partial class TimelineService : IDisposable
             }
         }
 
+        var pitchedClips = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var track in project.Tracks)
+        {
+            foreach (var lane in track.Automation)
+            {
+                if (lane.TargetNodeId.StartsWith(ClipPitchAutomationPrefix, StringComparison.Ordinal))
+                {
+                    pitchedClips.Add(lane.TargetNodeId[ClipPitchAutomationPrefix.Length..]);
+                }
+            }
+        }
+
         var loaded = new List<(TimelineTrack Track, float[]?[] Audio)>();
         // A saved project can reference the same file from many clips (loops,
-        // duplicated sections, restored duplicates). Decode each file once and
-        // share the sample and peak arrays instead of multiplying both memory
-        // and load time by the clip count. In-memory snapshots already carry
-        // their audio, so reuse it instead of reading the same files again.
-        var audioCache = new Dictionary<string, (float[] Audio, float[] Peaks)>(
+        // duplicated sections, restored duplicates). Decode or cache each file
+        // once and share the result instead of multiplying load time and memory
+        // by the clip count. Long files stay on disk; short files stay in RAM.
+        var audioCache = new Dictionary<string, (float[]? Audio, StreamedClipInfo? Streamed, float[] Peaks)>(
             StringComparer.OrdinalIgnoreCase);
         var peakCache = new Dictionary<float[], float[]>();
         var countedAudio = new HashSet<float[]>();
@@ -193,14 +216,10 @@ public sealed partial class TimelineService : IDisposable
                     {
                         CountAudio(clip.Audio);
                         audio[i] = clip.Audio;
+                        clip.StreamedAudio = null;
                         if (loadPeaks && clip.Peaks.Length == 0)
                         {
                             clip.Peaks = PeaksFor(clip.Audio);
-                        }
-
-                        if (!string.IsNullOrWhiteSpace(clip.SourcePath))
-                        {
-                            audioCache[clip.SourcePath] = (clip.Audio, clip.Peaks);
                         }
 
                         continue;
@@ -208,23 +227,49 @@ public sealed partial class TimelineService : IDisposable
 
                     if (TrustedPath.IsLocalFile(clip.SourcePath) && File.Exists(clip.SourcePath))
                     {
-                        if (!audioCache.TryGetValue(clip.SourcePath, out var shared))
+                        bool forceDecode = pitchedClips.Contains(clip.Id) ||
+                            Math.Abs(clip.PitchSemitones) > 0.0001f;
+                        string cacheKey = (forceDecode ? "d:" : "s:") + clip.SourcePath;
+                        if (!audioCache.TryGetValue(cacheKey, out var prepared))
                         {
-                            float[] samples = LoadClip(clip.SourcePath);
-                            CountAudio(samples);
-                            shared = (samples, loadPeaks ? PeaksFor(samples) : Array.Empty<float>());
-                            audioCache[clip.SourcePath] = shared;
+                            if (forceDecode)
+                            {
+                                float[] samples = LoadClip(clip.SourcePath);
+                                CountAudio(samples);
+                                prepared = (samples, null,
+                                    loadPeaks ? PeaksFor(samples) : Array.Empty<float>());
+                            }
+                            else
+                            {
+                                if (!StreamingAudioCache.TryPrepare(
+                                        clip.SourcePath, out var samples, out var streamed,
+                                        out var peaks, out var prepareError))
+                                {
+                                    throw new InvalidOperationException(prepareError);
+                                }
+
+                                if (samples != null)
+                                {
+                                    CountAudio(samples);
+                                }
+
+                                prepared = (samples, streamed, peaks);
+                            }
+
+                            audioCache[cacheKey] = prepared;
                         }
 
-                        audio[i] = shared.Audio;
-                        if (loadPeaks && clip.Peaks.Length == 0)
+                        audio[i] = prepared.Audio;
+                        clip.StreamedAudio = prepared.Streamed;
+                        if (loadPeaks && clip.Peaks.Length == 0 && prepared.Peaks.Length > 0)
                         {
-                            clip.Peaks = shared.Peaks.Length > 0 ? shared.Peaks : PeaksFor(shared.Audio);
+                            clip.Peaks = prepared.Peaks;
                         }
                     }
                     else
                     {
                         audio[i] = null;
+                        clip.StreamedAudio = null;
                     }
                 }
                 catch (TimelineAudioBudgetException)
@@ -235,6 +280,7 @@ public sealed partial class TimelineService : IDisposable
                 {
                     Ruse.App.Diagnostics.AppLog.Warning($"Timeline clip '{clip.Name}' could not be restored: {ex.Message}");
                     audio[i] = null;
+                    clip.StreamedAudio = null;
                 }
             }
 
@@ -277,14 +323,36 @@ public sealed partial class TimelineService : IDisposable
                 var playback = new TrackPlayback(track);
                 for (int i = 0; i < track.Clips.Count; i++)
                 {
-                    track.Clips[i].Audio = audio[i];
-                    if (audio[i] != null && track.Clips[i].LengthSamples <= 0)
+                    var clip = track.Clips[i];
+                    clip.Audio = audio[i];
+                    if (clip.Audio != null && clip.LengthSamples <= 0)
                     {
-                        track.Clips[i].LengthSamples = audio[i]!.Length / 2;
+                        clip.LengthSamples = clip.Audio.Length / 2;
+                    }
+                    else if (clip.StreamedAudio != null && clip.LengthSamples <= 0)
+                    {
+                        clip.LengthSamples = clip.StreamedAudio.FrameCount;
                     }
                 }
 
                 _tracks[track.Id] = playback;
+            }
+
+            foreach (var (track, _) in loaded)
+            {
+                foreach (var clip in track.Clips)
+                {
+                    if (clip.StreamedAudio is not { } streamed)
+                    {
+                        continue;
+                    }
+
+                    _streamStore.Register(streamed.CachePath, streamed.FrameCount);
+                    int block = (int)(Math.Clamp(
+                        clip.SourceOffsetSamples, 0, Math.Max(0, streamed.FrameCount - 1)) /
+                        StreamingAudioCache.BlockFrames);
+                    _streamStore.Prefetch(streamed.CachePath, block, count: 1);
+                }
             }
 
             _trackSnapshot = _tracks.Values.ToArray();
@@ -392,18 +460,80 @@ public sealed partial class TimelineService : IDisposable
     public bool AddClip(string trackId, string path, out string error, long? startSample = null)
     {
         error = "";
-        float[] audio;
-        try
+        if (!StreamingAudioCache.TryPrepare(
+                path, out float[]? audio, out StreamedClipInfo? streamed,
+                out float[] peaks, out string prepareError))
         {
-            audio = LoadClip(path);
-        }
-        catch (Exception ex)
-        {
-            error = "Could not load the clip: " + ex.Message;
+            error = "Could not load the clip: " + prepareError;
             return false;
         }
 
-        return AddClipFromAudio(trackId, path, audio, out error, startSample);
+        if (audio != null)
+        {
+            return AddClipFromAudio(trackId, path, audio, out error, startSample);
+        }
+
+        if (streamed == null)
+        {
+            error = "The clip contains no audio.";
+            return false;
+        }
+
+        return AddStreamedClip(trackId, path, streamed, peaks, out error, startSample);
+    }
+
+    private bool AddStreamedClip(
+        string trackId, string path, StreamedClipInfo streamed, float[] peaks,
+        out string error, long? startSample)
+    {
+        error = "";
+        if (streamed.FrameCount <= 0)
+        {
+            error = "The clip contains no audio.";
+            return false;
+        }
+
+        if (streamed.FrameCount > MaxClipSamples)
+        {
+            error = "The clip is longer than the 10 minute MVP limit.";
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (!_tracks.TryGetValue(trackId, out var playback))
+            {
+                error = "Timeline track not found.";
+                return false;
+            }
+
+            Remember();
+            long start = startSample.HasValue ? Math.Max(0, startSample.Value) : 0;
+            if (!startSample.HasValue)
+            {
+                foreach (var existing in playback.Track.Clips)
+                {
+                    start = Math.Max(start, existing.StartSample + existing.LengthSamples);
+                }
+            }
+
+            playback.Track.Clips.Add(new TimelineClip
+            {
+                Name = Path.GetFileNameWithoutExtension(path),
+                SourcePath = path,
+                StartSample = start,
+                LengthSamples = streamed.FrameCount,
+                StreamedAudio = streamed,
+                Peaks = peaks,
+            });
+            playback.RefreshClips();
+            playback.RefreshAutomation();
+        }
+
+        _streamStore.Register(streamed.CachePath, streamed.FrameCount);
+        _streamStore.Prefetch(streamed.CachePath, 0);
+        _streamStore.WaitForBlock(streamed.CachePath, 0, 100);
+        return true;
     }
 
     /// <summary>
@@ -468,6 +598,61 @@ public sealed partial class TimelineService : IDisposable
         }
 
         return true;
+    }
+
+    private void EnsurePitchAutomationAudio(TrackPlayback playback, string targetNodeId)
+    {
+        if (!targetNodeId.StartsWith(ClipPitchAutomationPrefix, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        string clipId = targetNodeId[ClipPitchAutomationPrefix.Length..];
+        var clip = playback.Track.Clips.FirstOrDefault(item =>
+            string.Equals(item.Id, clipId, StringComparison.Ordinal));
+        if (clip != null && clip.StreamedAudio != null && !EnsureClipAudio(clip, out string error))
+        {
+            throw new InvalidOperationException(error);
+        }
+    }
+
+    private bool EnsureClipAudio(TimelineClip clip, out string error)
+    {
+        error = "";
+        if (clip.Audio != null)
+        {
+            return true;
+        }
+
+        if (clip.StreamedAudio == null)
+        {
+            error = "The clip has no source audio.";
+            return false;
+        }
+
+        try
+        {
+            float[] samples = LoadClip(clip.SourcePath);
+            if (!FitsDecodedAudioBudget(samples))
+            {
+                error = "The clip is too large to decode within the current memory budget.";
+                return false;
+            }
+
+            clip.Audio = samples;
+            clip.StreamedAudio = null;
+            if (clip.Peaks.Length == 0)
+            {
+                clip.Peaks = ComputePeaks(samples);
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = "The clip audio could not be loaded: " + ex.Message;
+            return false;
+        }
     }
 
     private bool FitsDecodedAudioBudget(float[] audio)
@@ -586,13 +771,18 @@ public sealed partial class TimelineService : IDisposable
 
             var clip = playback.Track.Clips.FirstOrDefault(item =>
                 string.Equals(item.Id, clipId, StringComparison.Ordinal));
-            if (clip?.Audio == null || clip.LengthSamples <= 0)
+            if (clip == null || clip.LengthSamples <= 0)
             {
                 error = "The clip has no source audio.";
                 return false;
             }
 
-            sourceAudio = clip.Audio;
+            if (!EnsureClipAudio(clip, out error))
+            {
+                return false;
+            }
+
+            sourceAudio = clip.Audio!;
             sourceFrames = sourceAudio.Length / 2;
             sourceStart = (int)Math.Clamp(clip.SourceOffsetSamples, 0, Math.Max(0, sourceFrames - 1));
             segmentFrames = (int)Math.Min(clip.LengthSamples, sourceFrames - sourceStart);
@@ -790,13 +980,18 @@ public sealed partial class TimelineService : IDisposable
 
             var clip = playback.Track.Clips.FirstOrDefault(item =>
                 string.Equals(item.Id, clipId, StringComparison.Ordinal));
-            if (clip?.Audio == null || clip.LengthSamples <= 0)
+            if (clip == null || clip.LengthSamples <= 0)
             {
                 error = "The clip has no source audio.";
                 return false;
             }
 
-            audio = clip.Audio;
+            if (!EnsureClipAudio(clip, out error))
+            {
+                return false;
+            }
+
+            audio = clip.Audio!;
             sourceOffset = clip.SourceOffsetSamples;
             lengthSamples = clip.LengthSamples;
         }
@@ -870,13 +1065,18 @@ public sealed partial class TimelineService : IDisposable
 
             var clip = playback.Track.Clips.FirstOrDefault(item =>
                 string.Equals(item.Id, clipId, StringComparison.Ordinal));
-            if (clip?.Audio == null || clip.LengthSamples <= 0)
+            if (clip == null || clip.LengthSamples <= 0)
             {
                 error = "The clip has no source audio.";
                 return false;
             }
 
-            sourceAudio = clip.Audio;
+            if (!EnsureClipAudio(clip, out error))
+            {
+                return false;
+            }
+
+            sourceAudio = clip.Audio!;
             sourceStart = (int)Math.Clamp(clip.SourceOffsetSamples, 0, Math.Max(0, (sourceAudio.Length / 2) - 1));
             sourceFrames = Math.Min((int)Math.Min(int.MaxValue, clip.LengthSamples), (sourceAudio.Length / 2) - sourceStart);
             originalLength = (int)Math.Min(int.MaxValue, clip.LengthSamples);
@@ -976,7 +1176,7 @@ public sealed partial class TimelineService : IDisposable
 
                 var clip = track.Clips.FirstOrDefault(item =>
                     string.Equals(item.Id, selection.ClipId, StringComparison.Ordinal));
-                if (clip?.Audio != null)
+                if (clip != null && (clip.Audio != null || clip.StreamedAudio != null))
                 {
                     selected.Add((clip, track.Gain));
                 }
@@ -1073,7 +1273,7 @@ public sealed partial class TimelineService : IDisposable
                     }
 
                     Array.Clear(trackBlock, 0, frames * 2);
-                    MixTrack(track, playback, position, frames, trackBlock);
+                    MixTrack(track, playback, position, frames, trackBlock, waitForStream: true);
                     for (int i = 0; i < frames * 2; i++)
                     {
                         block[i] += trackBlock[i];
@@ -1098,7 +1298,7 @@ public sealed partial class TimelineService : IDisposable
         }
     }
 
-    private static bool RenderConsolidated(
+    private bool RenderConsolidated(
         IReadOnlyList<(TimelineClip Clip, float Gain)> clips,
         long startSample,
         long lengthSamples,
@@ -1137,7 +1337,7 @@ public sealed partial class TimelineService : IDisposable
                         playback[clip.Id] = state;
                     }
 
-                    MixClipInto(clip, state, gain, position, frames, block, 0);
+                    MixClipInto(clip, state, gain, position, frames, block, 0, waitForStream: true);
                 }
 
                 Array.Copy(block, 0, rendered, writeOffset, frames * 2);
@@ -1249,18 +1449,29 @@ public sealed partial class TimelineService : IDisposable
                 return false;
             }
 
+            if (pitchSemitones.HasValue && Math.Abs(pitchSemitones.Value) > 0.0001f &&
+                clip.StreamedAudio != null &&
+                !EnsureClipAudio(clip, out _))
+            {
+                return false;
+            }
+
             Remember();
             long oldStart = clip.StartSample;
             if (startSample.HasValue) clip.StartSample = Math.Max(0, startSample.Value);
             if (sourceOffsetSamples.HasValue)
             {
-                long maxOffset = clip.Audio == null ? long.MaxValue : Math.Max(0, (clip.Audio.Length / 2) - 1);
+                int frames = clip.FrameCount;
+                long maxOffset = frames <= 0 ? long.MaxValue : Math.Max(0, frames - 1);
                 clip.SourceOffsetSamples = Math.Clamp(sourceOffsetSamples.Value, 0, maxOffset);
             }
 
             if (lengthSamples.HasValue)
             {
-                int available = clip.Audio == null ? int.MaxValue : Math.Max(1, (clip.Audio.Length / 2) - (int)clip.SourceOffsetSamples);
+                int frames = clip.FrameCount;
+                int available = frames <= 0
+                    ? int.MaxValue
+                    : Math.Max(1, (int)Math.Min(int.MaxValue, frames - clip.SourceOffsetSamples));
                 clip.LengthSamples = clip.Loop
                     ? Math.Max(1, lengthSamples.Value)
                     : Math.Clamp(lengthSamples.Value, 1, available);
@@ -1364,6 +1575,7 @@ public sealed partial class TimelineService : IDisposable
                 return existing;
             }
 
+            EnsurePitchAutomationAudio(playback, nodeId);
             Remember();
             var lane = new TimelineAutomationLane
             {
@@ -1397,6 +1609,7 @@ public sealed partial class TimelineService : IDisposable
                 return false;
             }
 
+            EnsurePitchAutomationAudio(playback, lane.TargetNodeId);
             Remember();
             lane.Points = NormalizeAutomationPoints(points);
             return true;
@@ -1549,6 +1762,7 @@ public sealed partial class TimelineService : IDisposable
                 FadeInSamples = 0,
                 FadeOutSamples = (int)Math.Min(clip.FadeOutSamples, rightLength),
                 IsMidi = midi,
+                StreamedAudio = clip.StreamedAudio,
                 MidiNotes = rightNotes,
                 MidiControllers = rightControllers,
                 MidiPitchBends = rightPitchBends,
@@ -1604,6 +1818,7 @@ public sealed partial class TimelineService : IDisposable
                 FadeInSamples = clip.FadeInSamples,
                 FadeOutSamples = clip.FadeOutSamples,
                 IsMidi = clip.IsMidi,
+                StreamedAudio = clip.StreamedAudio,
                 MidiNotes = CloneMidiNotes(clip.MidiNotes),
                 MidiControllers = CloneMidiControllers(
                     clip.MidiControllers ?? new List<TimelineMidiControllerEvent>()),
@@ -1916,7 +2131,7 @@ public sealed partial class TimelineService : IDisposable
                     }
 
                     Array.Clear(trackBlock, 0, frames * 2);
-                    MixTrack(track, clipPlayback, position, frames, trackBlock);
+                    MixTrack(track, clipPlayback, position, frames, trackBlock, waitForStream: true);
                     TrackProcessor?.Invoke(track, trackBlock, frames);
                     for (int i = 0; i < frames * 2; i++)
                     {
@@ -2242,6 +2457,7 @@ public sealed partial class TimelineService : IDisposable
                 FadeOutSamples = clip.FadeOutSamples,
                 Loop = clip.Loop,
                 IsMidi = clip.IsMidi,
+                StreamedAudio = clip.StreamedAudio,
                 MidiNotes = CloneMidiNotes(clip.MidiNotes),
                 MidiControllers = CloneMidiControllers(
                     clip.MidiControllers ?? new List<TimelineMidiControllerEvent>()),
@@ -2428,6 +2644,7 @@ public sealed partial class TimelineService : IDisposable
                 FadeOutSamples = source.FadeOutSamples,
                 Loop = source.Loop,
                 IsMidi = source.IsMidi,
+                StreamedAudio = source.StreamedAudio,
                 MidiNotes = CloneMidiNotes(source.MidiNotes),
                 MidiControllers = CloneMidiControllers(
                     source.MidiControllers ?? new List<TimelineMidiControllerEvent>()),
@@ -2473,6 +2690,7 @@ public sealed partial class TimelineService : IDisposable
                     FadeOutSamples = source.FadeOutSamples,
                     Loop = source.Loop,
                     IsMidi = source.IsMidi,
+                    StreamedAudio = source.StreamedAudio,
                     MidiNotes = CloneMidiNotes(source.MidiNotes),
                     MidiControllers = CloneMidiControllers(
                         source.MidiControllers ?? new List<TimelineMidiControllerEvent>()),
@@ -2538,6 +2756,7 @@ public sealed partial class TimelineService : IDisposable
                     FadeOutSamples = source.FadeOutSamples,
                     Loop = source.Loop,
                     IsMidi = source.IsMidi,
+                    StreamedAudio = source.StreamedAudio,
                     MidiNotes = CloneMidiNotes(source.MidiNotes),
                     MidiControllers = CloneMidiControllers(
                         source.MidiControllers ?? new List<TimelineMidiControllerEvent>()),
@@ -2574,6 +2793,7 @@ public sealed partial class TimelineService : IDisposable
         lock (_gate)
         {
             _playing = true;
+            PrefetchAt(_playheadSample);
         }
     }
 
@@ -2601,7 +2821,111 @@ public sealed partial class TimelineService : IDisposable
             // The render thread owns clip playback state; ask it to reset
             // instead of mutating that state from this thread.
             Interlocked.Increment(ref _resetGeneration);
+            PrefetchAt(_playheadSample);
         }
+    }
+
+    private void PrefetchAt(long sample)
+    {
+        long windowEnd = sample + AudioEngineConfig.SampleRate * 2L;
+        PrefetchWindow(sample, windowEnd);
+        if (_project.LoopEndSample > _project.LoopStartSample &&
+            windowEnd > _project.LoopEndSample)
+        {
+            long overflow = Math.Min(
+                windowEnd - _project.LoopEndSample,
+                _project.LoopEndSample - _project.LoopStartSample);
+            PrefetchWindow(_project.LoopStartSample, _project.LoopStartSample + overflow);
+        }
+    }
+
+    private void PrefetchWindow(long start, long end)
+    {
+        foreach (var track in _project.Tracks)
+        {
+            foreach (var clip in track.Clips)
+            {
+                if (clip.StreamedAudio is not { } streamed)
+                {
+                    continue;
+                }
+
+                long clipStart = clip.StartSample;
+                long clipEnd = clipStart + clip.LengthSamples;
+                if (clipEnd <= start || clipStart >= end)
+                {
+                    continue;
+                }
+
+                long position = Math.Max(start, clipStart);
+                long source = clip.SourceOffsetSamples + (position - clipStart);
+                if (clip.Loop && source >= streamed.FrameCount)
+                {
+                    long loopStart = Math.Clamp(
+                        clip.SourceOffsetSamples, 0, Math.Max(0, streamed.FrameCount - 1));
+                    long loopLength = Math.Max(1, streamed.FrameCount - loopStart);
+                    source = loopStart + ((source - loopStart) % loopLength);
+                }
+
+                int block = (int)(Math.Clamp(
+                    source, 0, Math.Max(0, streamed.FrameCount - 1)) /
+                    StreamingAudioCache.BlockFrames);
+                _streamStore.Prefetch(streamed.CachePath, block);
+            }
+        }
+    }
+
+    /// <summary>Lets the UI keep upcoming streamed blocks warm while playing.</summary>
+    public void PrefetchAhead(long sample)
+    {
+        lock (_gate)
+        {
+            PrefetchAt(sample);
+        }
+    }
+
+    public bool WaitForStreamingReady(long position, int timeoutMs)
+    {
+        var requests = new List<(string Path, int Block)>();
+        lock (_gate)
+        {
+            foreach (var track in _project.Tracks)
+            {
+                foreach (var clip in track.Clips)
+                {
+                    if (clip.StreamedAudio is not { } streamed)
+                    {
+                        continue;
+                    }
+
+                    if (position < clip.StartSample ||
+                        position >= clip.StartSample + clip.LengthSamples)
+                    {
+                        continue;
+                    }
+
+                    long source = clip.SourceOffsetSamples +
+                        (position - clip.StartSample);
+                    int block = (int)(Math.Clamp(
+                        source, 0, Math.Max(0, streamed.FrameCount - 1)) /
+                        StreamingAudioCache.BlockFrames);
+                    requests.Add((streamed.CachePath, block));
+                }
+            }
+        }
+
+        long started = Environment.TickCount64;
+        bool ready = true;
+        foreach (var (path, block) in requests)
+        {
+            int remaining = Math.Max(0, timeoutMs - (int)(Environment.TickCount64 - started));
+            if (!_streamStore.WaitForBlock(path, block, remaining))
+            {
+                ready = false;
+            }
+        }
+
+        return ready;
     }
 
     public void SetLoop(long? startSample, long? endSample)
@@ -2718,7 +3042,7 @@ public sealed partial class TimelineService : IDisposable
                         }
                     }
 
-                    FillTrack(track, cursor, chunk, offset, targetGain);
+                    FillTrack(track, cursor, chunk, offset, targetGain, OfflineStreamWait);
                     // The MIDI gate panics when the fader reaches zero. Keep
                     // scheduling gated too: the smoothed CurrentGain can stay
                     // above zero for a few blocks and would otherwise restart
@@ -2901,14 +3225,14 @@ public sealed partial class TimelineService : IDisposable
         }
     }
 
-    private static void FillTrack(TrackPlayback playback, long position, int frames,
-        int blockOffset, float targetGain)
+    private void FillTrack(TrackPlayback playback, long position, int frames,
+        int blockOffset, float targetGain, bool waitForStream = false)
     {
         var snapshot = playback.ClipSnapshot;
         for (int i = 0; i < snapshot.Clips.Length; i++)
         {
             MixClipInto(snapshot.Clips[i], snapshot.Playback[i], 1f,
-                position, frames, playback.Block, blockOffset);
+                position, frames, playback.Block, blockOffset, waitForStream);
         }
 
         int start = blockOffset * 2;
@@ -2922,7 +3246,7 @@ public sealed partial class TimelineService : IDisposable
 
         playback.CurrentGain = gain;
     }
-    private static float[] ComputePeaks(float[] audio)
+    internal static float[] ComputePeaks(float[] audio)
     {
         const int count = 512;
         var peaks = new float[count];
@@ -2948,7 +3272,7 @@ public sealed partial class TimelineService : IDisposable
         return peaks;
     }
 
-    private static float[] LoadClip(string path)
+    internal static float[] LoadClip(string path)
     {
         if (!TrustedPath.IsLocalFile(path))
         {
@@ -2986,6 +3310,8 @@ public sealed partial class TimelineService : IDisposable
             _playing = false;
             _tracks.Clear();
         }
+
+        _streamStore.Dispose();
     }
 
     private sealed class TimelineAudioBudgetException : InvalidOperationException

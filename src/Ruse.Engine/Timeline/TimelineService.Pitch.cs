@@ -6,8 +6,8 @@ public sealed partial class TimelineService : IDisposable
     private const int GrainHop = GrainSize / 2;
     private const int DeclickSamples = 32;
     private static readonly float[] GrainWindow = BuildGrainWindow();
-    private static void MixTrack(TimelineTrack track, Dictionary<string, ClipPlayback> clipPlayback,
-        long position, int frames, float[] block)
+    private void MixTrack(TimelineTrack track, Dictionary<string, ClipPlayback> clipPlayback,
+        long position, int frames, float[] block, bool waitForStream = false)
     {
         foreach (var clip in track.Clips)
         {
@@ -17,13 +17,20 @@ public sealed partial class TimelineService : IDisposable
                 clipPlayback[clip.Id] = state;
             }
 
-            MixClipInto(clip, state, track.Gain, position, frames, block, 0);
+            MixClipInto(clip, state, track.Gain, position, frames, block, 0, waitForStream);
         }
     }
 
-    private static void MixClipInto(TimelineClip clip, ClipPlayback state, float trackGain,
-        long position, int frames, float[] block, int blockOffset)
+    private void MixClipInto(TimelineClip clip, ClipPlayback state, float trackGain,
+        long position, int frames, float[] block, int blockOffset, bool waitForStream = false)
     {
+        if (clip.StreamedAudio is { } streamed)
+        {
+            MixStreamedClipInto(clip, streamed, state, trackGain,
+                position, frames, block, blockOffset, waitForStream);
+            return;
+        }
+
         if (clip.Audio == null || clip.LengthSamples <= 0 || frames <= 0)
         {
             return;
@@ -136,6 +143,136 @@ public sealed partial class TimelineService : IDisposable
                 state.SourceCursor = cursor + 1;
             }
 
+            float gain = clip.Gain * trackGain;
+            if (fadeIn > 0 && localFrame < fadeIn)
+            {
+                gain *= localFrame / (float)fadeIn;
+            }
+
+            long tail = clip.LengthSamples - localFrame;
+            if (fadeOut > 0 && tail < fadeOut)
+            {
+                gain *= Math.Max(0f, tail / (float)fadeOut);
+            }
+
+            long edge = Math.Clamp(
+                Math.Min(localFrame, clip.LengthSamples - localFrame),
+                0, DeclickSamples);
+            if (edge < DeclickSamples)
+            {
+                gain *= edge / (float)DeclickSamples;
+            }
+
+            block[targetIndex] += left * gain;
+            block[targetIndex + 1] += right * gain;
+            targetIndex += 2;
+            played++;
+        }
+
+        state.LastEndSample = mixStart + played;
+    }
+
+    private void MixStreamedClipInto(
+        TimelineClip clip, StreamedClipInfo streamed, ClipPlayback state, float trackGain,
+        long position, int frames, float[] block, int blockOffset, bool waitForStream)
+    {
+        if (clip.LengthSamples <= 0 || frames <= 0 || streamed.FrameCount <= 0)
+        {
+            return;
+        }
+
+        _streamStore.Register(streamed.CachePath, streamed.FrameCount);
+        long clipEnd = clip.StartSample + clip.LengthSamples;
+        long blockEnd = position + frames;
+        long mixStart = Math.Max(position, clip.StartSample);
+        long mixEnd = Math.Min(blockEnd, clipEnd);
+        if (mixEnd <= mixStart)
+        {
+            return;
+        }
+
+        int audioFrames = streamed.FrameCount;
+        int writeOffset = (int)(mixStart - position);
+        int writeFrames = (int)(mixEnd - mixStart);
+        bool reset = !state.Initialized ||
+            state.LastEndSample != mixStart ||
+            state.LastStartSample != clip.StartSample ||
+            state.LastSourceOffset != clip.SourceOffsetSamples ||
+            state.LastAudioLength != audioFrames ||
+            state.GranularMode;
+        if (reset)
+        {
+            double sourceStart = clip.SourceOffsetSamples + (mixStart - clip.StartSample);
+            state.SourceCursor = sourceStart;
+            state.CurrentRatio = 1f;
+            state.GrainA = new GrainState { Age = 0, ReadPos = sourceStart };
+            state.GrainB = new GrainState { Age = GrainHop, ReadPos = sourceStart };
+        }
+
+        state.Initialized = true;
+        state.GranularMode = false;
+        state.LastStartSample = clip.StartSample;
+        state.LastSourceOffset = clip.SourceOffsetSamples;
+        state.LastAudioLength = audioFrames;
+
+        double loopStart = Math.Clamp(clip.SourceOffsetSamples, 0, audioFrames - 1);
+        double loopLength = Math.Max(1, audioFrames - loopStart);
+        int targetIndex = (blockOffset + writeOffset) * 2;
+        int fadeIn = Math.Max(0, clip.FadeInSamples);
+        int fadeOut = Math.Max(0, clip.FadeOutSamples);
+        long clipFrame = mixStart - clip.StartSample;
+        int played = 0;
+        int cachedBlockIndex = -1;
+        float[]? cachedBlock = null;
+        for (int frame = 0; frame < writeFrames; frame++)
+        {
+            double cursor = state.SourceCursor;
+            if (clip.Loop)
+            {
+                if (cursor < loopStart)
+                {
+                    cursor = loopStart;
+                }
+                else if (cursor >= audioFrames)
+                {
+                    cursor = loopStart + ((cursor - loopStart) % loopLength);
+                }
+            }
+            else if (cursor >= audioFrames)
+            {
+                break;
+            }
+
+            int index = Math.Max(0, (int)cursor);
+            int blockIndex = index / StreamingAudioCache.BlockFrames;
+            if (blockIndex != cachedBlockIndex)
+            {
+                cachedBlockIndex = blockIndex;
+                if (!_streamStore.TryGetBlock(
+                        streamed.CachePath, blockIndex, out cachedBlock) &&
+                    waitForStream)
+                {
+                    _streamStore.WaitForBlock(streamed.CachePath, blockIndex, 2000);
+                    _streamStore.TryGetBlock(
+                        streamed.CachePath, blockIndex, out cachedBlock);
+                }
+            }
+
+            float left = 0f;
+            float right = 0f;
+            if (cachedBlock != null)
+            {
+                int inBlock = index - (blockIndex * StreamingAudioCache.BlockFrames);
+                int sourceIndex = inBlock * 2;
+                if (sourceIndex + 1 < cachedBlock.Length)
+                {
+                    left = cachedBlock[sourceIndex];
+                    right = cachedBlock[sourceIndex + 1];
+                }
+            }
+
+            state.SourceCursor = cursor + 1;
+            long localFrame = clipFrame + frame;
             float gain = clip.Gain * trackGain;
             if (fadeIn > 0 && localFrame < fadeIn)
             {

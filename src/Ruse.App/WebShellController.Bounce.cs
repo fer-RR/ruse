@@ -276,6 +276,7 @@ internal sealed partial class WebShellController
         {
             var timelineProject = _timeline.SnapshotProject(includePeaks: false);
             bounce.Timeline.LoadProject(timelineProject, loadPeaks: false);
+            bounce.Timeline.OfflineStreamWait = true;
             bounce.Graph.Timeline = bounce.Timeline;
             bounce.Graph.AddOutputNode(bounce.Output);
 

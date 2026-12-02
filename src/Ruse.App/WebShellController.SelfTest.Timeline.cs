@@ -240,6 +240,54 @@ internal sealed partial class WebShellController
                 run.Check("timeline gain history coalescing",
                     quietGain && noHistory && loudGain && hasHistory && undone && gainRestored);
             }
+
+            {
+                int previousThreshold = TimelineService.StreamingThresholdFrames;
+                var streamTimeline = new TimelineService();
+                var streamSource = new SourceNode("Stream test", SourceKind.Timeline);
+                var streamSubscription = streamSource.Subscribe();
+                string? cachePath = null;
+                try
+                {
+                    TimelineService.StreamingThresholdFrames = 100;
+                    var streamTrack = streamTimeline.AddTrack("Stream test");
+                    bool streamAdded = streamTimeline.AddClip(streamTrack.Id, timelineWave, out _);
+                    var streamClip = streamTimeline.Project.Tracks[0].Clips[0];
+                    cachePath = streamClip.StreamedAudio?.CachePath;
+                    bool streamed = streamClip.Audio == null &&
+                        streamClip.StreamedAudio != null &&
+                        streamClip.Peaks.Length > 0;
+                    bool ready = streamTimeline.WaitForStreamingReady(0, 2000);
+                    streamTimeline.AttachSource(streamTrack.Id, streamSource);
+                    streamSource.Start();
+                    streamTimeline.Play();
+                    streamTimeline.RenderBlock(480);
+                    var streamBlock = new float[480 * 2];
+                    int streamRead = streamSubscription.Read(streamBlock);
+                    bool audible = streamRead > 0 &&
+                        streamBlock.Any(sample => Math.Abs(sample) > 0.001f);
+                    string streamBounce = Path.Combine(
+                        Path.GetTempPath(), "ruse-stream-selftest-bounce.wav");
+                    bool bounced = streamTimeline.BounceToWave(streamBounce, out _) &&
+                        File.Exists(streamBounce) &&
+                        new FileInfo(streamBounce).Length > 44;
+                    try { File.Delete(streamBounce); } catch { }
+                    streamTimeline.Stop();
+                    run.Check("timeline streams long audio",
+                        streamAdded && streamed && ready && audible && bounced);
+                }
+                finally
+                {
+                    TimelineService.StreamingThresholdFrames = previousThreshold;
+                    streamSubscription.Dispose();
+                    streamSource.Dispose();
+                    streamTimeline.Dispose();
+                    if (cachePath != null)
+                    {
+                        try { File.Delete(cachePath); } catch { }
+                    }
+                }
+            }
     
             {
                 var splitTimeline = new TimelineService();

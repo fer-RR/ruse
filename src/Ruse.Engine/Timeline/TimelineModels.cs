@@ -85,6 +85,17 @@ public sealed class TimelineClip
 
     public List<TimelineMidiPitchBendEvent> MidiPitchBends { get; set; } = new();
 
+    /// <summary>
+    /// Disk cache for a long source file. When set, <see cref="Audio"/> stays
+    /// null and playback reads blocks from the cache instead of holding the
+    /// whole file in managed memory.
+    /// </summary>
+    [JsonIgnore]
+    public StreamedClipInfo? StreamedAudio { get; set; }
+
+    [JsonIgnore]
+    public int FrameCount => Audio != null ? Audio.Length / 2 : StreamedAudio?.FrameCount ?? 0;
+
     public float[] Peaks { get; set; } = Array.Empty<float>();
 
     [JsonIgnore]

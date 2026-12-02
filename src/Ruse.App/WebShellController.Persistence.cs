@@ -2356,7 +2356,21 @@ internal sealed partial class WebShellController
         long maxFrames = AudioEngineConfig.SampleRate * 60L * 10L;
         long total = 0;
         var countedArrays = new HashSet<float[]>();
-        var countedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pitchedClips = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var track in project.Tracks)
+        {
+            foreach (var lane in track.Automation)
+            {
+                if (lane.TargetNodeId.StartsWith(
+                        TimelineService.ClipPitchAutomationPrefix, StringComparison.Ordinal))
+                {
+                    pitchedClips.Add(lane.TargetNodeId[
+                        TimelineService.ClipPitchAutomationPrefix.Length..]);
+                }
+            }
+        }
+
+        var paths = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         foreach (var track in project.Tracks)
         {
             foreach (var clip in track.Clips)
@@ -2372,25 +2386,35 @@ internal sealed partial class WebShellController
                 }
 
                 if (string.IsNullOrWhiteSpace(clip.SourcePath) ||
-                    !TrustedPath.IsLocalFile(clip.SourcePath) ||
-                    !countedPaths.Add(clip.SourcePath))
+                    !TrustedPath.IsLocalFile(clip.SourcePath))
                 {
                     continue;
                 }
 
-                long frames;
-                try
-                {
-                    using var reader = new AudioFileReader(clip.SourcePath);
-                    frames = (long)Math.Round(
-                        reader.TotalTime.TotalSeconds * AudioEngineConfig.SampleRate);
-                }
-                catch
-                {
-                    frames = Math.Max(0, clip.SourceOffsetSamples + clip.LengthSamples);
-                }
+                bool forceDecode = pitchedClips.Contains(clip.Id) ||
+                    Math.Abs(clip.PitchSemitones) > 0.0001f;
+                paths[clip.SourcePath] = forceDecode ||
+                    (paths.TryGetValue(clip.SourcePath, out bool existing) && existing);
+            }
+        }
 
-                frames = Math.Clamp(frames, 0, maxFrames);
+        foreach (var (path, forceDecode) in paths)
+        {
+            long frames;
+            try
+            {
+                using var reader = new AudioFileReader(path);
+                frames = (long)Math.Round(
+                    reader.TotalTime.TotalSeconds * AudioEngineConfig.SampleRate);
+            }
+            catch
+            {
+                frames = 0;
+            }
+
+            frames = Math.Clamp(frames, 0, maxFrames);
+            if (forceDecode || frames <= TimelineService.StreamingThresholdFrames)
+            {
                 total += frames * 2 * sizeof(float);
             }
         }

@@ -29,10 +29,15 @@ Keep this short. Nothing is started unless noted.
   dense clips.
 - [ ] Bake MIDI walks every note and controller for every block; index the
   sorted event list instead for long, dense clips.
-- [ ] Stream timeline audio from disk instead of decoding every clip into RAM
-  on load; long multitrack songs currently cost about 23 MB per stereo minute.
+- [x] Stream timeline audio from disk instead of decoding every clip into RAM
+  on load. Files over 30 seconds now use a reused PCM cache plus background
+  block prefetch; short clips stay in RAM.
 - [ ] Decide whether to raise the 10-minute per-clip cap. Recordings, imports
   and consolidations longer than that are rejected today.
+- [ ] Stream pitched/granular clips directly; they currently rehydrate to the
+  in-memory path when pitch is applied.
+- [ ] Add an explicit size limit or clear-cache action for
+  `%TEMP%\Ruse\audio-cache` if very long sessions fill the temp drive.
 - [ ] Virtualize the MIDI editor note grid; a long, dense clip renders one DOM
   element per note.
 - [ ] Consider disk-backed undo snapshots. Metadata could be spilled to

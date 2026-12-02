@@ -43,19 +43,36 @@ measurement plan.
 
 ## Long timelines
 
-- Saved projects now decode each unique source file once and share the sample
-  and peak arrays between clips that reference it. Duplicated sections, loops
-  and reopened sessions no longer multiply decoded audio memory and load time
-  by the clip count.
+- Saved projects now load each unique source file once and share the result
+  between clips that reference it. Duplicated sections, loops and reopened
+  sessions no longer multiply load time or decoded memory by the clip count.
 - The undo budget now counts only arrays that are kept alive solely by history.
   Audio that is still in the live project is already in RAM and no longer
   evicts every undo step once a multitrack project grows past the history cap.
 - The timeline scroll range is no longer capped at 16,000 px, so long songs
   can still use the normal zoom levels for precise editing. The canvas remains
   viewport-sized and only draws visible clips.
-- Current limits are still the 10-minute per-clip cap, the 20,000-note
-  per-clip MIDI cap and fully decoded audio (about 23 MB per stereo minute at
-  48 kHz float). Streaming long files from disk remains a backlog item.
+- Current limits are the 10-minute per-clip cap and the 20,000-note
+  per-clip MIDI cap. Audio files longer than 30 seconds now use the disk
+  streaming cache described below instead of staying fully decoded in RAM.
+
+## Hybrid disk streaming
+
+- Source files longer than 30 seconds are decoded once into a 48 kHz stereo
+  float PCM cache under `%TEMP%\Ruse\audio-cache`, keyed by source path, size
+  and write time. The cache is reused on later loads and across sessions.
+- Playback reads 4096-frame blocks through a background prefetch worker and a
+  bounded in-memory block cache. The audio callback never touches disk; a live
+  miss renders silence for that block, while the UI prefetches upcoming clips
+  and loop points. Offline bounce and consolidation wait for blocks instead.
+- Short clips stay fully in memory. Clips with pitch or clip-pitch automation
+  keep the full decode, and normalize/reverse/stretch rehydrate a streamed clip
+  before editing it.
+- Cache creation checks free disk space and falls back to the in-memory path if
+  the cache cannot be written. Caches are derived data and are cleaned from
+  `%TEMP%\Ruse` after a day.
+- Current limits are the 10-minute per-clip cap and the 20,000-note per-clip
+  MIDI cap.
 
 ## Memory safeguards
 
@@ -65,7 +82,7 @@ measurement plan.
   referenced are pruned instead of leaking on disk.
 - Loading a project estimates its decoded-audio size first and refuses a load
   that would need more than half of the currently available memory, with a
-  clear message. The decode path also enforces the budget exactly.
+  clear message. Streamed clips are not counted as decoded RAM.
 - Adding an audio clip checks the live decoded-audio budget; duplicating a clip
   that already shares its samples remains cheap.
 - Offline bounce reuses the in-memory audio arrays from its snapshot and skips
@@ -75,8 +92,8 @@ measurement plan.
 ## Validation
 
 - Debug build: 0 warnings, 0 errors.
-- Regression: 19/19, including the converter, mixer-group, timeline and
-  transparency checks.
+- Regression: 19/19, including the converter, mixer-group, timeline,
+  streamed playback/bounce and transparency checks.
 - Web UI: 94/94 (17 files) and TypeScript with no errors.
 - Dev-browser drag: node still moves, no console errors.
 

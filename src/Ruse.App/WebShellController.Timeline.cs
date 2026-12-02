@@ -2057,6 +2057,11 @@ internal sealed partial class WebShellController
 
         _lastPlayheadSample = sample;
         _lastPlayheadPlaying = playing;
+        if (playing)
+        {
+            _timeline.PrefetchAhead(sample);
+        }
+
         Post("timeline-playhead", new
         {
             playheadSample = sample,
