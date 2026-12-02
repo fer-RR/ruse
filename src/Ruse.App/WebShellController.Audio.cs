@@ -11,13 +11,11 @@ internal sealed partial class WebShellController
         double blockMs = auto ? 5.0 : lowLatency ? 2.5 : Math.Clamp(_settings.AudioBlockSizeMs, 2.5, 10.0);
         int block = AudioEngineConfig.FramesForMs(blockMs);
 
-        bool cushionAuto = auto || (!lowLatency && !string.Equals(
-            _settings.EngineCushionMode, "manual", StringComparison.OrdinalIgnoreCase));
-        int cushion = lowLatency
+        bool cushionAuto = auto || !string.Equals(
+            _settings.EngineCushionMode, "manual", StringComparison.OrdinalIgnoreCase);
+        int cushion = cushionAuto
             ? block * 2
-            : cushionAuto
-                ? block * 2
-                : Math.Max(block, AudioEngineConfig.CushionFramesForMs(_settings.EngineCushionManualMs));
+            : Math.Max(block, AudioEngineConfig.CushionFramesForMs(_settings.EngineCushionManualMs));
 
         string mode = auto ? "balanced" : lowLatency ? "low" : _settings.OutputBufferMode?.Trim().ToLowerInvariant() ?? "balanced";
         int periods = mode switch
@@ -30,6 +28,11 @@ internal sealed partial class WebShellController
         int manualMs = mode == "manual" ? Math.Clamp(_settings.OutputBufferManualMs, 2, 40) : 0;
 
         AudioEngineConfig.Configure(block, cushion, periods == 0 ? 2 : periods, manualMs);
+        AudioEngineConfig.ManualCaptureBuffer = string.Equals(
+            _settings.CaptureBufferMode, "manual", StringComparison.OrdinalIgnoreCase);
+        AudioEngineConfig.CaptureBufferMs = _settings.CaptureBufferMs;
+        AudioEngineConfig.ExclusiveSafetyMarginMs = _settings.ExclusiveSafetyMarginMs;
+        AudioEngineConfig.CrossfadeMs = _settings.CrossfadeMs;
         OutputNode.ClipGuardLookaheadFrames = !auto && (lowLatency || block <= AudioEngineConfig.MinBlockFrames) ? 32 : 64;
         AudioEngineConfig.ElasticRing = !auto && (lowLatency || _settings.ElasticRing);
         OutputNode.AggressiveCushion = !auto && (lowLatency || mode == "low");

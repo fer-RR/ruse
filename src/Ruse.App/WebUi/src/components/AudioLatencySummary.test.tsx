@@ -42,8 +42,9 @@ describe('AudioLatencySummary', () => {
     );
 
     expect(html).toContain('2.5 ms');
-    expect(html).toContain('Direct graph (no render queue)');
-    expect(html).toContain('Low');
+    expect(html).toContain('Bypassed (direct callback)');
+    expect(html).toContain('2 blocks (10 ms)');
+    expect(html).not.toContain('Direct graph (no render queue)');
   });
 });
 

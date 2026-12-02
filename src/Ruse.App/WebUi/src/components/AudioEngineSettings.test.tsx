@@ -11,7 +11,7 @@ vi.mock('../audioOptimizer', () => ({
 }));
 
 describe('AudioEngineSettings', () => {
-  it('shows the forced direct low-latency values instead of stale manual settings', () => {
+  it('keeps the engine queue configurable in direct low-latency mode', () => {
     const html = renderToStaticMarkup(
       <AudioEngineSettings
         settings={{
@@ -29,9 +29,12 @@ describe('AudioEngineSettings', () => {
     );
 
     expect(html).toContain('Direct low-latency mode forces 2.5 ms.');
-    expect(html).toContain('Direct low-latency mode forces Low (1 device period).');
-    expect(html).toContain('Bypassed');
+    expect(html).toContain(
+      'Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.'
+    );
+    expect(html).toContain('Bypassed (direct callback)');
     expect(html).not.toContain('Manual output buffer target');
-    expect(html).not.toContain('Manual render queue target');
+    expect(html).toContain('Manual render queue target');
+    expect(html).toContain('value="30"');
   });
 });

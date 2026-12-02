@@ -1388,5 +1388,18 @@ export const es: Record<string, string> = {
   "1/8": "1/8",
   "1/16": "1/16",
   "1/8D": "1/8 con puntillo",
-  "1/8T": "Tresillo de 1/8"
+  "1/8T": "Tresillo de 1/8",
+  "Capture buffer": "Búfer de captura",
+  "Capture buffer target": "Objetivo del búfer de captura",
+  "Audio held after capture before routing. Auto uses two capture packets, so a device with 10 ms packets gets about 20 ms; lower values reduce latency but may click.": "Audio retenido tras la captura antes del enrutado. Automático usa dos paquetes de captura, así que un dispositivo con paquetes de 10 ms obtiene unos 20 ms; valores menores reducen la latencia pero pueden producir clics.",
+  "Manual capture buffer target": "Objetivo manual del búfer de captura",
+  "Target in milliseconds (5-60 ms).": "Objetivo en milisegundos (5-60 ms).",
+  "Exclusive safety margin": "Margen de seguridad exclusivo",
+  "Extra buffer above two device periods in exclusive mode (0-10 ms). Zero is the lowest latency and the least tolerant of scheduling delays.": "Búfer adicional sobre dos periodos del dispositivo en modo exclusivo (0-10 ms). Cero es la latencia más baja y la menos tolerante a retrasos de planificación.",
+  "Dropout crossfade": "Fundido de solapamiento por cortes",
+  "Fade length used when a buffer starves or is trimmed (2-20 ms). Longer is smoother; shorter recovers faster.": "Duración del fundido cuando un búfer se agota o se recorta (2-20 ms). Más largo es más suave; más corto se recupera antes.",
+  "Estimated internal latency": "Latencia interna estimada",
+  "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "La latencia interna estimada suma el búfer de captura, la cola de render, el búfer de salida y el periodo del endpoint. No incluye la latencia de efectos ni el tiempo de dispositivo o hardware.",
+  "Bypassed (direct callback)": "Omnidido (callback directo)",
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "El modo de baja latencia directo envía el grafo directamente al dispositivo, por lo que se omite el búfer de la bomba de salida; la cola del motor y el periodo del dispositivo siguen aplicándose."
 };

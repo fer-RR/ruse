@@ -74,6 +74,18 @@ the graph-mutation locking work that was staged after 0.9.26.
   freshly configured phase vocoder when Quality or Oversampling changes
   instead of throwing on the next block.
 - The GC runs in sustained low-latency mode while routing.
+- The capture jitter buffer, exclusive-output safety margin and dropout
+  crossfade are now Settings > Audio controls. Capture Auto uses two capture
+  packets (a 10 ms packet device gets about 20 ms); the safety margin is added
+  to the two-period exclusive minimum; the crossfade applies to every
+  starve/trim/resume fade.
+- Settings > Audio shows the capture buffer and an estimated internal latency
+  (capture + render queue + output buffer + endpoint period). The estimate
+  excludes effect latency and device/hardware time.
+- Direct low-latency mode now keeps the engine render queue configurable;
+  only the separate output pump buffer is bypassed. The settings text and the
+  latency overview reflect the actual stages instead of calling the whole
+  queue bypassed.
 
 ## Graph and diagnostics
 

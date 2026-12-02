@@ -19,12 +19,11 @@ export default function AudioEngineSettings({ settings, onChange }: {
   const bufferMode = settings.outputBufferMode;
   const bufferValue = audioAuto
     ? 'balanced'
-    : lowLatencyEffective
-      ? 'low'
-      : bufferMode === 'low' || bufferMode === 'safe' || bufferMode === 'manual'
-        ? bufferMode
-        : 'balanced';
+    : bufferMode === 'low' || bufferMode === 'safe' || bufferMode === 'manual'
+      ? bufferMode
+      : 'balanced';
   const cushionValue = audioAuto || settings.engineCushionMode !== 'manual' ? 'auto' : 'manual';
+  const captureMode = settings.captureBufferMode === 'manual' ? 'manual' : 'auto';
 
   return (
     <SettingsSection title="Audio engine" summary={audioAuto ? t('Automatic') : t('Manual')}>
@@ -53,6 +52,18 @@ export default function AudioEngineSettings({ settings, onChange }: {
         checked={settings.preferNativePassthrough !== false}
         onChange={value => onChange({ ...settings, preferNativePassthrough: value })}
       />
+
+      <div className="settings-section-head"><span className="eyebrow">{t('Capture buffer')}</span></div>
+      <label className="setting-row">
+        <span><strong>{t('Capture buffer target')}</strong><small>{t('Audio held after capture before routing. Auto uses two capture packets, so a device with 10 ms packets gets about 20 ms; lower values reduce latency but may click.')}</small></span>
+        <select value={captureMode} onChange={event => onChange({ ...settings, captureBufferMode: event.target.value })}>
+          <option value="auto">{t('Automatic')}</option>
+          <option value="manual">{t('Manual')}</option>
+        </select>
+      </label>
+      {captureMode === 'manual' && (
+        <label className="setting-row"><span><strong>{t('Manual capture buffer target')}</strong><small>{t('Target in milliseconds (5-60 ms).')}</small></span><NumberField value={settings.captureBufferMs ?? 20} min={5} max={60} step={1} onChange={value => onChange({ ...settings, captureBufferMs: value })} ariaLabel={t('Manual capture buffer target')} /></label>
+      )}
 
       <div className="settings-section-head"><span className="eyebrow">{t('Latency profile')}</span></div>
       <ToggleSetting
@@ -105,47 +116,55 @@ export default function AudioEngineSettings({ settings, onChange }: {
         </select>
       </label>
 
-      <div className="settings-section-head"><span className="eyebrow">{t('Output buffer')}</span></div>
-      <label className="setting-row">
-        <span><strong>{t('Output buffer target')}</strong><small>{lowLatencyEffective ? t('Direct low-latency mode forces Low (1 device period).') : t('Audio kept ready for the sound card. Low uses 1 device period, Balanced 2, Safe 3; Manual uses the value below. Longer buffering protects against dropouts. The device period length is set by the driver.')}</small></span>
-        <select disabled={audioAuto || lowLatencyEffective} value={bufferValue} onChange={event => onChange({ ...settings, outputBufferMode: event.target.value })}>
-          <option value="low">{t('Low (1 device period)')}</option>
-          <option value="balanced">{t('Balanced (2 device periods)')}</option>
-          <option value="safe">{t('Safe (3 device periods)')}</option>
-          <option value="manual">{t('Manual')}</option>
-        </select>
-      </label>
-      {!audioAuto && bufferValue === 'manual' && (
-        <label className="setting-row"><span><strong>{t('Manual output buffer target')}</strong><small>{t('Target in milliseconds (2-40 ms).')}</small></span><NumberField value={settings.outputBufferManualMs ?? 10} min={2} max={40} step={1} onChange={value => onChange({ ...settings, outputBufferManualMs: value })} ariaLabel={t('Manual output buffer target')} /></label>
-      )}
+      <label className="setting-row"><span><strong>{t('Dropout crossfade')}</strong><small>{t('Fade length used when a buffer starves or is trimmed (2-20 ms). Longer is smoother; shorter recovers faster.')}</small></span><NumberField value={settings.crossfadeMs ?? 5} min={2} max={20} step={1} onChange={value => onChange({ ...settings, crossfadeMs: value })} ariaLabel={t('Dropout crossfade')} /></label>
 
-      <div className="settings-section-head"><span className="eyebrow">{t('Render queue')}</span></div>
+      <div className="settings-section-head"><span className="eyebrow">{t('Output buffer')}</span></div>
       {lowLatencyEffective ? (
         <div className="setting-row">
-          <span><strong>{t('Render queue target')}</strong><small>{t('Direct low-latency mode sends graph output directly to the device, so the render queue is bypassed.')}</small></span>
-          <span>{t('Bypassed')}</span>
+          <span><strong>{t('Output buffer target')}</strong><small>{t('Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.')}</small></span>
+          <span>{t('Bypassed (direct callback)')}</span>
         </div>
       ) : (
         <>
           <label className="setting-row">
-            <span><strong>{t('Render queue target')}</strong><small>{t('Audio queued between graph rendering and the output pump. 2 processing blocks uses twice the block duration; Manual uses the value below.')}</small></span>
-            <select disabled={audioAuto} value={cushionValue} onChange={event => onChange({ ...settings, engineCushionMode: event.target.value })}>
-              <option value="auto">{t('2 processing blocks')}</option>
+            <span><strong>{t('Output buffer target')}</strong><small>{t('Audio kept ready for the sound card. Low uses 1 device period, Balanced 2, Safe 3; Manual uses the value below. Longer buffering protects against dropouts. The device period length is set by the driver.')}</small></span>
+            <select disabled={audioAuto} value={bufferValue} onChange={event => onChange({ ...settings, outputBufferMode: event.target.value })}>
+              <option value="low">{t('Low (1 device period)')}</option>
+              <option value="balanced">{t('Balanced (2 device periods)')}</option>
+              <option value="safe">{t('Safe (3 device periods)')}</option>
               <option value="manual">{t('Manual')}</option>
             </select>
           </label>
-          {!audioAuto && cushionValue === 'manual' && (
-            <label className="setting-row"><span><strong>{t('Manual render queue target')}</strong><small>{t('Target in milliseconds (2-50 ms). Ruse raises it to at least one processing block.')}</small></span><NumberField value={settings.engineCushionManualMs ?? 10} min={2} max={50} step={1} onChange={value => onChange({ ...settings, engineCushionManualMs: value })} ariaLabel={t('Manual render queue target')} /></label>
+          {!audioAuto && bufferValue === 'manual' && (
+            <label className="setting-row"><span><strong>{t('Manual output buffer target')}</strong><small>{t('Target in milliseconds (2-40 ms).')}</small></span><NumberField value={settings.outputBufferManualMs ?? 10} min={2} max={40} step={1} onChange={value => onChange({ ...settings, outputBufferManualMs: value })} ariaLabel={t('Manual output buffer target')} /></label>
           )}
-          {!audioAuto && (
-            <ToggleSetting
-              label={t('Elastic render queue')}
-              description={t('Start with one block and grow the render queue only after underruns. The render queue target is the maximum.')}
-              checked={settings.elasticRing === true}
-              onChange={value => onChange({ ...settings, elasticRing: value })}
-            />
+          {settings.exclusiveOutput === true && (
+            <label className="setting-row"><span><strong>{t('Exclusive safety margin')}</strong><small>{t('Extra buffer above two device periods in exclusive mode (0-10 ms). Zero is the lowest latency and the least tolerant of scheduling delays.')}</small></span><NumberField value={settings.exclusiveSafetyMarginMs ?? 2} min={0} max={10} step={1} onChange={value => onChange({ ...settings, exclusiveSafetyMarginMs: value })} ariaLabel={t('Exclusive safety margin')} /></label>
           )}
         </>
+      )}
+
+      <div className="settings-section-head"><span className="eyebrow">{t('Render queue')}</span></div>
+      <label className="setting-row">
+        <span><strong>{t('Render queue target')}</strong><small>{t('Audio queued between graph rendering and the output pump. 2 processing blocks uses twice the block duration; Manual uses the value below.')}</small></span>
+        <select disabled={audioAuto} value={cushionValue} onChange={event => onChange({ ...settings, engineCushionMode: event.target.value })}>
+          <option value="auto">{t('2 processing blocks')}</option>
+          <option value="manual">{t('Manual')}</option>
+        </select>
+      </label>
+      {!audioAuto && cushionValue === 'manual' && (
+        <label className="setting-row"><span><strong>{t('Manual render queue target')}</strong><small>{t('Target in milliseconds (2-50 ms). Ruse raises it to at least one processing block.')}</small></span><NumberField value={settings.engineCushionManualMs ?? 10} min={2} max={50} step={1} onChange={value => onChange({ ...settings, engineCushionManualMs: value })} ariaLabel={t('Manual render queue target')} /></label>
+      )}
+      {!audioAuto && (
+        <ToggleSetting
+          label={t('Elastic render queue')}
+          description={t('Start with one block and grow the render queue only after underruns. The render queue target is the maximum.')}
+          checked={settings.elasticRing === true}
+          onChange={value => onChange({ ...settings, elasticRing: value })}
+        />
+      )}
+      {lowLatencyEffective && (
+        <p className="settings-note">{t('Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.')}</p>
       )}
       <p className="settings-note">{t('Audio engine changes restart routing when applied.')}</p>
     </SettingsSection>

@@ -151,6 +151,21 @@ public sealed partial class SourceNode : IDisposable
         Faulted?.Invoke(this, reason);
     }
 
+    private void ApplyCaptureBufferPolicy(double packetMs)
+    {
+        if (AudioEngineConfig.ManualCaptureBuffer)
+        {
+            CaptureBufferMs = Math.Clamp(AudioEngineConfig.CaptureBufferMs, 5, 60);
+            return;
+        }
+
+        // Auto keeps two capture packets: one to play while the next arrives,
+        // one for scheduling jitter. A low-latency endpoint with a smaller
+        // granted period gets a smaller target, but never below 10 ms.
+        double target = Math.Ceiling(Math.Max(3.0, packetMs) * 2.0);
+        CaptureBufferMs = Math.Clamp(target, 10.0, 40.0);
+    }
+
     private void StartApplicationCapture()
     {
         if (!ProcessLoopbackCapture.IsSupported)
@@ -158,7 +173,7 @@ public sealed partial class SourceNode : IDisposable
             throw new PlatformNotSupportedException("Per-application capture requires Windows 11 or Windows Server 2022.");
         }
 
-        CaptureBufferMs = LiveCaptureBufferMs;
+        ApplyCaptureBufferPolicy(10.0);
         var capture = new ProcessLoopbackCapture(ProcessId!.Value);
 
         // The endpoint format is only known once the capture thread has
@@ -187,8 +202,11 @@ public sealed partial class SourceNode : IDisposable
 
     private void StartDeviceCapture()
     {
-        CaptureBufferMs = LiveCaptureBufferMs;
         var capture = new DeviceCapture(DeviceId!);
+        ApplyCaptureBufferPolicy(
+            capture.LowLatencyActive && capture.LatencyMilliseconds > 0
+                ? capture.LatencyMilliseconds
+                : 10.0);
         SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate,
             isFloat: IsFloatFormat(capture.WaveFormat),
             bitsPerSample: capture.WaveFormat.BitsPerSample);
@@ -253,7 +271,7 @@ public sealed partial class SourceNode : IDisposable
 
     private void StartNetworkCapture()
     {
-        CaptureBufferMs = LiveCaptureBufferMs;
+        ApplyCaptureBufferPolicy(10.0);
         var capture = new NetworkPcmCapture(NetworkPort, NetworkPcm.DefaultBufferMs);
         SetSourceFormat(NetworkPcm.Channels, NetworkPcm.SampleRate, bitsPerSample: 32);
         capture.DataAvailable += OnDataAvailable;
@@ -360,7 +378,7 @@ public sealed partial class SourceNode : IDisposable
 
     private void StartSystemLoopback()
     {
-        CaptureBufferMs = LiveCaptureBufferMs;
+        ApplyCaptureBufferPolicy(10.0);
         using var enumerator = new MMDeviceEnumerator();
         Exception? failure = null;
 

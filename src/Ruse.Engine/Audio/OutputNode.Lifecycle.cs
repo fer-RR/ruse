@@ -117,7 +117,7 @@ public sealed partial class OutputNode : IDisposable
         {
             // Real endpoints start with empty buffers. Ramp the first block in
             // so a route restart cannot step straight from silence to full level.
-            _engineFadeIn = EngineTrimFadeFrames;
+            _engineFadeIn = AudioEngineConfig.CrossfadeFrames;
         }
         _outputResampler.Reset();
         _clipGuard.Reset();

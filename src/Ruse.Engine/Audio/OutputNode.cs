@@ -140,7 +140,6 @@ public sealed partial class OutputNode : IDisposable
     private const int EngineRingSeconds = 2;
     private const int MaxEngineLatencyMs = 80;
     private const int TrimEngineLatencyMs = 30;
-    private const int EngineTrimFadeFrames = 240;
     private readonly FloatRingBuffer _engineBuffer = new(48000 * 2 * EngineRingSeconds, 2);
     private int _engineTrimFade;
     private int _engineFadeIn;

@@ -1388,5 +1388,18 @@ export const fr: Record<string, string> = {
   "1/8": "1/8",
   "1/16": "1/16",
   "1/8D": "1/8 pointé",
-  "1/8T": "Triolet de 1/8"
+  "1/8T": "Triolet de 1/8",
+  "Capture buffer": "Tampon de capture",
+  "Capture buffer target": "Cible du tampon de capture",
+  "Audio held after capture before routing. Auto uses two capture packets, so a device with 10 ms packets gets about 20 ms; lower values reduce latency but may click.": "Audio conservé après la capture avant le routage. Automatique utilise deux paquets de capture, donc un périphérique à paquets de 10 ms obtient environ 20 ms ; des valeurs plus faibles réduisent la latence mais peuvent cliquer.",
+  "Manual capture buffer target": "Cible manuelle du tampon de capture",
+  "Target in milliseconds (5-60 ms).": "Cible en millisecondes (5-60 ms).",
+  "Exclusive safety margin": "Marge de sécurité exclusive",
+  "Extra buffer above two device periods in exclusive mode (0-10 ms). Zero is the lowest latency and the least tolerant of scheduling delays.": "Tampon supplémentaire au-delà de deux périodes de périphérique en mode exclusif (0-10 ms). Zéro est la latence la plus faible et la moins tolérante aux retards d'ordonnancement.",
+  "Dropout crossfade": "Fondu enchaîné en cas de coupure",
+  "Fade length used when a buffer starves or is trimmed (2-20 ms). Longer is smoother; shorter recovers faster.": "Durée du fondu lorsqu'un tampon s'épuise ou est rogné (2-20 ms). Plus long est plus doux ; plus court récupère plus vite.",
+  "Estimated internal latency": "Latence interne estimée",
+  "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "La latence interne estimée additionne le tampon de capture, la file de rendu, le tampon de sortie et la période du point de terminaison. Elle exclut la latence des effets et le temps du périphérique ou du matériel.",
+  "Bypassed (direct callback)": "Contourné (callback direct)",
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "Le mode faible latence direct envoie le graphe directement au périphérique, donc le tampon de la pompe de sortie est contourné ; la file du moteur et la période du périphérique s'appliquent toujours."
 };

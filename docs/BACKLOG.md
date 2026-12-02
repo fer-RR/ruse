@@ -17,6 +17,18 @@ Keep this short. Nothing is started unless noted.
 - [x] Sustained low-latency GC while routing.
 - [x] Regressions: capture jitter buffer, output wave fade shape, tape wow
   range, pitch quality switch.
+- [x] Exposed the capture buffer (Auto/manual), exclusive safety margin and
+  dropout crossfade in Settings > Audio; added capture buffer and estimated
+  internal latency to the latency overview.
+- [x] Corrected direct-mode wording and behavior: the engine render queue is
+  still used (and remains configurable); only the separate output pump buffer
+  is bypassed.
+- [x] Settings regression: the three new values survive the AppSettings JSON
+  and the bridge SettingsDto round-trip.
+- [x] Latency audit: internal budget is capture (Auto = two packets; 20 ms for
+  a 10 ms USB mic, 10 ms for a low-latency endpoint), engine queue (2 blocks),
+  output buffer (device periods + exclusive margin) and endpoint period.
+  Effects add their own latency on top.
 - [ ] Crossfade compiled snapshots when an effect's latency changes (pitch
   shift 43/85 ms, harmonizer, RNNoise/DeepFilterNet, compressor lookahead).
 - [ ] Smooth third-party room-reverb Size and harmonizer mode transitions.

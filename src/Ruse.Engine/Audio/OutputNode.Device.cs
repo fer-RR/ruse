@@ -100,15 +100,18 @@ public sealed partial class OutputNode : IDisposable
         {
             DecayLatencyPenalty();
             int manualMs = AudioEngineConfig.OutputBufferManualMs;
+            int margin = ExclusiveMode
+                ? Math.Clamp(AudioEngineConfig.ExclusiveSafetyMarginMs, 0, 10)
+                : 0;
             if (manualMs > 0)
             {
                 if (ExclusiveMode && _outputLatencyMs > 0)
                 {
                     // Exclusive endpoints consume in device periods. Keep at
-                    // least two periods (plus a margin) so one late pump wake
-                    // cannot starve the device.
+                    // least two periods plus the configured safety margin so
+                    // one late pump wake cannot starve the device.
                     manualMs = Math.Max(
-                        manualMs, (int)Math.Ceiling(_outputLatencyMs * 2.0) + 2);
+                        manualMs, (int)Math.Ceiling(_outputLatencyMs * 2.0) + margin);
                 }
 
                 return Math.Clamp(manualMs + _latencyPenaltyMs, 2, 40);
@@ -136,7 +139,7 @@ public sealed partial class OutputNode : IDisposable
             }
 
             double minimum = periods > 1 ? 6 : 3;
-            return Math.Clamp(endpointMs * periods + _latencyPenaltyMs, minimum, 24);
+            return Math.Clamp(endpointMs * periods + margin + _latencyPenaltyMs, minimum, 24);
         }
     }
 

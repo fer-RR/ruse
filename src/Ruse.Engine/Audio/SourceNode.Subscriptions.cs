@@ -16,7 +16,6 @@ public sealed partial class SourceNode : IDisposable
         /// <summary>How much audio is kept when the stale head is dropped.</summary>
         private const double KeepMs = 50;
 
-        private const int FadeFrames = 240;
         // One second of stereo audio is over six times the 150 ms stale limit
         // and keeps each consumer's buffer off the large-object heap.
         private readonly FloatRingBuffer _buffer = new(192_000, 2);
@@ -45,7 +44,7 @@ public sealed partial class SourceNode : IDisposable
 
         internal void Write(ReadOnlySpan<float> samples) => _buffer.Write(samples);
 
-        internal void RequestFadeIn() => _fadeRemaining = FadeFrames;
+        internal void RequestFadeIn() => _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
 
         /// <summary>Reads the next block of audio for this consumer.</summary>
         public int Read(Span<float> destination)
@@ -64,7 +63,7 @@ public sealed partial class SourceNode : IDisposable
                         return 0;
                     }
 
-                    _fadeRemaining = FadeFrames;
+                    _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
                 }
 
                 _primed = true;
@@ -98,7 +97,7 @@ public sealed partial class SourceNode : IDisposable
 
             if (skipped)
             {
-                _fadeRemaining = FadeFrames;
+                _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
             }
 
             if (_fadeRemaining > 0)
@@ -107,7 +106,7 @@ public sealed partial class SourceNode : IDisposable
                 int fade = Math.Min(frames, _fadeRemaining);
                 for (int f = 0; f < fade; f++)
                 {
-                    float t = 1f - (_fadeRemaining - f) / (float)FadeFrames;
+                    float t = 1f - (_fadeRemaining - f) / (float)AudioEngineConfig.CrossfadeFrames;
                     int i = f * 2;
                     destination[i] = _lastLeft + (destination[i] - _lastLeft) * t;
                     destination[i + 1] = _lastRight + (destination[i + 1] - _lastRight) * t;
@@ -136,7 +135,6 @@ public sealed partial class SourceNode : IDisposable
     /// <summary>Raw native-rate copy used by a native passthrough output.</summary>
     public sealed class NativeSubscription : IDisposable, ISampleSource
     {
-        private const int FadeFrames = 240;
 
         private readonly FloatRingBuffer _buffer;
         private SourceNode? _owner;
@@ -166,7 +164,7 @@ public sealed partial class SourceNode : IDisposable
 
         internal void RequestFadeIn()
         {
-            _fadeRemaining = FadeFrames;
+            _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
             _starved = false;
         }
 
@@ -178,7 +176,7 @@ public sealed partial class SourceNode : IDisposable
             if (skipped > 0)
             {
                 _primed = true;
-                _fadeRemaining = FadeFrames;
+                _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
                 _starved = false;
             }
 
@@ -215,7 +213,7 @@ public sealed partial class SourceNode : IDisposable
                 }
 
                 _primed = true;
-                _fadeRemaining = prefillFrames > 0 ? FadeFrames : 0;
+                _fadeRemaining = prefillFrames > 0 ? AudioEngineConfig.CrossfadeFrames : 0;
                 _lastLeft = 0f;
                 _lastRight = 0f;
             }
@@ -230,7 +228,7 @@ public sealed partial class SourceNode : IDisposable
 
             if (_starved)
             {
-                _fadeRemaining = FadeFrames;
+                _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
                 _starved = false;
             }
 
@@ -242,7 +240,7 @@ public sealed partial class SourceNode : IDisposable
                 int fade = Math.Min(readFrames, _fadeRemaining);
                 for (int frame = 0; frame < fade; frame++)
                 {
-                    float t = 1f - ((_fadeRemaining - frame) / (float)FadeFrames);
+                    float t = 1f - ((_fadeRemaining - frame) / (float)AudioEngineConfig.CrossfadeFrames);
                     int index = frame * channels;
                     destination[index] = _lastLeft + ((destination[index] - _lastLeft) * t);
                     if (channels > 1)
@@ -258,7 +256,7 @@ public sealed partial class SourceNode : IDisposable
             if (readFrames < frames)
             {
                 int missing = frames - readFrames;
-                int fadeFrames = Math.Min(missing, FadeFrames);
+                int fadeFrames = Math.Min(missing, AudioEngineConfig.CrossfadeFrames);
                 float lastLeft = readFrames > 0
                     ? destination[(readFrames - 1) * channels]
                     : _lastLeft;

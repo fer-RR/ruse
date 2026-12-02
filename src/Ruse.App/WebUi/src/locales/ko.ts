@@ -1388,5 +1388,18 @@ export const ko: Record<string, string> = {
   "1/8": "1/8",
   "1/16": "1/16",
   "1/8D": "점8분음표",
-  "1/8T": "8분음표 셋잇단"
+  "1/8T": "8분음표 셋잇단",
+  "Capture buffer": "캡처 버퍼",
+  "Capture buffer target": "캡처 버퍼 목표",
+  "Audio held after capture before routing. Auto uses two capture packets, so a device with 10 ms packets gets about 20 ms; lower values reduce latency but may click.": "라우팅 전에 보관하는 캡처 후 오디오입니다. 자동은 캡처 패킷 2개를 사용하므로 10ms 패킷 장치는 약 20ms가 됩니다. 값이 작으면 지연은 줄지만 클릭이 생길 수 있습니다.",
+  "Manual capture buffer target": "수동 캡처 버퍼 목표",
+  "Target in milliseconds (5-60 ms).": "목표(밀리초, 5-60ms).",
+  "Exclusive safety margin": "독점 모드 안전 여유",
+  "Extra buffer above two device periods in exclusive mode (0-10 ms). Zero is the lowest latency and the least tolerant of scheduling delays.": "독점 모드에서 장치 주기 2회 위에 추가하는 버퍼(0-10ms). 0은 가장 낮은 지연이며 스케줄링 지연에 가장 취약합니다.",
+  "Dropout crossfade": "드롭아웃 크로스페이드",
+  "Fade length used when a buffer starves or is trimmed (2-20 ms). Longer is smoother; shorter recovers faster.": "버퍼가 고갈되거나 잘릴 때의 페이드 길이(2-20ms). 길수록 부드럽고 짧을수록 빨리 복구됩니다.",
+  "Estimated internal latency": "예상 내부 지연",
+  "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "예상 내부 지연은 캡처 버퍼, 렌더 큐, 출력 버퍼, 엔드포인트 주기의 합입니다. 효과 지연과 장치/하드웨어 시간은 제외됩니다.",
+  "Bypassed (direct callback)": "바이패스(직접 콜백)",
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "직접 저지연 모드는 그래프를 장치로 바로 보내므로 출력 펌프 버퍼가 바이패스됩니다. 엔진 큐와 장치 주기는 계속 적용됩니다."
 };

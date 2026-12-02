@@ -1388,5 +1388,18 @@ export const ptBR: Record<string, string> = {
   "1/8": "1/8",
   "1/16": "1/16",
   "1/8D": "1/8 pontuado",
-  "1/8T": "Tercina de 1/8"
+  "1/8T": "Tercina de 1/8",
+  "Capture buffer": "Buffer de captura",
+  "Capture buffer target": "Alvo do buffer de captura",
+  "Audio held after capture before routing. Auto uses two capture packets, so a device with 10 ms packets gets about 20 ms; lower values reduce latency but may click.": "Áudio mantido após a captura antes do roteamento. Automático usa dois pacotes de captura, então um dispositivo com pacotes de 10 ms fica com cerca de 20 ms; valores menores reduzem a latência, mas podem estalar.",
+  "Manual capture buffer target": "Alvo manual do buffer de captura",
+  "Target in milliseconds (5-60 ms).": "Alvo em milissegundos (5-60 ms).",
+  "Exclusive safety margin": "Margem de segurança exclusiva",
+  "Extra buffer above two device periods in exclusive mode (0-10 ms). Zero is the lowest latency and the least tolerant of scheduling delays.": "Buffer extra acima de dois períodos do dispositivo no modo exclusivo (0-10 ms). Zero é a menor latência e a menos tolerante a atrasos de agendamento.",
+  "Dropout crossfade": "Crossfade em falhas",
+  "Fade length used when a buffer starves or is trimmed (2-20 ms). Longer is smoother; shorter recovers faster.": "Duração do crossfade quando um buffer esvazia ou é cortado (2-20 ms). Mais longo é mais suave; mais curto recupera antes.",
+  "Estimated internal latency": "Latência interna estimada",
+  "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "A latência interna estimada soma o buffer de captura, a fila de renderização, o buffer de saída e o período do endpoint. Não inclui a latência de efeitos nem o tempo do dispositivo ou hardware.",
+  "Bypassed (direct callback)": "Ignorado (callback direto)",
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "O modo de baixa latência direto envia o grafo direto para o dispositivo, então o buffer da bomba de saída é ignorado; a fila do motor e o período do dispositivo continuam valendo."
 };

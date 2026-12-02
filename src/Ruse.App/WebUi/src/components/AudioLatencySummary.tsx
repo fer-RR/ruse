@@ -14,17 +14,15 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
     : audioAuto
       ? t('Automatic ({ms} ms)', { ms: 5 })
       : `${blockMs} ms`;
-  const configuredQueue = lowLatencyEffective
-    ? t('Direct graph (no render queue)')
+  const configuredQueue = audioAuto
+    ? t('Automatic ({ms} ms)', { ms: 10 })
+    : settings.engineCushionMode === 'manual'
+      ? `${Math.max(blockMs, settings.engineCushionManualMs ?? 10)} ms`
+      : t('2 blocks ({ms} ms)', { ms: blockMs * 2 });
+  const configuredBuffer = lowLatencyEffective
+    ? t('Bypassed (direct callback)')
     : audioAuto
-      ? t('Automatic ({ms} ms)', { ms: 10 })
-      : settings.engineCushionMode === 'manual'
-        ? `${Math.max(blockMs, settings.engineCushionManualMs ?? 10)} ms`
-        : t('2 blocks ({ms} ms)', { ms: blockMs * 2 });
-  const configuredBuffer = audioAuto
-    ? t('Balanced (2 device periods)')
-    : lowLatencyEffective
-      ? t('Low (1 device period)')
+      ? t('Balanced (2 device periods)')
       : settings.outputBufferMode === 'manual'
         ? `${settings.outputBufferManualMs ?? 10} ms`
         : settings.outputBufferMode === 'safe'
@@ -32,19 +30,30 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
           : settings.outputBufferMode === 'low'
             ? t('Low (1 device period)')
             : t('Balanced (2 device periods)');
+  const configuredCapture = settings.captureBufferMode === 'manual'
+    ? `${settings.captureBufferMs ?? 20} ms`
+    : t('Automatic');
+  const liveTotal = liveAudio
+    ? liveAudio.captureBufferMs + liveAudio.engineQueueMs + liveAudio.outputTargetMs + liveAudio.endpointLatencyMs
+    : 0;
 
   return (
     <>
       <dl className="diagnostics-grid">
+        <div><dt>{t('Capture buffer')}</dt><dd>{liveAudio ? `${liveAudio.captureBufferMs.toFixed(1)} ms` : configuredCapture}</dd></div>
         <div><dt>{t('Processing block')}</dt><dd>{liveAudio ? `${liveAudio.engineBlockMs.toFixed(1)} ms` : configuredBlock}</dd></div>
         <div><dt>{t('Render queue')}</dt><dd>{liveAudio ? `${liveAudio.engineQueueMs.toFixed(1)} ms` : configuredQueue}</dd></div>
         <div><dt>{t('Output buffer target')}</dt><dd>{liveAudio ? `${liveAudio.outputTargetMs.toFixed(1)} ms` : configuredBuffer}</dd></div>
         <div><dt>{t('Endpoint latency')}</dt><dd>{liveAudio ? (liveAudio.endpointLatencyMs > 0 ? `${liveAudio.endpointLatencyMs.toFixed(1)} ms` : t('Not reported by driver')) : t('No live value')}</dd></div>
+        <div><dt>{t('Estimated internal latency')}</dt><dd>{liveAudio ? `${liveTotal.toFixed(1)} ms` : t('No live value')}</dd></div>
       </dl>
       <p className="settings-note settings-note-stack">
         {liveAudio
           ? t('Live values show the maximum across running outputs. Running outputs: {outputs}. Engine underruns per minute: {underruns}.', { outputs: liveAudio.outputsRunning, underruns: liveAudio.underrunsPerMinute.toFixed(1) })
           : t('Routing is stopped. Showing configured values; start routing to see measured values.')}
+      </p>
+      <p className="settings-note">
+        {t('Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.')}
       </p>
     </>
   );

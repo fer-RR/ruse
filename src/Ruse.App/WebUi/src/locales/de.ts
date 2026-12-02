@@ -1388,5 +1388,18 @@ export const de: Record<string, string> = {
   "1/8": "1/8",
   "1/16": "1/16",
   "1/8D": "1/8 punktiert",
-  "1/8T": "1/8-Triole"
+  "1/8T": "1/8-Triole",
+  "Capture buffer": "Aufnahmepuffer",
+  "Capture buffer target": "Ziel für den Aufnahmepuffer",
+  "Audio held after capture before routing. Auto uses two capture packets, so a device with 10 ms packets gets about 20 ms; lower values reduce latency but may click.": "Audio, das nach der Aufnahme vor dem Routing gehalten wird. Automatisch nutzt zwei Aufnahmepakete, ein Gerät mit 10-ms-Paketen erhält also etwa 20 ms; kleinere Werte senken die Latenz, können aber knacken.",
+  "Manual capture buffer target": "Manuelles Ziel für den Aufnahmepuffer",
+  "Target in milliseconds (5-60 ms).": "Ziel in Millisekunden (5-60 ms).",
+  "Exclusive safety margin": "Sicherheitsreserve für exklusiv",
+  "Extra buffer above two device periods in exclusive mode (0-10 ms). Zero is the lowest latency and the least tolerant of scheduling delays.": "Zusätzlicher Puffer über zwei Geräteperioden im exklusiven Modus (0-10 ms). Null ist die niedrigste Latenz und die empfindlichste gegenüber Planungsverzögerungen.",
+  "Dropout crossfade": "Überblendung bei Aussetzern",
+  "Fade length used when a buffer starves or is trimmed (2-20 ms). Longer is smoother; shorter recovers faster.": "Überblendlänge bei Pufferunterlauf oder Kürzung (2-20 ms). Länger ist weicher, kürzer erholt sich schneller.",
+  "Estimated internal latency": "Geschätzte interne Latenz",
+  "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "Die geschätzte interne Latenz summiert Aufnahmepuffer, Render-Warteschlange, Ausgangspuffer und Endpunktperiode. Effektlatenz sowie Geräte- und Hardwarezeit sind nicht enthalten.",
+  "Bypassed (direct callback)": "Umgegangen (direkter Callback)",
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "Der direkte Latenzmodus sendet den Graphen direkt an das Gerät, sodass der Ausgangspump-Puffer umgangen wird; Engine-Warteschlange und Geräteperiode gelten weiterhin."
 };

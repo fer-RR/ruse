@@ -16,6 +16,42 @@ public static class AudioEngineConfig
     private static int _outputBufferManualMs;
     private static int _elasticRing;
     private static int _version;
+    private static int _crossfadeMs = 5;
+    private static int _manualCaptureBuffer;
+    private static int _captureBufferMs = 20;
+    private static int _exclusiveSafetyMarginMs = 2;
+
+    /// <summary>Jitter buffer target for live captures, in milliseconds.</summary>
+    public static int CaptureBufferMs
+    {
+        get => Volatile.Read(ref _captureBufferMs);
+        set => Volatile.Write(ref _captureBufferMs, Math.Clamp(value, 5, 60));
+    }
+
+    /// <summary>When true, live captures use <see cref="CaptureBufferMs"/> verbatim.</summary>
+    public static bool ManualCaptureBuffer
+    {
+        get => Volatile.Read(ref _manualCaptureBuffer) != 0;
+        set => Volatile.Write(ref _manualCaptureBuffer, value ? 1 : 0);
+    }
+
+    /// <summary>Extra output cushion above two device periods in exclusive mode.</summary>
+    public static int ExclusiveSafetyMarginMs
+    {
+        get => Volatile.Read(ref _exclusiveSafetyMarginMs);
+        set => Volatile.Write(ref _exclusiveSafetyMarginMs, Math.Clamp(value, 0, 10));
+    }
+
+    /// <summary>Fade applied when a buffer starves, is trimmed or resumes.</summary>
+    public static int CrossfadeMs
+    {
+        get => Volatile.Read(ref _crossfadeMs);
+        set => Volatile.Write(ref _crossfadeMs, Math.Clamp(value, 2, 20));
+    }
+
+    /// <summary>Crossfade length in frames at 48 kHz.</summary>
+    public static int CrossfadeFrames =>
+        Math.Clamp(CrossfadeMs * SampleRate / 1000, 96, 960);
 
     public static bool ElasticRing
     {

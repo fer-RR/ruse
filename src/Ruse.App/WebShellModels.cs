@@ -606,6 +606,7 @@ internal sealed class DiagnosticsDto
     public int OutputsRunning { get; set; }
     public double WorstLatencyMs { get; set; }
     public double EngineBlockMs { get; set; } = 5;
+    public double CaptureBufferMs { get; set; }
     public double OutputTargetMs { get; set; }
     public double OutputBufferedMs { get; set; }
     public double EndpointLatencyMs { get; set; }
@@ -672,6 +673,10 @@ internal sealed class SettingsDto
     public double AudioBlockSizeMs { get; set; } = 5.0;
     public string OutputBufferMode { get; set; } = "balanced";
     public int OutputBufferManualMs { get; set; } = 10;
+    public string CaptureBufferMode { get; set; } = "auto";
+    public int CaptureBufferMs { get; set; } = 20;
+    public int ExclusiveSafetyMarginMs { get; set; } = 2;
+    public int CrossfadeMs { get; set; } = 5;
     public string EngineCushionMode { get; set; } = "auto";
     public int EngineCushionManualMs { get; set; } = 10;
     public bool ElasticRing { get; set; }

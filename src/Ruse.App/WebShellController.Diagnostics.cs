@@ -63,9 +63,11 @@ internal sealed partial class WebShellController
         double worstBacklog = 0;
         long skippedFrames = 0;
         long captureAllocated = 0;
+        double captureBuffer = 0;
         foreach (var source in _graph.Sources)
         {
             worstBacklog = Math.Max(worstBacklog, source.BufferedMs);
+            captureBuffer = Math.Max(captureBuffer, source.CaptureBufferMs);
             skippedFrames += source.SkippedFrames;
             captureAllocated += source.CaptureAllocatedBytes;
         }
@@ -159,6 +161,7 @@ internal sealed partial class WebShellController
         diagnostics.OutputBufferedMs = outputBuffered;
         diagnostics.EndpointLatencyMs = endpointLatency;
         diagnostics.EngineQueueMs = engineQueue;
+        diagnostics.CaptureBufferMs = captureBuffer;
         diagnostics.ShortReadFrames = shortReads;
         diagnostics.OutputUnderruns = outputUnderruns;
         diagnostics.EndpointStarvedFrames = endpointStarved;

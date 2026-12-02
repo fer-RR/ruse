@@ -38,6 +38,10 @@ internal sealed partial class WebShellController
             AudioBlockSizeMs = 7.5,
             OutputBufferMode = "manual",
             OutputBufferManualMs = 15,
+            CaptureBufferMode = "manual",
+            CaptureBufferMs = 30,
+            ExclusiveSafetyMarginMs = 4,
+            CrossfadeMs = 8,
             EngineCushionMode = "manual",
             EngineCushionManualMs = 20,
             ElasticRing = true,
@@ -186,6 +190,10 @@ internal sealed partial class WebShellController
             Math.Abs(appSettingsBack.AudioBlockSizeMs - 7.5) < 0.001 &&
             appSettingsBack.OutputBufferMode == "manual" &&
             appSettingsBack.OutputBufferManualMs == 15 &&
+            appSettingsBack.CaptureBufferMode == "manual" &&
+            appSettingsBack.CaptureBufferMs == 30 &&
+            appSettingsBack.ExclusiveSafetyMarginMs == 4 &&
+            appSettingsBack.CrossfadeMs == 8 &&
             appSettingsBack.EngineCushionMode == "manual" &&
             appSettingsBack.EngineCushionManualMs == 20 &&
             appSettingsBack.ElasticRing);
@@ -212,6 +220,10 @@ internal sealed partial class WebShellController
             AudioBlockSizeMs = 7.5,
             OutputBufferMode = "manual",
             OutputBufferManualMs = 15,
+            CaptureBufferMode = "manual",
+            CaptureBufferMs = 30,
+            ExclusiveSafetyMarginMs = 4,
+            CrossfadeMs = 8,
             EngineCushionMode = "manual",
             EngineCushionManualMs = 20,
             ElasticRing = true,
@@ -239,6 +251,10 @@ internal sealed partial class WebShellController
             Math.Abs(settingsBack.AudioBlockSizeMs - 7.5) < 0.001 &&
             settingsBack.OutputBufferMode == "manual" &&
             settingsBack.OutputBufferManualMs == 15 &&
+            settingsBack.CaptureBufferMode == "manual" &&
+            settingsBack.CaptureBufferMs == 30 &&
+            settingsBack.ExclusiveSafetyMarginMs == 4 &&
+            settingsBack.CrossfadeMs == 8 &&
             settingsBack.EngineCushionMode == "manual" &&
             settingsBack.EngineCushionManualMs == 20 &&
             settingsBack.ElasticRing);

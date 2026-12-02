@@ -1388,5 +1388,18 @@ export const zhCN: Record<string, string> = {
   "1/8": "1/8",
   "1/16": "1/16",
   "1/8D": "附点八分音符",
-  "1/8T": "八分三连音"
+  "1/8T": "八分三连音",
+  "Capture buffer": "采集缓冲",
+  "Capture buffer target": "采集缓冲目标",
+  "Audio held after capture before routing. Auto uses two capture packets, so a device with 10 ms packets gets about 20 ms; lower values reduce latency but may click.": "路由前保留的采集音频。自动使用两个采集数据包，因此 10 ms 数据包的设备约为 20 ms；较小值延迟更低，但可能出现爆音。",
+  "Manual capture buffer target": "手动采集缓冲目标",
+  "Target in milliseconds (5-60 ms).": "目标值（毫秒，5-60 ms）。",
+  "Exclusive safety margin": "独占模式安全余量",
+  "Extra buffer above two device periods in exclusive mode (0-10 ms). Zero is the lowest latency and the least tolerant of scheduling delays.": "独占模式下在两个设备周期之上增加的缓冲（0-10 ms）。0 为最低延迟，对调度延迟最敏感。",
+  "Dropout crossfade": "断流交叉淡化",
+  "Fade length used when a buffer starves or is trimmed (2-20 ms). Longer is smoother; shorter recovers faster.": "缓冲区耗尽或被裁剪时的淡化长度（2-20 ms）。越长越平滑，越短恢复越快。",
+  "Estimated internal latency": "预计内部延迟",
+  "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "预计内部延迟为采集缓冲、渲染队列、输出缓冲和设备周期之和。不包含效果延迟以及设备或硬件时间。",
+  "Bypassed (direct callback)": "绕过（直接回调）",
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "直接低延迟模式会将图直接发送到设备，因此输出泵缓冲会被绕过；引擎队列和设备周期仍然适用。"
 };

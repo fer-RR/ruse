@@ -174,6 +174,18 @@ public sealed class AppSettings
     /// <summary>Manual device buffer size in ms when the profile is manual.</summary>
     public int OutputBufferManualMs { get; set; } = 10;
 
+    /// <summary>Capture jitter buffer profile: auto (two packets) or manual.</summary>
+    public string CaptureBufferMode { get; set; } = "auto";
+
+    /// <summary>Manual capture jitter buffer in ms; auto uses two capture packets.</summary>
+    public int CaptureBufferMs { get; set; } = 20;
+
+    /// <summary>Extra exclusive-output cushion above two device periods, in ms.</summary>
+    public int ExclusiveSafetyMarginMs { get; set; } = 2;
+
+    /// <summary>Crossfade used when a buffer starves, trims or resumes, in ms.</summary>
+    public int CrossfadeMs { get; set; } = 5;
+
     /// <summary>Engine cushion profile: auto (2 blocks) or manual.</summary>
     public string EngineCushionMode { get; set; } = "auto";
 

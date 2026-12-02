@@ -6,7 +6,6 @@ namespace Ruse.App.Audio;
 internal sealed class OutputDriftResampler
 {
     private const int CapacityFrames = 8192;
-    private const int FadeFrames = 240;
     private readonly float[] _buffer = new float[CapacityFrames * 2];
     private int _count;
     private double _position;
@@ -51,7 +50,7 @@ internal sealed class OutputDriftResampler
 
         if (_starved)
         {
-            _fadeInRemaining = FadeFrames;
+            _fadeInRemaining = AudioEngineConfig.CrossfadeFrames;
             _starved = false;
         }
 
@@ -104,7 +103,7 @@ internal sealed class OutputDriftResampler
             int fade = Math.Min(produced, _fadeInRemaining);
             for (int frame = 0; frame < fade; frame++)
             {
-                float t = 1f - ((_fadeInRemaining - frame) / (float)FadeFrames);
+                float t = 1f - ((_fadeInRemaining - frame) / (float)AudioEngineConfig.CrossfadeFrames);
                 int index = frame * channels;
                 output[index] = _lastLeft + ((output[index] - _lastLeft) * t);
                 if (channels > 1)
@@ -119,7 +118,7 @@ internal sealed class OutputDriftResampler
         if (produced < outFrames)
         {
             int missing = outFrames - produced;
-            int fade = Math.Min(missing, FadeFrames);
+            int fade = Math.Min(missing, AudioEngineConfig.CrossfadeFrames);
             float lastLeft = produced > 0 ? output[(produced - 1) * channels] : _lastLeft;
             float lastRight = channels > 1
                 ? (produced > 0 ? output[((produced - 1) * channels) + 1] : _lastRight)

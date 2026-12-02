@@ -7,6 +7,7 @@ namespace Ruse.App.Audio;
 /// </summary>
 public sealed class VariableDelayLine
 {
+    // Independent of the dropout crossfade: a delay edit should settle quickly.
     private const int FadeFrames = 64;
 
     private readonly float[] _buffer;

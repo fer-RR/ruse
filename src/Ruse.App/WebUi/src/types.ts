@@ -481,6 +481,7 @@ export interface DiagnosticInfo {
   outputsRunning: number;
   worstLatencyMs: number;
   engineBlockMs: number;
+  captureBufferMs: number;
   outputTargetMs: number;
   outputBufferedMs: number;
   endpointLatencyMs: number;
@@ -623,6 +624,10 @@ export interface SettingsModel {
   audioBlockSizeMs?: number;
   outputBufferMode?: string;
   outputBufferManualMs?: number;
+  captureBufferMode?: string;
+  captureBufferMs?: number;
+  exclusiveSafetyMarginMs?: number;
+  crossfadeMs?: number;
   engineCushionMode?: string;
   engineCushionManualMs?: number;
   elasticRing?: boolean;

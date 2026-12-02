@@ -1351,6 +1351,10 @@ internal sealed partial class WebShellController
             Math.Abs(_settings.AudioBlockSizeMs - settings.AudioBlockSizeMs) > 0.001 ||
             !string.Equals(_settings.OutputBufferMode, settings.OutputBufferMode, StringComparison.OrdinalIgnoreCase) ||
             _settings.OutputBufferManualMs != settings.OutputBufferManualMs ||
+            !string.Equals(_settings.CaptureBufferMode, settings.CaptureBufferMode, StringComparison.OrdinalIgnoreCase) ||
+            _settings.CaptureBufferMs != settings.CaptureBufferMs ||
+            _settings.ExclusiveSafetyMarginMs != settings.ExclusiveSafetyMarginMs ||
+            _settings.CrossfadeMs != settings.CrossfadeMs ||
             !string.Equals(_settings.EngineCushionMode, settings.EngineCushionMode, StringComparison.OrdinalIgnoreCase) ||
             _settings.EngineCushionManualMs != settings.EngineCushionManualMs ||
             _settings.ElasticRing != settings.ElasticRing;
@@ -1359,6 +1363,12 @@ internal sealed partial class WebShellController
         _settings.AudioBlockSizeMs = Math.Clamp(settings.AudioBlockSizeMs, 2.5, 10.0);
         _settings.OutputBufferMode = settings.OutputBufferMode ?? "balanced";
         _settings.OutputBufferManualMs = Math.Clamp(settings.OutputBufferManualMs, 2, 40);
+        _settings.CaptureBufferMode = string.Equals(
+            settings.CaptureBufferMode, "manual", StringComparison.OrdinalIgnoreCase)
+            ? "manual" : "auto";
+        _settings.CaptureBufferMs = Math.Clamp(settings.CaptureBufferMs, 5, 60);
+        _settings.ExclusiveSafetyMarginMs = Math.Clamp(settings.ExclusiveSafetyMarginMs, 0, 10);
+        _settings.CrossfadeMs = Math.Clamp(settings.CrossfadeMs, 2, 20);
         _settings.EngineCushionMode = settings.EngineCushionMode ?? "auto";
         _settings.EngineCushionManualMs = Math.Clamp(settings.EngineCushionManualMs, 2, 50);
         _settings.ElasticRing = settings.ElasticRing;

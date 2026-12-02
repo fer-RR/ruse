@@ -10,7 +10,6 @@ internal sealed partial class GraphEngine : IDisposable
     {
         public sealed class SourceState : IDisposable
         {
-            private const int StarveFadeFrames = 64;
 
             private readonly SourceNode _source;
             private readonly SourceNode.Subscription _subscription;
@@ -40,10 +39,10 @@ internal sealed partial class GraphEngine : IDisposable
                 {
                     int readFrames = read / Channels;
                     int missingFrames = (_block.Length - read) / Channels;
-                    int fadeFrames = Math.Min(missingFrames, StarveFadeFrames);
+                    int fadeFrames = Math.Min(missingFrames, AudioEngineConfig.CrossfadeFrames);
                     for (int frame = 0; frame < fadeFrames; frame++)
                     {
-                        float fade = 1f - (frame / (float)StarveFadeFrames);
+                        float fade = 1f - (frame / (float)AudioEngineConfig.CrossfadeFrames);
                         int index = (readFrames + frame) * Channels;
                         _block[index] = _lastLeft * fade;
                         _block[index + 1] = _lastRight * fade;
@@ -57,7 +56,7 @@ internal sealed partial class GraphEngine : IDisposable
                 }
                 else if (_starved)
                 {
-                    _fadeInRemaining = StarveFadeFrames;
+                    _fadeInRemaining = AudioEngineConfig.CrossfadeFrames;
                     _starved = false;
                 }
 
@@ -66,7 +65,7 @@ internal sealed partial class GraphEngine : IDisposable
                     int fadeFrames = Math.Min(_block.Length / Channels, _fadeInRemaining);
                     for (int frame = 0; frame < fadeFrames; frame++)
                     {
-                        float fade = 1f - (_fadeInRemaining / (float)StarveFadeFrames);
+                        float fade = 1f - (_fadeInRemaining / (float)AudioEngineConfig.CrossfadeFrames);
                         int index = frame * Channels;
                         _block[index] *= fade;
                         _block[index + 1] *= fade;

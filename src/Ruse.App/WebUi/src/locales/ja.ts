@@ -1388,5 +1388,18 @@ export const ja: Record<string, string> = {
   "1/8": "1/8",
   "1/16": "1/16",
   "1/8D": "付点1/8",
-  "1/8T": "3連1/8"
+  "1/8T": "3連1/8",
+  "Capture buffer": "キャプチャバッファ",
+  "Capture buffer target": "キャプチャバッファの目標",
+  "Audio held after capture before routing. Auto uses two capture packets, so a device with 10 ms packets gets about 20 ms; lower values reduce latency but may click.": "ルーティング前に保持するキャプチャ後の音声です。自動ではキャプチャパケット2個分を使うため、10 msパケットのデバイスでは約20 msになります。小さい値は低遅延ですがクリックが発生することがあります。",
+  "Manual capture buffer target": "キャプチャバッファの手動目標",
+  "Target in milliseconds (5-60 ms).": "目標値（ミリ秒、5〜60 ms）。",
+  "Exclusive safety margin": "排他モードの安全マージン",
+  "Extra buffer above two device periods in exclusive mode (0-10 ms). Zero is the lowest latency and the least tolerant of scheduling delays.": "排他モードでデバイス周期2回分に追加するバッファ（0〜10 ms）。0が最小遅延で、スケジューリング遅延に最も弱くなります。",
+  "Dropout crossfade": "途切れ時のクロスフェード",
+  "Fade length used when a buffer starves or is trimmed (2-20 ms). Longer is smoother; shorter recovers faster.": "バッファ枯渇やトリム時のフェード長（2〜20 ms）。長いほど滑らかで、短いほど早く復帰します。",
+  "Estimated internal latency": "推定内部レイテンシ",
+  "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "推定内部レイテンシはキャプチャバッファ、レンダーキュー、出力バッファ、エンドポイント周期の合計です。エフェクトのレイテンシやデバイス・ハードウェア時間は含みません。",
+  "Bypassed (direct callback)": "バイパス（直接コールバック）",
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "直接低遅延モードはグラフをデバイスへ直接送るため、出力ポンプのバッファはバイパスされます。エンジンキューとデバイス周期は引き続き適用されます。"
 };
