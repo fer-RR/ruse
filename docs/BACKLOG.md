@@ -9,13 +9,19 @@ Keep this short. Nothing is started unless noted.
 - [x] The passcode is never sent in clear: a per-connection nonce is proved
   with PBKDF2-HMAC-SHA256 and constant-time comparison, in both directions.
   Passcodes are not written to the session or preset.
+- [x] Each link encrypts chat frames with direction-specific AES-256-GCM keys
+  derived from the verified proofs and nonce; plaintext or tampered frames
+  close the link.
 - [x] A completed connection writes the real peer address back to the link and
   the session/preset, so the last used IP is restored on launch.
 - [ ] Add per-address backoff after repeated failed passcodes if chat is ever
   exposed beyond a trusted LAN.
 - [ ] Keep the chat accept loop responsive when a peer stalls during the 5 s
   handshake, so one connection cannot hold up the next.
-- [ ] Optional per-link encryption if chat ever leaves the trusted LAN.
+- [ ] Add WAN mode: NAT traversal/relay for chat and voice, instead of relying
+  on manual port forwarding and a public IP.
+- [ ] Encrypt the voice UDP path with its own per-link key; it is still
+  plaintext and must stay behind a VPN/tunnel on the internet.
 
 ## Click/pop audit — 2026-12-01
 

@@ -1008,7 +1008,7 @@ export const ja: Record<string, string> = {
   "Use at least 4 characters for the passcode.": "パスコードは4文字以上にしてください。",
   "Start hosting": "ホストを開始",
   "Join chat": "チャットに参加",
-  "LAN only. Messages are not encrypted.": "LAN専用。メッセージは暗号化されません。",
+  "Direct IP. Messages are encrypted with the passcode.": "直接 IP。メッセージはパスコードで暗号化されます。",
   "Allow Ruse through Windows Firewall.": "WindowsファイアウォールでRuseを許可してください。",
   "Waiting for a peer": "相手を待っています",
   "Connecting...": "接続中...",

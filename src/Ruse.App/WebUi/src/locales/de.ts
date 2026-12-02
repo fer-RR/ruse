@@ -1008,7 +1008,7 @@ export const de: Record<string, string> = {
   "Use at least 4 characters for the passcode.": "Verwende mindestens 4 Zeichen für den Passcode.",
   "Start hosting": "Hosting starten",
   "Join chat": "Chat beitreten",
-  "LAN only. Messages are not encrypted.": "Nur LAN. Nachrichten sind nicht verschlüsselt.",
+  "Direct IP. Messages are encrypted with the passcode.": "Direkte IP. Nachrichten sind mit dem Passcode verschlüsselt.",
   "Allow Ruse through Windows Firewall.": "Erlaube Ruse in der Windows-Firewall.",
   "Waiting for a peer": "Warte auf Gegenstelle",
   "Connecting...": "Verbinde...",

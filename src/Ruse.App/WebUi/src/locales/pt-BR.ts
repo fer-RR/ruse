@@ -1008,7 +1008,7 @@ export const ptBR: Record<string, string> = {
   "Use at least 4 characters for the passcode.": "Use pelo menos 4 caracteres no código de acesso.",
   "Start hosting": "Iniciar hospedagem",
   "Join chat": "Entrar no chat",
-  "LAN only. Messages are not encrypted.": "Apenas LAN. As mensagens não são criptografadas.",
+  "Direct IP. Messages are encrypted with the passcode.": "IP direto. As mensagens são criptografadas com o código de acesso.",
   "Allow Ruse through Windows Firewall.": "Permita o Ruse no Firewall do Windows.",
   "Waiting for a peer": "Aguardando um par",
   "Connecting...": "Conectando...",

@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Ruse.App;
@@ -62,6 +64,35 @@ internal static class ChatSelfTest
                 proof != ChatPasscode.HostProof("test-nonce", passcode));
             Check("the expected proof matches", ChatPasscode.Matches(proof, proof));
             Check("a wrong proof does not match", !ChatPasscode.Matches(proof, "wrong"));
+
+            string hostProof = ChatPasscode.HostProof("test-nonce", passcode);
+            using (var sender = ChatCipher.Create(proof, hostProof, "test-nonce", host: false))
+            using (var receiver = ChatCipher.Create(proof, hostProof, "test-nonce", host: true))
+            {
+                byte[] plain = Encoding.UTF8.GetBytes("encrypted hello");
+                byte[] sealedFrame = sender.Encrypt(plain);
+                Check("encrypted frames decrypt on the peer",
+                    receiver.Decrypt(sealedFrame).SequenceEqual(plain));
+            }
+
+            using (var sender = ChatCipher.Create(proof, hostProof, "test-nonce", host: false))
+            using (var receiver = ChatCipher.Create(proof, hostProof, "test-nonce", host: true))
+            {
+                byte[] plain = Encoding.UTF8.GetBytes("encrypted hello");
+                byte[] tampered = sender.Encrypt(plain);
+                tampered[^1] ^= 1;
+                bool tamperRejected = false;
+                try
+                {
+                    receiver.Decrypt(tampered);
+                }
+                catch (CryptographicException)
+                {
+                    tamperRejected = true;
+                }
+
+                Check("tampered frames are rejected", tamperRejected);
+            }
 
             host.Host("Host", 0, loopbackOnly: true, passcode, "host-node");
             ChatStateDto hostState = WaitFor(
@@ -186,6 +217,54 @@ internal static class ChatSelfTest
                 fakeState.Error?.Contains("verified", StringComparison.OrdinalIgnoreCase) == true);
             fakeListener.Stop();
             fakeHost.Wait(TimeSpan.FromSeconds(5));
+
+            using var plainListener = new TcpListener(IPAddress.Loopback, 0);
+            plainListener.Start();
+            int plainPort = ((IPEndPoint)plainListener.LocalEndpoint).Port;
+            Task plainHost = Task.Run(async () =>
+            {
+                try
+                {
+                    using TcpClient client = await plainListener.AcceptTcpClientAsync();
+                    using NetworkStream stream = client.GetStream();
+                    await WriteTestFrameAsync(stream, new
+                    {
+                        type = "challenge",
+                        protocol = ChatService.ProtocolVersion,
+                        nonce = "plain-nonce",
+                    });
+                    using JsonDocument hello = await ReadTestFrameAsync(stream);
+                    await WriteTestFrameAsync(stream, new
+                    {
+                        type = "welcome",
+                        protocol = ChatService.ProtocolVersion,
+                        name = "Plain host",
+                        proof = ChatPasscode.HostProof("plain-nonce", passcode),
+                    });
+                    await WriteTestFrameAsync(stream, new
+                    {
+                        type = "message",
+                        id = "plain-1",
+                        text = "plaintext should not arrive",
+                        sentAt = "2026-12-02T00:00:00Z",
+                    });
+                }
+                catch
+                {
+                    // The guest rejects the plaintext frame and closes.
+                }
+            });
+
+            using var plainGuest = new ChatService();
+            plainGuest.Join("Plain guest", "127.0.0.1", plainPort, passcode);
+            ChatStateDto plainState = WaitFor(
+                plainGuest, state => !state.Active && state.Error != null, "plaintext rejection");
+            Check("a plaintext frame after the handshake is rejected",
+                plainState.Error?.Contains("authentication", StringComparison.OrdinalIgnoreCase) == true);
+            Check("the plaintext frame is not delivered",
+                plainState.Messages.All(message => message.Text != "plaintext should not arrive"));
+            plainListener.Stop();
+            plainHost.Wait(TimeSpan.FromSeconds(5));
         }
         catch (Exception ex)
         {

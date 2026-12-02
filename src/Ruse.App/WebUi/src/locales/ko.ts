@@ -1008,7 +1008,7 @@ export const ko: Record<string, string> = {
   "Use at least 4 characters for the passcode.": "패스코드는 4자 이상이어야 합니다.",
   "Start hosting": "호스팅 시작",
   "Join chat": "채팅 참가",
-  "LAN only. Messages are not encrypted.": "LAN 전용. 메시지는 암호화되지 않습니다.",
+  "Direct IP. Messages are encrypted with the passcode.": "직접 IP. 메시지는 패스코드로 암호화됩니다.",
   "Allow Ruse through Windows Firewall.": "Windows 방화벽에서 Ruse를 허용하세요.",
   "Waiting for a peer": "상대를 기다리는 중",
   "Connecting...": "연결 중...",

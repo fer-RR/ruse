@@ -11,15 +11,15 @@ namespace Ruse.App;
 
 /// <summary>
 /// Small LAN text chat. It is deliberately separate from the PCM transport:
-/// one TCP peer and length-prefixed JSON frames. Messages are plain text and
-/// are never encrypted. The host sets a passcode and a peer must prove it
-/// knows that passcode before the first message is accepted.
+/// one TCP peer and length-prefixed JSON frames. The host sets a passcode and
+/// a peer must prove it knows that passcode; every frame after the handshake
+/// is then encrypted with a per-link AES-GCM key.
 /// </summary>
 internal sealed class ChatService : IDisposable
 {
     public const int DefaultPort = NetworkPcm.DefaultChatPort;
 
-    internal const int ProtocolVersion = 3;
+    internal const int ProtocolVersion = 4;
     private const int MaxFrameBytes = 64 * 1024;
     private const int MaxTextLength = 4000;
     private const int MaxHistory = 200;
@@ -37,6 +37,7 @@ internal sealed class ChatService : IDisposable
     private TcpListener? _listener;
     private TcpClient? _client;
     private NetworkStream? _stream;
+    private ChatCipher? _cipher;
     private bool _active;
     private bool _hosting;
     private bool _connected;
@@ -210,17 +211,19 @@ internal sealed class ChatService : IDisposable
         }
 
         NetworkStream stream;
+        ChatCipher cipher;
         CancellationToken token;
         ChatMessageDto message;
         int generation;
         lock (_gate)
         {
-            if (!_connected || _stream == null || _cts == null)
+            if (!_connected || _stream == null || _cts == null || _cipher == null)
             {
                 return "Not connected.";
             }
 
             stream = _stream;
+            cipher = _cipher;
             token = _cts.Token;
             generation = _generation;
             message = new ChatMessageDto
@@ -242,7 +245,7 @@ internal sealed class ChatService : IDisposable
             Text = message.Text,
             SentAt = message.SentAt,
         };
-        _ = SendFrameAsync(stream, frame, generation, token);
+        _ = SendFrameAsync(stream, frame, cipher, generation, token);
         return null;
     }
 
@@ -335,9 +338,9 @@ internal sealed class ChatService : IDisposable
                 Type = "challenge",
                 Protocol = ProtocolVersion,
                 Nonce = nonce,
-            }, handshake.Token);
+            }, handshake.Token, null);
 
-            ChatFrame hello = await ReadFrameAsync(stream, handshake.Token);
+            ChatFrame hello = await ReadFrameAsync(stream, null, handshake.Token);
             if (hello.Type != "hello" || hello.Protocol != ProtocolVersion)
             {
                 await RejectHostAsync(stream, "The peer sent an invalid handshake.", generation, client, handshake.Token);
@@ -355,17 +358,13 @@ internal sealed class ChatService : IDisposable
 
             string peerName = NormalizeName(hello.Name, "Peer");
             string peerAddress = RemoteAddress(client);
+            string hostProof = ChatPasscode.HostProof(nonce, passcode);
             lock (_gate)
             {
                 if (generation != _generation)
                 {
                     return;
                 }
-
-                _peerName = peerName;
-                _peerAddress = peerAddress;
-                _connected = true;
-                _error = null;
             }
 
             await WriteFrameAsync(stream, new ChatFrame
@@ -373,11 +372,27 @@ internal sealed class ChatService : IDisposable
                 Type = "welcome",
                 Protocol = ProtocolVersion,
                 Name = localName,
-                Proof = ChatPasscode.HostProof(nonce, passcode),
-            }, handshake.Token);
+                Proof = hostProof,
+            }, handshake.Token, null);
+
+            ChatCipher cipher = ChatCipher.Create(hello.Proof, hostProof, nonce, host: true);
+            lock (_gate)
+            {
+                if (generation != _generation)
+                {
+                    cipher.Dispose();
+                    return;
+                }
+
+                _peerName = peerName;
+                _peerAddress = peerAddress;
+                _cipher = cipher;
+                _connected = true;
+                _error = null;
+            }
 
             Notify();
-            await RunSessionAsync(client, stream, generation, token);
+            await RunSessionAsync(client, stream, cipher, generation, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -399,7 +414,7 @@ internal sealed class ChatService : IDisposable
             {
                 Type = "error",
                 Message = reason,
-            }, token);
+            }, token, null);
         }
         catch (Exception)
         {
@@ -444,7 +459,7 @@ internal sealed class ChatService : IDisposable
 
             using var handshake = CancellationTokenSource.CreateLinkedTokenSource(token);
             handshake.CancelAfter(HandshakeTimeout);
-            ChatFrame challenge = await ReadFrameAsync(stream, handshake.Token);
+            ChatFrame challenge = await ReadFrameAsync(stream, null, handshake.Token);
             if (challenge.Type == "error")
             {
                 throw new ChatException(RemoteError(challenge.Message, "The host rejected the connection."));
@@ -457,42 +472,47 @@ internal sealed class ChatService : IDisposable
             }
 
             string nonce = challenge.Nonce;
+            string clientProof = ChatPasscode.ClientProof(nonce, passcode);
             await WriteFrameAsync(stream, new ChatFrame
             {
                 Type = "hello",
                 Protocol = ProtocolVersion,
                 Name = localName,
-                Proof = ChatPasscode.ClientProof(nonce, passcode),
-            }, handshake.Token);
+                Proof = clientProof,
+            }, handshake.Token, null);
 
-            ChatFrame welcome = await ReadFrameAsync(stream, handshake.Token);
+            ChatFrame welcome = await ReadFrameAsync(stream, null, handshake.Token);
             if (welcome.Type == "error")
             {
                 throw new ChatException(RemoteError(welcome.Message, "The host rejected the connection."));
             }
 
+            string hostProof = ChatPasscode.HostProof(nonce, passcode);
             if (welcome.Type != "welcome" || welcome.Protocol != ProtocolVersion ||
-                !ChatPasscode.Matches(ChatPasscode.HostProof(nonce, passcode), welcome.Proof))
+                !ChatPasscode.Matches(hostProof, welcome.Proof))
             {
                 throw new ChatException("The host could not be verified.");
             }
 
             string peerAddress = RemoteAddress(client) is { Length: > 0 } remote ? remote : address;
+            ChatCipher cipher = ChatCipher.Create(clientProof, welcome.Proof, nonce, host: false);
             lock (_gate)
             {
                 if (generation != _generation)
                 {
+                    cipher.Dispose();
                     return;
                 }
 
                 _peerName = NormalizeName(welcome.Name, "Host");
                 _peerAddress = peerAddress;
+                _cipher = cipher;
                 _connected = true;
                 _error = null;
             }
 
             Notify();
-            await RunSessionAsync(client, stream, generation, token);
+            await RunSessionAsync(client, stream, cipher, generation, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -523,7 +543,8 @@ internal sealed class ChatService : IDisposable
     }
 
     private async Task RunSessionAsync(
-        TcpClient client, NetworkStream stream, int generation, CancellationToken token)
+        TcpClient client, NetworkStream stream, ChatCipher cipher,
+        int generation, CancellationToken token)
     {
         string? error = null;
         const double refillPerSecond = 20;
@@ -534,7 +555,7 @@ internal sealed class ChatService : IDisposable
         {
             while (!token.IsCancellationRequested)
             {
-                ChatFrame frame = await ReadFrameAsync(stream, token);
+                ChatFrame frame = await ReadFrameAsync(stream, cipher, token);
                 switch (frame.Type)
                 {
                     case "message":
@@ -555,7 +576,8 @@ internal sealed class ChatService : IDisposable
                         AddIncoming(frame);
                         break;
                     case "ping":
-                        await WriteFrameAsync(stream, new ChatFrame { Type = "pong" }, token);
+                        await WriteFrameAsync(
+                            stream, new ChatFrame { Type = "pong" }, token, cipher);
                         break;
                 }
             }
@@ -566,6 +588,10 @@ internal sealed class ChatService : IDisposable
         catch (EndOfStreamException)
         {
         }
+        catch (CryptographicException)
+        {
+            error = "The encrypted chat session failed authentication.";
+        }
         catch (Exception)
         {
             error = "The chat connection was lost.";
@@ -573,6 +599,7 @@ internal sealed class ChatService : IDisposable
         finally
         {
             CloseConnection(generation, client, stream, error);
+            DisposeCipher(cipher);
         }
     }
 
@@ -611,11 +638,12 @@ internal sealed class ChatService : IDisposable
     }
 
     private async Task SendFrameAsync(
-        NetworkStream stream, ChatFrame frame, int generation, CancellationToken token)
+        NetworkStream stream, ChatFrame frame, ChatCipher cipher,
+        int generation, CancellationToken token)
     {
         try
         {
-            await WriteFrameAsync(stream, frame, token);
+            await WriteFrameAsync(stream, frame, token, cipher);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -660,6 +688,7 @@ internal sealed class ChatService : IDisposable
                     changed = true;
                 }
 
+                _cipher = null;
                 _client = null;
                 _stream = null;
                 _connected = false;
@@ -712,6 +741,7 @@ internal sealed class ChatService : IDisposable
             _listener = null;
             _client = null;
             _stream = null;
+            _cipher = null;
             _cts = null;
             _active = false;
             _hosting = false;
@@ -757,6 +787,7 @@ internal sealed class ChatService : IDisposable
             _listener = null;
             _client = null;
             _stream = null;
+            _cipher = null;
             _cts = null;
             _active = false;
             _hosting = false;
@@ -790,6 +821,26 @@ internal sealed class ChatService : IDisposable
         }
 
         client?.Dispose();
+    }
+
+    private void DisposeCipher(ChatCipher? cipher)
+    {
+        if (cipher == null)
+        {
+            return;
+        }
+
+        // A write may still hold the gate while the socket unwinds. Wait for
+        // it before zeroing the AES keys.
+        _writeGate.Wait();
+        try
+        {
+            cipher.Dispose();
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
     }
 
     private void AddMessageLocked(ChatMessageDto message)
@@ -843,29 +894,41 @@ internal sealed class ChatService : IDisposable
         }
     }
 
-    private static async Task<ChatFrame> ReadFrameAsync(NetworkStream stream, CancellationToken token)
+    private static async Task<ChatFrame> ReadFrameAsync(
+        NetworkStream stream, ChatCipher? cipher, CancellationToken token)
     {
         var header = new byte[4];
         await stream.ReadExactlyAsync(header, token);
         int length = BinaryPrimitives.ReadInt32BigEndian(header);
-        if (length <= 0 || length > MaxFrameBytes)
+        if (length <= 0 || length > MaxFrameBytes + ChatCipher.TagBytes)
         {
             throw new InvalidDataException("Invalid chat frame length.");
         }
 
         var payload = new byte[length];
         await stream.ReadExactlyAsync(payload, token);
+        if (cipher != null)
+        {
+            payload = cipher.Decrypt(payload);
+        }
+
         return JsonSerializer.Deserialize<ChatFrame>(payload, Json)
                ?? throw new InvalidDataException("Empty chat frame.");
     }
 
     private async Task WriteFrameAsync(
-        NetworkStream stream, ChatFrame frame, CancellationToken token)
+        NetworkStream stream, ChatFrame frame, CancellationToken token,
+        ChatCipher? cipher)
     {
         byte[] payload = JsonSerializer.SerializeToUtf8Bytes(frame, Json);
         if (payload.Length > MaxFrameBytes)
         {
             throw new InvalidDataException("Chat frame is too large.");
+        }
+
+        if (cipher != null)
+        {
+            payload = cipher.Encrypt(payload);
         }
 
         var header = new byte[4];

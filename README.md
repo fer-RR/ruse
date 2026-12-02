@@ -229,7 +229,7 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 - [Control API](docs/CONTROL-API.md)
 - [Privacy](PRIVACY.md)
 - [Code signing policy](docs/CODE-SIGNING.md)
-- [Release notes](docs/RELEASE-0.9.30.md)
+- [Release notes](docs/RELEASE-0.9.31.md)
 - [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 ## Contributing

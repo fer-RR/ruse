@@ -1008,7 +1008,7 @@ export const fr: Record<string, string> = {
   "Use at least 4 characters for the passcode.": "Utilisez au moins 4 caractères pour le code d'accès.",
   "Start hosting": "Démarrer l’hébergement",
   "Join chat": "Rejoindre le chat",
-  "LAN only. Messages are not encrypted.": "LAN uniquement. Les messages ne sont pas chiffrés.",
+  "Direct IP. Messages are encrypted with the passcode.": "IP directe. Les messages sont chiffrés avec le code d’accès.",
   "Allow Ruse through Windows Firewall.": "Autorisez Ruse dans le pare-feu Windows.",
   "Waiting for a peer": "En attente d’un pair",
   "Connecting...": "Connexion...",

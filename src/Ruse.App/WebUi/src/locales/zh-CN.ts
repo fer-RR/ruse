@@ -1008,7 +1008,7 @@ export const zhCN: Record<string, string> = {
   "Use at least 4 characters for the passcode.": "通行码至少需要 4 个字符。",
   "Start hosting": "开始托管",
   "Join chat": "加入聊天",
-  "LAN only. Messages are not encrypted.": "仅限局域网。消息未加密。",
+  "Direct IP. Messages are encrypted with the passcode.": "直连 IP。消息使用通行码加密。",
   "Allow Ruse through Windows Firewall.": "允许 Ruse 通过 Windows 防火墙。",
   "Waiting for a peer": "等待对方加入",
   "Connecting...": "正在连接...",
