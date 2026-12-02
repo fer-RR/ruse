@@ -66,6 +66,9 @@ internal sealed partial class WebShellController
     private const int MaxRecordedMidiNotes = 20000;
     private const int MaxRecordedMidiEvents = 20000;
     private const int MidiControllerThrottleMs = 8;
+    private const int TimelineGainEditCoalesceMs = 500;
+    private string? _timelineGainEditTrackId;
+    private long _timelineGainEditTicks;
     private bool _timelineBounceActive;
     private int _offlinePrepareCount;
 
@@ -93,6 +96,23 @@ internal sealed partial class WebShellController
 
         _timeline = new TimelineService();
         _timeline.SetHistoryLimits(_timelineUndoSteps, _timelineUndoBytes);
+        _timeline.DecodedAudioBudgetBytes = TimelineAudioBudgetBytes();
+        _timeline.HistoryTrimmed = () =>
+        {
+            try
+            {
+                _window.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!_disposed)
+                    {
+                        PruneGeneratedTimelineFiles();
+                    }
+                }));
+            }
+            catch
+            {
+            }
+        };
         _timeline.ApplyAutomation = ApplyTimelineAutomation;
         _timeline.ApplyGeneratorGate = ApplyGeneratorGate;
         _timeline.SendTimelineMidi = ApplyTimelineMidi;
@@ -406,10 +426,39 @@ internal sealed partial class WebShellController
             return;
         }
 
-        if (_timeline.UpdateTrack(trackId, gain, muted, solo))
+        var track = _timeline.Project.Tracks.FirstOrDefault(item =>
+            string.Equals(item.Id, trackId, StringComparison.Ordinal));
+        bool gainOnly = track != null && track.Muted == muted && track.Solo == solo;
+        long now = Environment.TickCount64;
+        bool coalesce = gainOnly &&
+            string.Equals(_timelineGainEditTrackId, trackId, StringComparison.Ordinal) &&
+            now - _timelineGainEditTicks < TimelineGainEditCoalesceMs;
+        if (!_timeline.UpdateTrack(trackId, gain, muted, solo, remember: !coalesce))
         {
-            PublishTimeline(false);
+            return;
         }
+
+        if (gainOnly)
+        {
+            _timelineGainEditTrackId = trackId;
+            _timelineGainEditTicks = now;
+        }
+        else
+        {
+            _timelineGainEditTrackId = null;
+        }
+
+        var updated = _timeline.Project.Tracks.FirstOrDefault(item =>
+            string.Equals(item.Id, trackId, StringComparison.Ordinal));
+        Post("timeline-track", new
+        {
+            trackId,
+            gain = updated?.Gain ?? Math.Clamp(gain, 0f, 2f),
+            muted = updated?.Muted ?? muted,
+            solo = updated?.Solo ?? solo,
+            canUndo = _timeline.CanUndo,
+            canRedo = _timeline.CanRedo,
+        });
     }
 
     private void UpdateTimelineClip(BridgeMessage message)

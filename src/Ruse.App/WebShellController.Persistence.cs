@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using NAudio.CoreAudioApi;
+using NAudio.Wave;
 using Ruse.App.Audio;
 using Ruse.App.Diagnostics;
 
@@ -495,6 +496,20 @@ internal sealed partial class WebShellController
         }
 
         preset = validation.Preset;
+        if (!insert && preset.Timeline != null)
+        {
+            long audioBudget = TimelineAudioBudgetBytes();
+            long audioEstimate = EstimateTimelineAudioBytes(preset.Timeline);
+            if (audioBudget > 0 && audioEstimate > audioBudget)
+            {
+                ShowError(
+                    $"This project needs about {TranscriptionModels.FormatSize(audioEstimate)} " +
+                    $"of decoded audio, but only {TranscriptionModels.FormatSize(audioBudget)} " +
+                    "is safe to use right now. Close other applications or load a smaller project.");
+                return false;
+            }
+        }
+
         if (insert)
         {
             bool collision = preset.Sources.Any(item => _nodes.ContainsKey(item.Id)) ||
@@ -963,7 +978,19 @@ internal sealed partial class WebShellController
         {
             EnsureTimeline();
             RemapPresetTimelineNodeIds(preset.Timeline, restoredModifierIds);
-            _timeline!.LoadProject(preset.Timeline);
+            long audioBudget = TimelineAudioBudgetBytes();
+            _timeline!.DecodedAudioBudgetBytes = audioBudget;
+            try
+            {
+                _timeline.LoadProject(preset.Timeline);
+            }
+            catch (InvalidOperationException ex) when (
+                ex.Message.Contains("decoded audio memory", StringComparison.Ordinal))
+            {
+                ShowError(ex.Message);
+                return false;
+            }
+
             PruneGeneratedTimelineFiles();
             var claimedSources = new HashSet<string>(StringComparer.Ordinal);
             foreach (var track in _timeline.Project.Tracks)
@@ -2302,5 +2329,72 @@ internal sealed partial class WebShellController
         }
 
         return string.IsNullOrWhiteSpace(name) ? "transcript" : name.Trim();
+    }
+
+    private static long TimelineAudioBudgetBytes()
+    {
+        long available = SystemMemory.AvailablePhysicalBytes;
+        if (available <= 0)
+        {
+            return 0;
+        }
+
+        const long step = 128L * 1024 * 1024;
+        return Math.Clamp(
+            (available / 2) / step * step,
+            step,
+            16L * 1024 * 1024 * 1024);
+    }
+
+    private static long EstimateTimelineAudioBytes(TimelineProject? project)
+    {
+        if (project == null)
+        {
+            return 0;
+        }
+
+        long maxFrames = AudioEngineConfig.SampleRate * 60L * 10L;
+        long total = 0;
+        var countedArrays = new HashSet<float[]>();
+        var countedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var track in project.Tracks)
+        {
+            foreach (var clip in track.Clips)
+            {
+                if (clip.Audio != null)
+                {
+                    if (countedArrays.Add(clip.Audio))
+                    {
+                        total += (long)clip.Audio.Length * sizeof(float);
+                    }
+
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(clip.SourcePath) ||
+                    !TrustedPath.IsLocalFile(clip.SourcePath) ||
+                    !countedPaths.Add(clip.SourcePath))
+                {
+                    continue;
+                }
+
+                long frames;
+                try
+                {
+                    using var reader = new AudioFileReader(clip.SourcePath);
+                    frames = (long)Math.Round(
+                        reader.TotalTime.TotalSeconds * AudioEngineConfig.SampleRate);
+                }
+                catch
+                {
+                    frames = Math.Max(0, clip.SourceOffsetSamples + clip.LengthSamples);
+                }
+
+                frames = Math.Clamp(frames, 0, maxFrames);
+                total += frames * 2 * sizeof(float);
+            }
+        }
+
+        return total;
     }
 }

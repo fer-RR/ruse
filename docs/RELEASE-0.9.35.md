@@ -57,6 +57,21 @@ measurement plan.
   per-clip MIDI cap and fully decoded audio (about 23 MB per stereo minute at
   48 kHz float). Streaming long files from disk remains a backlog item.
 
+## Memory safeguards
+
+- Timeline undo limits are recalculated from available RAM every ten seconds
+  (1/8 of free memory, clamped to 64-512 MB, with 25 or 50 steps). Dropping
+  steps is immediate, and generated audio files that only the dropped history
+  referenced are pruned instead of leaking on disk.
+- Loading a project estimates its decoded-audio size first and refuses a load
+  that would need more than half of the currently available memory, with a
+  clear message. The decode path also enforces the budget exactly.
+- Adding an audio clip checks the live decoded-audio budget; duplicating a clip
+  that already shares its samples remains cheap.
+- Offline bounce reuses the in-memory audio arrays from its snapshot and skips
+  peak computation, so bouncing no longer decodes the whole song a second time.
+- On startup, stale files under `%TEMP%\Ruse` older than one day are removed.
+
 ## Validation
 
 - Debug build: 0 warnings, 0 errors.

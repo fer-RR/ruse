@@ -90,8 +90,11 @@ public sealed partial class TimelineService : IDisposable
     public Action<TimelineTrack, float[], int>? TrackProcessor { get; set; }
     public Action<float[], int>? MasterProcessor { get; set; }
     public double BounceTailSeconds { get; set; } = 2.0;
+    public Action? HistoryTrimmed { get; set; }
 
-    public void LoadProject(TimelineProject? project)
+    public long DecodedAudioBudgetBytes { get; set; }
+
+    public void LoadProject(TimelineProject? project, bool loadPeaks = true)
     {
         project ??= new TimelineProject();
         project.Tracks ??= new();
@@ -171,9 +174,13 @@ public sealed partial class TimelineService : IDisposable
         // A saved project can reference the same file from many clips (loops,
         // duplicated sections, restored duplicates). Decode each file once and
         // share the sample and peak arrays instead of multiplying both memory
-        // and load time by the clip count.
+        // and load time by the clip count. In-memory snapshots already carry
+        // their audio, so reuse it instead of reading the same files again.
         var audioCache = new Dictionary<string, (float[] Audio, float[] Peaks)>(
             StringComparer.OrdinalIgnoreCase);
+        var peakCache = new Dictionary<float[], float[]>();
+        var countedAudio = new HashSet<float[]>();
+        long decodedBytes = 0;
         foreach (var track in project.Tracks)
         {
             var audio = new float[]?[track.Clips.Count];
@@ -182,25 +189,47 @@ public sealed partial class TimelineService : IDisposable
                 var clip = track.Clips[i];
                 try
                 {
+                    if (clip.Audio != null)
+                    {
+                        CountAudio(clip.Audio);
+                        audio[i] = clip.Audio;
+                        if (loadPeaks && clip.Peaks.Length == 0)
+                        {
+                            clip.Peaks = PeaksFor(clip.Audio);
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(clip.SourcePath))
+                        {
+                            audioCache[clip.SourcePath] = (clip.Audio, clip.Peaks);
+                        }
+
+                        continue;
+                    }
+
                     if (TrustedPath.IsLocalFile(clip.SourcePath) && File.Exists(clip.SourcePath))
                     {
                         if (!audioCache.TryGetValue(clip.SourcePath, out var shared))
                         {
                             float[] samples = LoadClip(clip.SourcePath);
-                            shared = (samples, ComputePeaks(samples));
+                            CountAudio(samples);
+                            shared = (samples, loadPeaks ? PeaksFor(samples) : Array.Empty<float>());
                             audioCache[clip.SourcePath] = shared;
                         }
 
                         audio[i] = shared.Audio;
-                        if (clip.Peaks.Length == 0)
+                        if (loadPeaks && clip.Peaks.Length == 0)
                         {
-                            clip.Peaks = shared.Peaks;
+                            clip.Peaks = shared.Peaks.Length > 0 ? shared.Peaks : PeaksFor(shared.Audio);
                         }
                     }
                     else
                     {
                         audio[i] = null;
                     }
+                }
+                catch (TimelineAudioBudgetException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
@@ -210,6 +239,33 @@ public sealed partial class TimelineService : IDisposable
             }
 
             loaded.Add((track, audio));
+        }
+
+        float[] PeaksFor(float[] samples)
+        {
+            if (!peakCache.TryGetValue(samples, out var peaks))
+            {
+                peaks = ComputePeaks(samples);
+                peakCache[samples] = peaks;
+            }
+
+            return peaks;
+        }
+
+        void CountAudio(float[] samples)
+        {
+            if (!countedAudio.Add(samples))
+            {
+                return;
+            }
+
+            long bytes = (long)samples.Length * sizeof(float);
+            if (DecodedAudioBudgetBytes > 0 && decodedBytes + bytes > DecodedAudioBudgetBytes)
+            {
+                throw new TimelineAudioBudgetException();
+            }
+
+            decodedBytes += bytes;
         }
 
         lock (_gate)
@@ -380,6 +436,13 @@ public sealed partial class TimelineService : IDisposable
                 return false;
             }
 
+            if (!FitsDecodedAudioBudget(audio))
+            {
+                error = "This clip would exceed the safe memory budget for decoded audio. " +
+                    "Remove some audio tracks or close other applications first.";
+                return false;
+            }
+
             Remember();
             long start = startSample.HasValue ? Math.Max(0, startSample.Value) : 0;
             if (!startSample.HasValue)
@@ -407,7 +470,35 @@ public sealed partial class TimelineService : IDisposable
         return true;
     }
 
-    public bool UpdateTrack(string trackId, float gain, bool muted, bool solo)
+    private bool FitsDecodedAudioBudget(float[] audio)
+    {
+        if (DecodedAudioBudgetBytes <= 0)
+        {
+            return true;
+        }
+
+        var live = new HashSet<float[]>();
+        long bytes = 0;
+        foreach (var track in _project.Tracks)
+        {
+            foreach (var clip in track.Clips)
+            {
+                if (clip.Audio != null && live.Add(clip.Audio))
+                {
+                    bytes += (long)clip.Audio.Length * sizeof(float);
+                }
+            }
+        }
+
+        if (live.Contains(audio))
+        {
+            return true;
+        }
+
+        return bytes + (long)audio.Length * sizeof(float) <= DecodedAudioBudgetBytes;
+    }
+
+    public bool UpdateTrack(string trackId, float gain, bool muted, bool solo, bool remember = true)
     {
         lock (_gate)
         {
@@ -422,7 +513,11 @@ public sealed partial class TimelineService : IDisposable
                 return true;
             }
 
-            Remember();
+            if (remember)
+            {
+                Remember();
+            }
+
             playback.Track.Gain = nextGain;
             playback.Track.Muted = muted;
             playback.Track.Solo = solo;
@@ -1932,14 +2027,17 @@ public sealed partial class TimelineService : IDisposable
 
     private void TrimHistory()
     {
+        bool removed = false;
         while (_undoHistory.Count > _maxUndoSteps)
         {
             RemoveOldest(_undoHistory);
+            removed = true;
         }
 
         while (_redoHistory.Count > _maxUndoSteps)
         {
             RemoveOldest(_redoHistory);
+            removed = true;
         }
 
         while (_historyMetadataBytes + HistoryExtraArrayBytes() > _maxUndoBytes &&
@@ -1947,6 +2045,18 @@ public sealed partial class TimelineService : IDisposable
         {
             if (_undoHistory.Count > 0) RemoveOldest(_undoHistory);
             else RemoveOldest(_redoHistory);
+            removed = true;
+        }
+
+        if (removed)
+        {
+            try
+            {
+                HistoryTrimmed?.Invoke();
+            }
+            catch
+            {
+            }
         }
     }
 
@@ -2875,6 +2985,15 @@ public sealed partial class TimelineService : IDisposable
         {
             _playing = false;
             _tracks.Clear();
+        }
+    }
+
+    private sealed class TimelineAudioBudgetException : InvalidOperationException
+    {
+        public TimelineAudioBudgetException()
+            : base("The project needs more decoded audio memory than is safe to use right now. " +
+                   "Close other applications or load a smaller project.")
+        {
         }
     }
 

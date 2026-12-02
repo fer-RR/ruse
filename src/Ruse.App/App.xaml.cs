@@ -151,6 +151,11 @@ public partial class App : Application
             return;
         }
 
+        if (!headless)
+        {
+            TempStorage.CleanupStale();
+        }
+
         if (e.Args.Contains("--gpu", StringComparer.OrdinalIgnoreCase))
         {
             ModelRuntime.UseGpu = true;

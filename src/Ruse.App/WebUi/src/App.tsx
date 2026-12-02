@@ -757,6 +757,43 @@ export default function App() {
         });
         break;
       }
+      case 'timeline-track': {
+        const update = payload as {
+          trackId: string;
+          gain: number;
+          muted: boolean;
+          solo: boolean;
+          canUndo?: boolean;
+          canRedo?: boolean;
+        };
+        setTimeline(current => {
+          const index = current.project.tracks.findIndex(track => track.id === update.trackId);
+          if (index < 0) return current;
+          const track = current.project.tracks[index];
+          const canUndo = update.canUndo ?? current.canUndo;
+          const canRedo = update.canRedo ?? current.canRedo;
+          if (track.gain === update.gain && track.muted === update.muted &&
+              track.solo === update.solo && current.canUndo === canUndo &&
+              current.canRedo === canRedo) {
+            return current;
+          }
+
+          const tracks = current.project.tracks.slice();
+          tracks[index] = {
+            ...track,
+            gain: update.gain,
+            muted: update.muted,
+            solo: update.solo,
+          };
+          return {
+            ...current,
+            canUndo,
+            canRedo,
+            project: { ...current.project, tracks },
+          };
+        });
+        break;
+      }
       case 'timeline-playhead': {
         const update = payload as { playheadSample: number; playing: boolean };
         publishTimelinePlayhead(update.playheadSample);

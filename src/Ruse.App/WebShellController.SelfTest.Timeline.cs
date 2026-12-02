@@ -168,6 +168,78 @@ internal sealed partial class WebShellController
                 run.Check("timeline history ignores live audio",
                     liveHistoryKept && undoRestoresGain);
             }
+
+            {
+                var inlineProject = new TimelineProject();
+                var inlineTrack = new TimelineTrack
+                {
+                    Id = "inline-audio",
+                    Name = "Inline audio",
+                };
+                var inlineAudio = new float[24000 * 2];
+                inlineTrack.Clips.Add(new TimelineClip
+                {
+                    Id = "inline-audio-clip",
+                    Name = "Inline audio clip",
+                    StartSample = 0,
+                    LengthSamples = 24000,
+                    Audio = inlineAudio,
+                });
+                inlineProject.Tracks.Add(inlineTrack);
+                var inlineTimeline = new TimelineService();
+                inlineTimeline.LoadProject(inlineProject, loadPeaks: false);
+                bool reusedInline = ReferenceEquals(
+                    inlineTimeline.Project.Tracks[0].Clips[0].Audio, inlineAudio);
+
+                var budgetTimeline = new TimelineService { DecodedAudioBudgetBytes = 1 };
+                var budgetProject = new TimelineProject();
+                var budgetTrack = new TimelineTrack
+                {
+                    Id = "budget-audio",
+                    Name = "Budget audio",
+                };
+                budgetTrack.Clips.Add(new TimelineClip
+                {
+                    Id = "budget-audio-clip",
+                    Name = "Budget audio clip",
+                    SourcePath = timelineWave,
+                    StartSample = 0,
+                    LengthSamples = 12000,
+                });
+                budgetProject.Tracks.Add(budgetTrack);
+                bool budgetBlocked = false;
+                try
+                {
+                    budgetTimeline.LoadProject(budgetProject);
+                }
+                catch (InvalidOperationException ex) when (
+                    ex.Message.Contains("decoded audio memory", StringComparison.Ordinal))
+                {
+                    budgetBlocked = true;
+                }
+
+                inlineTimeline.Dispose();
+                budgetTimeline.Dispose();
+                run.Check("timeline load reuses in-memory audio and enforces the memory budget",
+                    reusedInline && budgetBlocked);
+            }
+
+            {
+                var gainHistoryTimeline = new TimelineService();
+                var gainHistoryTrack = gainHistoryTimeline.AddTrack("Gain history");
+                bool quietGain = gainHistoryTimeline.UpdateTrack(
+                    gainHistoryTrack.Id, 0.5f, false, false, remember: false);
+                bool noHistory = !gainHistoryTimeline.CanUndo;
+                bool loudGain = gainHistoryTimeline.UpdateTrack(
+                    gainHistoryTrack.Id, 0.7f, false, false, remember: true);
+                bool hasHistory = gainHistoryTimeline.CanUndo;
+                bool undone = gainHistoryTimeline.Undo();
+                bool gainRestored = Math.Abs(
+                    gainHistoryTimeline.Project.Tracks[0].Gain - 0.5f) < 0.001f;
+                gainHistoryTimeline.Dispose();
+                run.Check("timeline gain history coalescing",
+                    quietGain && noHistory && loudGain && hasHistory && undone && gainRestored);
+            }
     
             {
                 var splitTimeline = new TimelineService();

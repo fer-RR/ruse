@@ -35,6 +35,10 @@ Keep this short. Nothing is started unless noted.
   and consolidations longer than that are rejected today.
 - [ ] Virtualize the MIDI editor note grid; a long, dense clip renders one DOM
   element per note.
+- [ ] Consider disk-backed undo snapshots. Metadata could be spilled to
+  `%TEMP%\Ruse` and audio rehydrated from `SourcePath`, but undo latency and
+  cleanup must be designed first; RAM-aware step trimming is the current
+  safeguard.
 
 ## Audio engine review — 2026-12-02
 

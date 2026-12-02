@@ -13,21 +13,45 @@ internal sealed partial class WebShellController
     private long _timelineUndoBytes = 512L * 1024 * 1024;
     private bool _historyWarningPending;
     private string _historyWarningText = "";
+    private bool _historyLowMemory;
 
     private const long LowMemoryThresholdBytes = 1536L * 1024 * 1024;
+    private const long MinTimelineUndoBytes = 64L * 1024 * 1024;
+    private const long MaxTimelineUndoBytes = 512L * 1024 * 1024;
+    private const long UndoBudgetStepBytes = 64L * 1024 * 1024;
 
     internal void ConfigureHistoryLimits()
     {
         long available = SystemMemory.AvailablePhysicalBytes;
-        bool low = available > 0 && available < LowMemoryThresholdBytes;
-        SetUndoHistoryLimit(low ? 25 : 100);
-        _timelineUndoSteps = low ? 25 : 50;
-        _timelineUndoBytes = low ? 256L * 1024 * 1024 : 512L * 1024 * 1024;
-        if (low)
+        bool known = available > 0;
+        bool low = known && available < LowMemoryThresholdBytes;
+        long budget = known
+            ? Math.Clamp(
+                (available / 8) / UndoBudgetStepBytes * UndoBudgetStepBytes,
+                MinTimelineUndoBytes,
+                MaxTimelineUndoBytes)
+            : MaxTimelineUndoBytes;
+        int steps = low ? 25 : 50;
+        if (low && !_historyLowMemory)
         {
             _historyWarningPending = true;
             _historyWarningText =
-                "Low available memory: undo history is limited to 25 steps and 256 MB.";
+                $"Low available memory: undo history is limited to {steps} steps and " +
+                $"{TranscriptionModels.FormatSize(budget)}.";
+        }
+
+        _historyLowMemory = low;
+        SetUndoHistoryLimit(low ? 25 : 100);
+        if (_timeline != null)
+        {
+            _timeline.DecodedAudioBudgetBytes = TimelineAudioBudgetBytes();
+        }
+
+        if (steps != _timelineUndoSteps || budget != _timelineUndoBytes)
+        {
+            _timelineUndoSteps = steps;
+            _timelineUndoBytes = budget;
+            _timeline?.SetHistoryLimits(steps, budget);
         }
     }
 

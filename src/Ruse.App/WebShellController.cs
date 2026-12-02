@@ -139,9 +139,19 @@ internal sealed partial class WebShellController : IDisposable
         {
             CheckArmedRecorders();
             CheckRecorderSilence();
-            if (++_clockRefreshTick % 10 == 0)
+            _clockRefreshTick++;
+            if (_clockRefreshTick % 10 == 0)
             {
                 _graph.UpdateSourceClocks();
+            }
+
+            if (_clockRefreshTick % 100 == 0)
+            {
+                ConfigureHistoryLimits();
+                if (_uiPublished)
+                {
+                    WarnIfHistoryLimited();
+                }
             }
 
             PublishTelemetry();
