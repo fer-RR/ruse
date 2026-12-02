@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { send } from '../bridge';
 import type { RuseFlowNode } from '../flow';
 import { useI18n } from '../i18n';
 
-export default function NoiseProfileControls({ node }: { node: RuseFlowNode['data'] }) {
+function NoiseProfileControls({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
   const [calibrating, setCalibrating] = useState(false);
   const [remainingMs, setRemainingMs] = useState(0);
@@ -64,3 +64,5 @@ export default function NoiseProfileControls({ node }: { node: RuseFlowNode['dat
     </div>
   );
 }
+
+export default memo(NoiseProfileControls);

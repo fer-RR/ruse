@@ -77,7 +77,7 @@ function FlavorIcon({ flavor }: { flavor: string }) {
 }
 
 
-function VolumeControl({ node }: { node: RuseFlowNode['data'] }) {
+function VolumeControlImpl({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
   const { id, muted } = node;
   const [local, setLocal] = useState(node.volume);
@@ -428,7 +428,7 @@ function NetworkAddress({ node }: { node: RuseFlowNode['data'] }) {
     </div>
   );
 }
-function NetworkInputControls({ node }: { node: RuseFlowNode['data'] }) {
+function NetworkInputControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
   return (
     <div className="network-controls nodrag">
@@ -460,7 +460,7 @@ function NetworkInputControls({ node }: { node: RuseFlowNode['data'] }) {
   );
 }
 
-function NetworkOutputControls({ node }: { node: RuseFlowNode['data'] }) {
+function NetworkOutputControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
   const [host, setHost] = useState(node.networkHost ?? '127.0.0.1');
   useEffect(() => setHost(node.networkHost ?? '127.0.0.1'), [node.networkHost]);
@@ -496,7 +496,7 @@ function NetworkOutputControls({ node }: { node: RuseFlowNode['data'] }) {
     </div>
   );
 }
-function TextNoteControls({ node }: { node: RuseFlowNode['data'] }) {
+function TextNoteControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
   const [text, setText] = useState(node.textContent ?? '');
   const [copied, setCopied] = useState(false);
@@ -690,7 +690,7 @@ function NoteDetectorView({ telemetry }: { telemetry?: NodeTelemetry }) {
     </div>
   );
 }
-function DeepFilterNetControls({ node }: { node: RuseFlowNode['data'] }) {
+function DeepFilterNetControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
   if (node.deepFilterNetInstalled) return null;
   return (
@@ -705,7 +705,7 @@ function DeepFilterNetControls({ node }: { node: RuseFlowNode['data'] }) {
     </div>
   );
 }
-function TtsControls({ node }: { node: RuseFlowNode['data'] }) {
+function TtsControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
   const [text, setText] = useState(node.ttsText ?? '');
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -832,7 +832,7 @@ function TtsControls({ node }: { node: RuseFlowNode['data'] }) {
     </div>
   );
 }
-function Vst3Controls({ node }: { node: RuseFlowNode['data'] }) {
+function Vst3ControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
   const status = node.vst3Status ?? 'Loading plugin';
   const tone = status === 'Error' ? 'error' : status === 'Ready' ? 'ready' : 'loading';
@@ -940,7 +940,7 @@ function Vst3Controls({ node }: { node: RuseFlowNode['data'] }) {
   );
 }
 
-function TranslatorControls({ node }: { node: RuseFlowNode['data'] }) {
+function TranslatorControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
   const { t, language } = useI18n();
   const target = translationTarget(node.translatorTarget);
   const opus = node.translatorProvider === 'opus';
@@ -1261,6 +1261,15 @@ function DbMeterView({ db, peakDb, dbLeft, dbRight, peakDbLeft, peakDbRight, ver
     ? `${(rate / 1000).toFixed(rate % 1000 === 0 ? 0 : 1)}k`
     : `${Math.round(rate)}`;
 }
+
+const VolumeControl = memo(VolumeControlImpl);
+const NetworkInputControls = memo(NetworkInputControlsImpl);
+const NetworkOutputControls = memo(NetworkOutputControlsImpl);
+const TextNoteControls = memo(TextNoteControlsImpl);
+const DeepFilterNetControls = memo(DeepFilterNetControlsImpl);
+const TtsControls = memo(TtsControlsImpl);
+const Vst3Controls = memo(Vst3ControlsImpl);
+const TranslatorControls = memo(TranslatorControlsImpl);
 
 const NodeParameterList = memo(function NodeParameterList({
   nodeId,

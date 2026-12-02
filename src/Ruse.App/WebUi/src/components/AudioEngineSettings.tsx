@@ -27,57 +27,23 @@ export default function AudioEngineSettings({ settings, onChange }: {
 
   return (
     <SettingsSection title="Audio engine" summary={audioAuto ? t('Automatic') : t('Manual')}>
-      <div className="settings-section-head"><span className="eyebrow">{t('Latency overview')}</span></div>
-      <AudioLatencySummary settings={settings} />
-
-      <div className="settings-section-head"><span className="eyebrow">{t('Device mode')}</span></div>
       <ToggleSetting
-        label={t('Windows low-latency shared output')}
-        description={t('Use WASAPI shared-mode low latency when the driver supports it. Applies to shared output only; exclusive output uses its own path. Takes effect the next time routing starts.')}
-        checked={settings.lowLatencyWasapi !== false}
-        onChange={value => onChange({ ...settings, lowLatencyWasapi: value })}
-      />
-      <ToggleSetting
-        label={t('Exclusive output')}
-        description={t('Give Ruse sole access to each output device. Other applications and system sounds may stop playing. Falls back to shared mode when exclusive access is unavailable. Takes effect the next time routing starts.')}
-        checked={settings.exclusiveOutput === true}
-        onChange={value => onChange({ ...settings, exclusiveOutput: value })}
-      />
-      <p className="settings-note settings-note-stack">
-        {t('Exclusive access overrides Windows low-latency shared output while active. Shared low-latency output is used only when exclusive access is off or unavailable.')}
-      </p>
-      <ToggleSetting
-        label={t('Prefer native passthrough')}
-        description={t('Send an eligible route directly to its output device, bypassing the graph. Ruse applies this per cable and turns it off automatically when a route is no longer native-safe.')}
-        checked={settings.preferNativePassthrough !== false}
-        onChange={value => onChange({ ...settings, preferNativePassthrough: value })}
-      />
-
-      <div className="settings-section-head"><span className="eyebrow">{t('Capture buffer')}</span></div>
-      <label className="setting-row">
-        <span><strong>{t('Capture buffer target')}</strong><small>{t('Audio held after capture before routing. Auto uses two capture packets, so a device with 10 ms packets gets about 20 ms; lower values reduce latency but may click.')}</small></span>
-        <select value={captureMode} onChange={event => onChange({ ...settings, captureBufferMode: event.target.value })}>
-          <option value="auto">{t('Automatic')}</option>
-          <option value="manual">{t('Manual')}</option>
-        </select>
-      </label>
-      {captureMode === 'manual' && (
-        <label className="setting-row"><span><strong>{t('Manual capture buffer target')}</strong><small>{t('Target in milliseconds (5-60 ms).')}</small></span><NumberField value={settings.captureBufferMs ?? 20} min={5} max={60} step={1} onChange={value => onChange({ ...settings, captureBufferMs: value })} ariaLabel={t('Manual capture buffer target')} /></label>
-      )}
-
-      <div className="settings-section-head"><span className="eyebrow">{t('Latency profile')}</span></div>
-      <ToggleSetting
-        label={t('Automatic audio settings')}
-        description={t('Use a 5 ms processing block, a 10 ms render queue, and balanced output buffering. The manual timing controls stay read-only until you turn this off.')}
+        label={`${t('Automatic audio settings')} (${t('Recommended')})`}
+        description={t('Start here. Uses a 5 ms processing block, a 10 ms render queue and balanced output buffering. Turn this off to unlock the manual timing controls.')}
         checked={audioAuto}
         onChange={value => onChange({ ...settings, audioAutoMode: value, lowLatencyMode: false })}
       />
+
+      <div className="settings-section-head"><span className="eyebrow">{t('Latency overview')}</span></div>
+      <AudioLatencySummary settings={settings} />
+
       <ToggleSetting
         label={`${t('Direct low-latency mode')} (${t('Experimental')})`}
         description={t('Use 2.5 ms processing blocks and send graph output directly to the device, bypassing the render queue. Turns Automatic off. May cause dropouts on some PCs.')}
         checked={lowLatencyEffective}
         onChange={value => onChange({ ...settings, lowLatencyMode: value, audioAutoMode: value ? false : settings.audioAutoMode })}
       />
+
       <div className="setting-row settings-row-tight">
         <span>
           <strong>{t('Test and apply audio settings')}</strong>
@@ -104,7 +70,47 @@ export default function AudioEngineSettings({ settings, onChange }: {
         <p className="settings-note update-error">{optimizer.state.error ?? optimizer.state.message}</p>
       )}
 
-      <div className="settings-section-head"><span className="eyebrow">{t('Processing')}</span></div>
+      <div className="settings-section-head"><span className="eyebrow">{t('Device mode')}</span></div>
+      <ToggleSetting
+        label={t('Windows low-latency shared output')}
+        description={t('Use WASAPI shared-mode low latency when the driver supports it. Applies to shared output only; exclusive output uses its own path. Takes effect the next time routing starts.')}
+        checked={settings.lowLatencyWasapi !== false}
+        onChange={value => onChange({ ...settings, lowLatencyWasapi: value })}
+      />
+      <ToggleSetting
+        label={t('Exclusive output')}
+        description={t('Give Ruse sole access to each output device. Other applications and system sounds may stop playing. Falls back to shared mode when exclusive access is unavailable. Takes effect the next time routing starts.')}
+        checked={settings.exclusiveOutput === true}
+        onChange={value => onChange({ ...settings, exclusiveOutput: value })}
+      />
+      <p className="settings-note settings-note-stack">
+        {t('Exclusive access overrides Windows low-latency shared output while active. Shared low-latency output is used only when exclusive access is off or unavailable.')}
+      </p>
+      <ToggleSetting
+        label={t('Prefer native passthrough')}
+        description={t('Send an eligible route directly to its output device, bypassing the graph. Ruse applies this per cable and turns it off automatically when a route is no longer native-safe.')}
+        checked={settings.preferNativePassthrough !== false}
+        onChange={value => onChange({ ...settings, preferNativePassthrough: value })}
+      />
+
+      <div className="settings-section-head"><span className="eyebrow">{t('Capture and stability')}</span></div>
+      <label className="setting-row">
+        <span><strong>{t('Capture buffer target')}</strong><small>{t('Audio held after capture before routing. Auto uses two capture packets, so a device with 10 ms packets gets about 20 ms; lower values reduce latency but may click.')}</small></span>
+        <select value={captureMode} onChange={event => onChange({ ...settings, captureBufferMode: event.target.value })}>
+          <option value="auto">{t('Automatic')}</option>
+          <option value="manual">{t('Manual')}</option>
+        </select>
+      </label>
+      {captureMode === 'manual' && (
+        <label className="setting-row"><span><strong>{t('Manual capture buffer target')}</strong><small>{t('Target in milliseconds (5-60 ms).')}</small></span><NumberField value={settings.captureBufferMs ?? 20} min={5} max={60} step={1} onChange={value => onChange({ ...settings, captureBufferMs: value })} ariaLabel={t('Manual capture buffer target')} /></label>
+      )}
+      <label className="setting-row"><span><strong>{t('Dropout crossfade')}</strong><small>{t('Fade length used when a buffer starves or is trimmed (2-20 ms). Longer is smoother; shorter recovers faster.')}</small></span><NumberField value={settings.crossfadeMs ?? 5} min={2} max={20} step={1} onChange={value => onChange({ ...settings, crossfadeMs: value })} ariaLabel={t('Dropout crossfade')} /></label>
+
+      <div className="settings-section-head"><span className="eyebrow">{t('Manual timing')}</span></div>
+      {audioAuto && (
+        <p className="settings-note">{t('These controls are fixed by Automatic. Turn it off to edit them.')}</p>
+      )}
+
       <label className="setting-row">
         <span><strong>{t('Processing block')}</strong><small>{lowLatencyEffective ? t('Direct low-latency mode forces 2.5 ms.') : t('Audio processed per graph tick. Smaller values reduce latency and increase CPU load.')}</small></span>
         <select disabled={audioAuto || lowLatencyEffective} value={blockTargetMs} onChange={event => onChange({ ...settings, audioBlockSizeMs: Number(event.target.value) })}>
@@ -116,9 +122,6 @@ export default function AudioEngineSettings({ settings, onChange }: {
         </select>
       </label>
 
-      <label className="setting-row"><span><strong>{t('Dropout crossfade')}</strong><small>{t('Fade length used when a buffer starves or is trimmed (2-20 ms). Longer is smoother; shorter recovers faster.')}</small></span><NumberField value={settings.crossfadeMs ?? 5} min={2} max={20} step={1} onChange={value => onChange({ ...settings, crossfadeMs: value })} ariaLabel={t('Dropout crossfade')} /></label>
-
-      <div className="settings-section-head"><span className="eyebrow">{t('Output buffer')}</span></div>
       {lowLatencyEffective ? (
         <div className="setting-row">
           <span><strong>{t('Output buffer target')}</strong><small>{t('Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.')}</small></span>
@@ -144,7 +147,6 @@ export default function AudioEngineSettings({ settings, onChange }: {
         </>
       )}
 
-      <div className="settings-section-head"><span className="eyebrow">{t('Render queue')}</span></div>
       <label className="setting-row">
         <span><strong>{t('Render queue target')}</strong><small>{t('Audio queued between graph rendering and the output pump. 2 processing blocks uses twice the block duration; Manual uses the value below.')}</small></span>
         <select disabled={audioAuto} value={cushionValue} onChange={event => onChange({ ...settings, engineCushionMode: event.target.value })}>

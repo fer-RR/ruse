@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Loader2, MessageSquare, Send } from 'lucide-react';
 import { send, subscribe } from '../bridge';
 import { useI18n } from '../i18n';
@@ -18,7 +18,7 @@ function formatTime(value: string): string {
     : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export default function NetworkChat({ nodeId, port, peerHost, onPortChange, onHostChange }: {
+function NetworkChat({ nodeId, port, peerHost, onPortChange, onHostChange }: {
   nodeId: string;
   port: number;
   peerHost: string;
@@ -342,3 +342,10 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange, onHo
     </section>
   );
 }
+
+// The callbacks only send the current node id/address; ignoring their identity
+// keeps telemetry updates from re-rendering the chat panel.
+export default memo(NetworkChat, (previous, next) =>
+  previous.nodeId === next.nodeId &&
+  previous.port === next.port &&
+  previous.peerHost === next.peerHost);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { send } from '../bridge';
 import type { RuseFlowNode } from '../flow';
 import { useI18n } from '../i18n';
@@ -52,7 +52,7 @@ function fromLogSlider(value: number, min: number, max: number): number {
   return min * Math.pow(max / min, value / 1000);
 }
 
-export default function SynthControls({ node }: { node: RuseFlowNode['data'] }) {
+function SynthControls({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
   const [settings, setSettings] = useState<SynthState>(() => fromNode(node));
   const [interacting, setInteracting] = useState(false);
@@ -296,3 +296,5 @@ export default function SynthControls({ node }: { node: RuseFlowNode['data'] }) 
     </div>
   );
 }
+
+export default memo(SynthControls);
