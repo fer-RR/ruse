@@ -43,6 +43,9 @@ per-drag scan in the route hint, and applies the timeline/MIDI audit fixes.
 - Edge colors and native labels use a cached node lookup, so gain deltas do not
   rebuild every cable. Node glow, shadows and transitions are suspended while
   dragging, keeping the moving node on the compositor.
+- Position changes that round to the node's current position are discarded.
+  With Snap to grid enabled, sub-cell pointer movement no longer causes a React
+  Flow update or paint.
 
 ## Cache research
 

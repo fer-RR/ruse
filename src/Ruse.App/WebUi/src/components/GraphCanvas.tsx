@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background, BackgroundVariant, MiniMap, Panel, ReactFlow, ViewportPortal,
-  applyNodeChanges, useReactFlow, useStore,
+  useReactFlow, useStore,
 } from '@xyflow/react';
 import type { Connection, Edge, EdgeChange, NodeChange } from '@xyflow/react';
 import { Maximize2, Minus, Plus, X } from 'lucide-react';
@@ -13,6 +13,7 @@ import { themeGraphDotColor } from '../themes';
 import { createDiagnosticsNode } from '../appConfig';
 import { DIAGNOSTICS_NODE_ID, loadDiagnosticsLayout, saveDiagnosticsLayout } from '../diagnostics';
 import { getGraphNodes, setGraphNodes, updateGraphNodes, useGraphNodes } from '../graphStore';
+import { applyNodeChangesIfNeeded } from '../graphChanges';
 import RuseNode from './RuseNode';
 import RuseEdge from './RuseEdge';
 import RuseConnectionLine from './RuseConnectionLine';
@@ -126,7 +127,7 @@ export default function GraphCanvas({
 
     const changes = pendingNodeChanges.current;
     pendingNodeChanges.current = [];
-    updateGraphNodes(current => applyNodeChanges(changes, current));
+    updateGraphNodes(current => applyNodeChangesIfNeeded(changes, current));
   }, []);
 
   const onNodesChange = useCallback((changes: NodeChange<RuseFlowNode>[]) => {
@@ -146,7 +147,7 @@ export default function GraphCanvas({
 
     if (!positionOnly) {
       flushPendingNodeChanges();
-      updateGraphNodes(current => applyNodeChanges(changes, current));
+      updateGraphNodes(current => applyNodeChangesIfNeeded(changes, current));
       return;
     }
 
@@ -160,7 +161,7 @@ export default function GraphCanvas({
       const queued = pendingNodeChanges.current;
       pendingNodeChanges.current = [];
       if (queued.length > 0) {
-        updateGraphNodes(current => applyNodeChanges(queued, current));
+        updateGraphNodes(current => applyNodeChangesIfNeeded(queued, current));
       }
     });
   }, [flushPendingNodeChanges]);
