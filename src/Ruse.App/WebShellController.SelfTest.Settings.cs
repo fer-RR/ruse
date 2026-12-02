@@ -36,6 +36,7 @@ internal sealed partial class WebShellController
             MidiInputDevice = "Test MIDI",
             ClipGuard = false,
             LowLatencyWasapi = false,
+            RawWasapiOutput = true,
             AudioAutoMode = false,
             AudioBlockSizeMs = 7.5,
             OutputBufferMode = "manual",
@@ -212,6 +213,7 @@ internal sealed partial class WebShellController
             appSettingsBack.MidiInputDevice == "Test MIDI" &&
             !appSettingsBack.ClipGuard &&
             !appSettingsBack.LowLatencyWasapi &&
+            appSettingsBack.RawWasapiOutput &&
             !appSettingsBack.AudioAutoMode &&
             Math.Abs(appSettingsBack.AudioBlockSizeMs - 7.5) < 0.001 &&
             appSettingsBack.OutputBufferMode == "manual" &&
@@ -244,6 +246,7 @@ internal sealed partial class WebShellController
             MidiInputDevice = "Test MIDI",
             ClipGuard = false,
             LowLatencyWasapi = false,
+            RawWasapiOutput = true,
             AudioAutoMode = false,
             AudioBlockSizeMs = 7.5,
             OutputBufferMode = "manual",
@@ -277,6 +280,7 @@ internal sealed partial class WebShellController
             settingsBack.MidiInputDevice == "Test MIDI" &&
             !settingsBack.ClipGuard &&
             !settingsBack.LowLatencyWasapi &&
+            settingsBack.RawWasapiOutput &&
             !settingsBack.AudioAutoMode &&
             Math.Abs(settingsBack.AudioBlockSizeMs - 7.5) < 0.001 &&
             settingsBack.OutputBufferMode == "manual" &&

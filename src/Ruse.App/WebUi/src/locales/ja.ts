@@ -1412,5 +1412,7 @@ export const ja: Record<string, string> = {
   "Estimated internal latency": "推定内部レイテンシ",
   "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "推定内部レイテンシはキャプチャバッファ、レンダーキュー、出力バッファ、エンドポイント周期の合計です。エフェクトのレイテンシやデバイス・ハードウェア時間は含みません。",
   "Bypassed (direct callback)": "バイパス（直接コールバック）",
-  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "直接低遅延モードはグラフをデバイスへ直接送るため、出力ポンプのバッファはバイパスされます。エンジンキューとデバイス周期は引き続き適用されます。"
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "直接低遅延モードはグラフをデバイスへ直接送るため、出力ポンプのバッファはバイパスされます。エンジンキューとデバイス周期は引き続き適用されます。",
+  "Raw WASAPI output": "RAW WASAPI 出力",
+  "Bypass Windows audio enhancements for the output stream. Falls back to normal output if the device rejects raw mode. Takes effect the next time routing starts.": "出力ストリームで Windows のオーディオ拡張をバイパスします。デバイスが RAW モードを拒否した場合は通常出力に戻ります。次回ルーティング開始時に反映されます。",
 };

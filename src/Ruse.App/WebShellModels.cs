@@ -669,6 +669,7 @@ internal sealed class SettingsDto
     public bool AggressiveOutputCushion { get; set; }
     public bool ClipGuard { get; set; } = true;
     public bool LowLatencyWasapi { get; set; } = true;
+    public bool RawWasapiOutput { get; set; }
     public bool ExclusiveOutput { get; set; }
     public bool PreferNativePassthrough { get; set; } = true;
     public bool AudioAutoMode { get; set; } = true;

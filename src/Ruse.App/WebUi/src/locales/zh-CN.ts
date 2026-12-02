@@ -1412,5 +1412,7 @@ export const zhCN: Record<string, string> = {
   "Estimated internal latency": "预计内部延迟",
   "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "预计内部延迟为采集缓冲、渲染队列、输出缓冲和设备周期之和。不包含效果延迟以及设备或硬件时间。",
   "Bypassed (direct callback)": "绕过（直接回调）",
-  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "直接低延迟模式会将图直接发送到设备，因此输出泵缓冲会被绕过；引擎队列和设备周期仍然适用。"
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "直接低延迟模式会将图直接发送到设备，因此输出泵缓冲会被绕过；引擎队列和设备周期仍然适用。",
+  "Raw WASAPI output": "原始 WASAPI 输出",
+  "Bypass Windows audio enhancements for the output stream. Falls back to normal output if the device rejects raw mode. Takes effect the next time routing starts.": "绕过输出流的 Windows 音频增强。如果设备拒绝原始模式，则回退到普通输出。下次开始路由时生效。",
 };

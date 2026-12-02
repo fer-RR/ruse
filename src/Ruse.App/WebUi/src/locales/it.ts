@@ -1412,5 +1412,7 @@ export const it: Record<string, string> = {
   "Estimated internal latency": "Latenza interna stimata",
   "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "La latenza interna stimata somma buffer di cattura, coda di rendering, buffer di uscita e periodo dell'endpoint. Esclude la latenza degli effetti e il tempo del dispositivo o dell'hardware.",
   "Bypassed (direct callback)": "Aggirato (callback diretto)",
-  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "La modalità a bassa latenza diretta invia il grafo direttamente al dispositivo, quindi il buffer della pompa di uscita viene aggirato; la coda del motore e il periodo del dispositivo si applicano comunque."
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "La modalità a bassa latenza diretta invia il grafo direttamente al dispositivo, quindi il buffer della pompa di uscita viene aggirato; la coda del motore e il periodo del dispositivo si applicano comunque.",
+  "Raw WASAPI output": "Uscita WASAPI non elaborata",
+  "Bypass Windows audio enhancements for the output stream. Falls back to normal output if the device rejects raw mode. Takes effect the next time routing starts.": "Ignora i miglioramenti audio di Windows per il flusso di uscita. Torna all’uscita normale se il dispositivo rifiuta la modalità non elaborata. Ha effetto al prossimo avvio del routing.",
 };

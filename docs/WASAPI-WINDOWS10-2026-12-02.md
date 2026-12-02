@@ -11,6 +11,7 @@ which API features require a particular Windows 10 build.
 | --- | --- | --- |
 | Shared mode | Event-driven stream, MMCSS `Pro Audio` thread priority | Vista+ |
 | Shared low-latency | Requests `IAudioClient3` shared low latency; silently falls back to standard shared mode if the device or format does not allow it | Windows 10 1607+ |
+| Raw output | Optional `IAudioClient2` raw stream; bypasses Windows APO/enhancement processing and falls back to normal output if the device rejects it | Windows 8.1+ |
 | Exclusive mode | Event-driven stream; uses the device minimum period | Vista+ |
 | Low-latency profile | Direct graph callback inside the WASAPI callback instead of the pump buffer | No extra API |
 | Buffer sizing | Shared engine minimum period, manual periods, or exclusive safety margin | `IAudioClient3` only for the shared engine period query |
@@ -44,17 +45,21 @@ to standard shared mode. The output logs the NAudio reason and
   use the device default period without a failed COM call.
 - When the low-latency shared toggle is off or unavailable, the standard shared
   path now targets the device default period instead of the engine minimum.
+- Raw output is now exposed as an advanced setting. Ruse requests raw mode from
+  WASAPI and automatically reopens normal output if the device or driver
+  rejects it.
+- On Windows 10, routing start now warns when a shared output endpoint is not
+  at 48 kHz while low-latency WASAPI is enabled, with the fix path through
+  Windows Sound settings.
 
 ## Options not exposed
 
 These NAudio/Core Audio options are available but intentionally not surfaced
 yet:
 
-- **Raw mode** (`IAudioClient2` stream option): bypasses Windows APO effects
-  such as loudness equalization, bass boost and virtual surround. Useful for
-  measurement and some interfaces, but it can break expected device processing.
-- **Stream category** (`Media`, `ProAudio`, etc.): influences ducking and
-  routing policy. The default is left unchanged.
+- **Stream category** (`Media`, `Movie`, `Communications`, etc.): influences
+  ducking and routing policy. The default is left unchanged. (`Pro Audio` is
+  the MMCSS task name Ruse already uses, not a WASAPI stream category.)
 - **Default-device stream routing** (Windows 10 1607+): follows the Windows
   default output automatically. Ruse binds to an explicit endpoint because the
   patchbay exposes named devices.

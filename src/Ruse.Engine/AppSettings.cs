@@ -156,6 +156,9 @@ public sealed class AppSettings
     /// <summary>Ask WASAPI for an IAudioClient3 low-latency shared stream.</summary>
     public bool LowLatencyWasapi { get; set; } = true;
 
+    /// <summary>Request a raw WASAPI stream that bypasses Windows audio enhancements.</summary>
+    public bool RawWasapiOutput { get; set; }
+
     /// <summary>Try exclusive-mode output; falls back to shared mode.</summary>
     public bool ExclusiveOutput { get; set; }
 

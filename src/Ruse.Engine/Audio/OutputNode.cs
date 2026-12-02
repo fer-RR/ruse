@@ -64,6 +64,9 @@ public sealed partial class OutputNode : IDisposable
     /// <summary>Try IAudioClient3 low-latency shared mode before normal shared mode.</summary>
     public static volatile bool LowLatencyWasapi = true;
 
+    /// <summary>Request raw WASAPI output to bypass Windows audio enhancements.</summary>
+    public static volatile bool RawMode;
+
     /// <summary>Render graph blocks directly in the WASAPI callback (low-latency mode).</summary>
     public static volatile bool DirectGraphOutput;
 
@@ -325,7 +328,32 @@ public sealed partial class OutputNode : IDisposable
     /// <summary>True when the endpoint is actually running in IAudioClient3 low-latency mode.</summary>
     public bool LowLatencyActive => _lowLatency;
 
+    /// <summary>True when the active stream was opened in exclusive mode.</summary>
+    public bool IsExclusiveActive => _exclusiveStream;
+
+    /// <summary>The endpoint mix rate reported by WASAPI, or zero when unavailable.</summary>
+    public int EndpointMixSampleRate
+    {
+        get
+        {
+            var wasapi = _wasapiOut;
+            if (wasapi != null)
+            {
+                try
+                {
+                    return wasapi.DeviceMixFormat.SampleRate;
+                }
+                catch
+                {
+                }
+            }
+
+            return 0;
+        }
+    }
+
     private bool _lowLatency;
+    private bool _exclusiveStream;
 
     /// <summary>Routes (source + gain) feeding this output.</summary>
     public List<Route> Inputs { get; } = new();

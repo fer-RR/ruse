@@ -81,6 +81,7 @@ internal sealed partial class WebShellController : IDisposable
     private long _lastTelemetryPublish;
     private string? _lastGpuFallbackReason;
     private string _statusText = "Native audio engine ready.";
+    private string _lastWindows10SampleRateWarning = "";
     private CancellationTokenSource? _modelDownloadCancel;
     private TranscriberModelProgress? _modelDownload;
     private long _lastModelPublish;
@@ -132,6 +133,7 @@ internal sealed partial class WebShellController : IDisposable
         OutputNode.AggressiveCushion = _settings.AggressiveOutputCushion;
         OutputNode.ClipGuardEnabled = _settings.ClipGuard;
         OutputNode.LowLatencyWasapi = _settings.LowLatencyWasapi;
+        OutputNode.RawMode = _settings.RawWasapiOutput;
         OutputNode.ExclusiveMode = _settings.ExclusiveOutput;
         ConfigureAudioEngine();
         _telemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -298,6 +300,8 @@ internal sealed partial class WebShellController : IDisposable
         PostStartupProgress(1, "Ready");
         Post("startup-complete", new { });
         WarnIfHistoryLimited();
+        _lastWindows10SampleRateWarning = "";
+        WarnIfWindows10LowLatencySampleRate();
         _updateTimer.Start();
         _ = _updates.MaybeAutoCheckAsync();
         if (!App.DemoMode && !App.LiveDemoMode && _settings.ShowWelcomeScreen)
@@ -1208,6 +1212,7 @@ internal sealed partial class WebShellController : IDisposable
             AggressiveOutputCushion = _settings.AggressiveOutputCushion,
             ClipGuard = _settings.ClipGuard,
             LowLatencyWasapi = _settings.LowLatencyWasapi,
+            RawWasapiOutput = _settings.RawWasapiOutput,
             ExclusiveOutput = _settings.ExclusiveOutput,
             PreferNativePassthrough = _settings.PreferNativePassthrough,
             AudioAutoMode = _settings.AudioAutoMode,

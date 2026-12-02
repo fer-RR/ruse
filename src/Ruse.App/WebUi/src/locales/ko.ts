@@ -1412,5 +1412,7 @@ export const ko: Record<string, string> = {
   "Estimated internal latency": "예상 내부 지연",
   "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "예상 내부 지연은 캡처 버퍼, 렌더 큐, 출력 버퍼, 엔드포인트 주기의 합입니다. 효과 지연과 장치/하드웨어 시간은 제외됩니다.",
   "Bypassed (direct callback)": "바이패스(직접 콜백)",
-  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "직접 저지연 모드는 그래프를 장치로 바로 보내므로 출력 펌프 버퍼가 바이패스됩니다. 엔진 큐와 장치 주기는 계속 적용됩니다."
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "직접 저지연 모드는 그래프를 장치로 바로 보내므로 출력 펌프 버퍼가 바이패스됩니다. 엔진 큐와 장치 주기는 계속 적용됩니다.",
+  "Raw WASAPI output": "원시 WASAPI 출력",
+  "Bypass Windows audio enhancements for the output stream. Falls back to normal output if the device rejects raw mode. Takes effect the next time routing starts.": "출력 스트림에서 Windows 오디오 향상을 우회합니다. 장치가 원시 모드를 거부하면 일반 출력으로 돌아갑니다. 다음 라우팅 시작 시 적용됩니다.",
 };

@@ -1412,5 +1412,7 @@ export const ptBR: Record<string, string> = {
   "Estimated internal latency": "Latência interna estimada",
   "Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "A latência interna estimada soma o buffer de captura, a fila de renderização, o buffer de saída e o período do endpoint. Não inclui a latência de efeitos nem o tempo do dispositivo ou hardware.",
   "Bypassed (direct callback)": "Ignorado (callback direto)",
-  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "O modo de baixa latência direto envia o grafo direto para o dispositivo, então o buffer da bomba de saída é ignorado; a fila do motor e o período do dispositivo continuam valendo."
+  "Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.": "O modo de baixa latência direto envia o grafo direto para o dispositivo, então o buffer da bomba de saída é ignorado; a fila do motor e o período do dispositivo continuam valendo.",
+  "Raw WASAPI output": "Saída WASAPI bruta",
+  "Bypass Windows audio enhancements for the output stream. Falls back to normal output if the device rejects raw mode. Takes effect the next time routing starts.": "Ignora os aprimoramentos de áudio do Windows no fluxo de saída. Volta à saída normal se o dispositivo rejeitar o modo bruto. Entra em vigor na próxima vez que o roteamento iniciar.",
 };

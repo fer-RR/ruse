@@ -1407,6 +1407,8 @@ internal sealed partial class WebShellController
         OutputNode.ClipGuardEnabled = _settings.ClipGuard;
         _settings.LowLatencyWasapi = settings.LowLatencyWasapi;
         OutputNode.LowLatencyWasapi = _settings.LowLatencyWasapi;
+        _settings.RawWasapiOutput = settings.RawWasapiOutput;
+        OutputNode.RawMode = _settings.RawWasapiOutput;
         _settings.ExclusiveOutput = settings.ExclusiveOutput;
         OutputNode.ExclusiveMode = _settings.ExclusiveOutput;
         bool nativePreferenceChanged = _settings.PreferNativePassthrough != settings.PreferNativePassthrough;

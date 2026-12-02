@@ -187,6 +187,7 @@ internal sealed partial class WebShellController
                 elasticRing = _settings.ElasticRing,
                 lowLatencyMode = _settings.LowLatencyMode,
                 lowLatencyWasapi = _settings.LowLatencyWasapi,
+                rawWasapiOutput = _settings.RawWasapiOutput,
                 exclusiveOutput = _settings.ExclusiveOutput,
                 nativePassthrough = _settings.PreferNativePassthrough,
                 aggressiveCushion = _settings.AggressiveOutputCushion,

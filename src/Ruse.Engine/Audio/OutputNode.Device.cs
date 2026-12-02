@@ -7,23 +7,54 @@ public sealed partial class OutputNode : IDisposable
 {
     private WasapiPlayer OpenWasapiOutput(IWaveProvider provider, bool exclusive)
     {
+        _exclusiveStream = false;
+
+        if (RawMode)
+        {
+            try
+            {
+                return Open(exclusive, raw: true);
+            }
+            catch (Exception ex)
+            {
+                Ruse.App.Diagnostics.AppLog.Warning(
+                    $"Output '{Title}': raw WASAPI is unavailable; using normal output. {ex.Message}");
+            }
+
+            try
+            {
+                return Open(exclusive, raw: false);
+            }
+            catch (Exception ex) when (exclusive)
+            {
+                Ruse.App.Diagnostics.AppLog.Warning(
+                    $"Output '{Title}': exclusive mode unavailable; using shared mode. {ex.Message}");
+                return Open(false, raw: false);
+            }
+        }
+
         try
         {
-            return Open(exclusive);
+            return Open(exclusive, raw: false);
         }
         catch (Exception ex) when (exclusive)
         {
             Ruse.App.Diagnostics.AppLog.Warning(
                 $"Output '{Title}': exclusive mode unavailable; using shared mode. {ex.Message}");
-            return Open(false);
+            return Open(false, raw: false);
         }
 
-        WasapiPlayer Open(bool wantExclusive)
+        WasapiPlayer Open(bool wantExclusive, bool raw)
         {
             var builder = new WasapiPlayerBuilder()
                 .WithDevice(_device)
                 .WithEventSync()
                 .WithMmcssThreadPriority("Pro Audio");
+
+            if (raw)
+            {
+                builder = builder.WithRawMode();
+            }
 
             if (wantExclusive)
             {
@@ -48,10 +79,17 @@ public sealed partial class OutputNode : IDisposable
             try
             {
                 player.Init(provider);
+                _exclusiveStream = wantExclusive;
                 if (wantExclusive)
                 {
                     Ruse.App.Diagnostics.AppLog.Info(
                         $"Output '{Title}': exclusive WASAPI stream opened at {player.LatencyMilliseconds} ms.");
+                }
+
+                if (raw)
+                {
+                    Ruse.App.Diagnostics.AppLog.Info(
+                        $"Output '{Title}': raw WASAPI stream opened.");
                 }
 
                 return player;

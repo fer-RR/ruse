@@ -38,8 +38,9 @@ Keep this short. Nothing is started unless noted.
   in-memory path when pitch is applied.
 - [ ] Add an explicit size limit or clear-cache action for
   `%TEMP%\Ruse\audio-cache` if very long sessions fill the temp drive.
-- [ ] Decide whether to expose WASAPI raw mode or a stream category
-  (`Media`/`ProAudio`); the API options and Windows 10 caveats are recorded in
+- [ ] Decide whether to expose a WASAPI stream category (`Media`, `Movie`,
+  `Communications`, etc.); raw output is now available as an advanced option.
+  The API options and Windows 10 caveats are recorded in
   `docs/WASAPI-WINDOWS10-2026-12-02.md`.
 - [ ] Virtualize the MIDI editor note grid; a long, dense clip renders one DOM
   element per note.

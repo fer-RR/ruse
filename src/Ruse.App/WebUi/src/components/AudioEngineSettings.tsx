@@ -78,6 +78,12 @@ export default function AudioEngineSettings({ settings, onChange }: {
         onChange={value => onChange({ ...settings, lowLatencyWasapi: value })}
       />
       <ToggleSetting
+        label={t('Raw WASAPI output')}
+        description={t('Bypass Windows audio enhancements for the output stream. Falls back to normal output if the device rejects raw mode. Takes effect the next time routing starts.')}
+        checked={settings.rawWasapiOutput === true}
+        onChange={value => onChange({ ...settings, rawWasapiOutput: value })}
+      />
+      <ToggleSetting
         label={t('Exclusive output')}
         description={t('Give Ruse sole access to each output device. Other applications and system sounds may stop playing. Falls back to shared mode when exclusive access is unavailable. Takes effect the next time routing starts.')}
         checked={settings.exclusiveOutput === true}

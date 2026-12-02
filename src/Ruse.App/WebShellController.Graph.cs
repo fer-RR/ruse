@@ -3497,6 +3497,7 @@ internal sealed partial class WebShellController
             SetStatus($"Routing started \u2014 {started} source(s), {outputCount} output(s){recordingNote}{unarmedNote}{playerNote}.");
             PublishGraph();
             PublishTelemetry(force: true);
+            WarnIfWindows10LowLatencySampleRate();
         }
         catch (Exception ex)
         {
@@ -3512,6 +3513,47 @@ internal sealed partial class WebShellController
         }
     }
     private void StopRouting() => _ = StopRoutingAsync();
+
+    private void WarnIfWindows10LowLatencySampleRate()
+    {
+        if (!_settings.LowLatencyWasapi ||
+            !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240) ||
+            OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            _lastWindows10SampleRateWarning = "";
+            return;
+        }
+
+        var mismatches = _graph.Outputs
+            .Where(output => output.IsRunning &&
+                !output.IsExclusiveActive &&
+                output.EndpointMixSampleRate > 0 &&
+                output.EndpointMixSampleRate != 48000)
+            .GroupBy(output => output.DeviceId, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .ToList();
+        if (mismatches.Count == 0)
+        {
+            _lastWindows10SampleRateWarning = "";
+            return;
+        }
+
+        string devices = string.Join(", ", mismatches.Select(output =>
+            $"'{output.Title}' ({output.EndpointMixSampleRate} Hz)"));
+        string message =
+            "Windows 10 low-latency WASAPI needs a 48 kHz playback endpoint. " +
+            $"Not 48 kHz: {devices}. Ruse is using standard shared mode. " +
+            "Fix it in Windows: Settings > System > Sound > device properties > " +
+            "Advanced > Default Format > 48,000 Hz (Studio Quality), then restart routing.";
+        if (string.Equals(message, _lastWindows10SampleRateWarning, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastWindows10SampleRateWarning = message;
+        AppLog.Warning(message);
+        ShowToast(message);
+    }
 
     private async Task StopRoutingAsync()
     {

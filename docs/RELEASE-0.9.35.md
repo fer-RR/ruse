@@ -98,9 +98,15 @@ measurement plan.
   engine period, so pre-1607 Windows 10 builds fall back to the device default
   period without a failed COM call. Standard shared output now targets that
   default period; only the low-latency path uses the engine minimum.
+- Added an optional **Raw WASAPI output** setting. It requests an `IAudioClient2`
+  raw stream to bypass Windows audio enhancements and automatically falls back
+  to normal output when the device rejects it.
+- On Windows 10, starting routing warns when a shared output endpoint is not
+  48 kHz while low-latency WASAPI is enabled, with the Windows Sound settings
+  path to change the default format.
 - `docs/WASAPI-WINDOWS10-2026-12-02.md` records the API matrix, capture paths,
   low-latency sample-rate requirement, the build-20348 per-app capture limit,
-  and the raw-mode/category/default-routing options that are not exposed.
+  and the category/default-routing/polling options that are not exposed.
 
 ## Validation
 

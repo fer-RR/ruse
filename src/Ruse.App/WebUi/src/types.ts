@@ -620,6 +620,7 @@ export interface SettingsModel {
   aggressiveOutputCushion: boolean;
   clipGuard?: boolean;
   lowLatencyWasapi?: boolean;
+  rawWasapiOutput?: boolean;
   exclusiveOutput?: boolean;
   preferNativePassthrough?: boolean;
   audioAutoMode?: boolean;

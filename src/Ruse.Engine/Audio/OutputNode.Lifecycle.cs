@@ -249,6 +249,7 @@ public sealed partial class OutputNode : IDisposable
     {
         _stopRequested = true;
         _running = false;
+        _exclusiveStream = false;
         var watchdog = _watchdog;
         _watchdog = null;
         watchdog?.Dispose();
@@ -321,6 +322,7 @@ public sealed partial class OutputNode : IDisposable
 
         var wasapi = _wasapiOut;
         _wasapiOut = null;
+        _exclusiveStream = false;
         if (wasapi != null)
         {
             wasapi.PlaybackStopped -= OnPlaybackStopped;
