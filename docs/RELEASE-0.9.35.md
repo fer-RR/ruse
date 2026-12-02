@@ -50,6 +50,9 @@ measurement plan.
 - The undo budget now counts only arrays that are kept alive solely by history.
   Audio that is still in the live project is already in RAM and no longer
   evicts every undo step once a multitrack project grows past the history cap.
+- The timeline scroll range is no longer capped at 16,000 px, so long songs
+  can still use the normal zoom levels for precise editing. The canvas remains
+  viewport-sized and only draws visible clips.
 - Current limits are still the 10-minute per-clip cap, the 20,000-note
   per-clip MIDI cap and fully decoded audio (about 23 MB per stereo minute at
   48 kHz float). Streaming long files from disk remains a backlog item.

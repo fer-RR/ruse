@@ -24,7 +24,10 @@ import WelcomeTimelineAnimation from './WelcomeTimelineAnimation';
 const MidiEditorDialog = lazy(() => import('./MidiEditorDialog'));
 
 const BASE_PIXELS_PER_SECOND = 80;
-const MAX_CANVAS_WIDTH = 16000;
+// The canvas is viewport-sized and sticky; this only sets the scrollable
+// content width. Keep it large enough that long songs can still reach the
+// normal zoom range without approaching browser layout limits.
+const MAX_CANVAS_WIDTH = 1_000_000;
 const MIN_ZOOM = 0.001;
 const MAX_ZOOM = 4;
 const TRACK_HEIGHT = 72;
