@@ -1,8 +1,16 @@
+using System.Buffers.Binary;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+
 namespace Ruse.App;
 
 /// <summary>Loopback-only chat check for --chat-test; no network or UI needed.</summary>
 internal static class ChatSelfTest
 {
+    private static readonly JsonSerializerOptions TestJson = new(JsonSerializerDefaults.Web);
+
     public static string Run()
     {
         var checks = new List<string>();
@@ -34,6 +42,26 @@ internal static class ChatSelfTest
             }
 
             Check("empty passcode is rejected before connecting", emptyRejected);
+
+            bool shortRejected = false;
+            try
+            {
+                empty.Host("Empty", 0, loopbackOnly: true, "abc");
+            }
+            catch (ArgumentException)
+            {
+                shortRejected = true;
+            }
+
+            Check("a short host passcode is rejected", shortRejected);
+
+            string proof = ChatPasscode.ClientProof("test-nonce", passcode);
+            Check("the passcode proof is deterministic",
+                proof == ChatPasscode.ClientProof("test-nonce", passcode));
+            Check("client and host proofs differ",
+                proof != ChatPasscode.HostProof("test-nonce", passcode));
+            Check("the expected proof matches", ChatPasscode.Matches(proof, proof));
+            Check("a wrong proof does not match", !ChatPasscode.Matches(proof, "wrong"));
 
             host.Host("Host", 0, loopbackOnly: true, passcode, "host-node");
             ChatStateDto hostState = WaitFor(
@@ -119,6 +147,45 @@ internal static class ChatSelfTest
                 generatedState.Passcode.All(character =>
                     "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".Contains(character)));
             generated.Stop();
+
+            using var fakeListener = new TcpListener(IPAddress.Loopback, 0);
+            fakeListener.Start();
+            int fakePort = ((IPEndPoint)fakeListener.LocalEndpoint).Port;
+            Task fakeHost = Task.Run(async () =>
+            {
+                try
+                {
+                    using TcpClient client = await fakeListener.AcceptTcpClientAsync();
+                    using NetworkStream stream = client.GetStream();
+                    await WriteTestFrameAsync(stream, new
+                    {
+                        type = "challenge",
+                        protocol = ChatService.ProtocolVersion,
+                        nonce = "test-nonce",
+                    });
+                    using JsonDocument hello = await ReadTestFrameAsync(stream);
+                    await WriteTestFrameAsync(stream, new
+                    {
+                        type = "welcome",
+                        protocol = ChatService.ProtocolVersion,
+                        name = "Fake host",
+                        proof = "not-the-right-proof",
+                    });
+                }
+                catch
+                {
+                    // The guest can close the socket as soon as it rejects us.
+                }
+            });
+
+            using var fakeGuest = new ChatService();
+            fakeGuest.Join("Fake guest", "127.0.0.1", fakePort, "some-passcode");
+            ChatStateDto fakeState = WaitFor(
+                fakeGuest, state => !state.Active && state.Error != null, "unverified host");
+            Check("a host with the wrong proof is rejected",
+                fakeState.Error?.Contains("verified", StringComparison.OrdinalIgnoreCase) == true);
+            fakeListener.Stop();
+            fakeHost.Wait(TimeSpan.FromSeconds(5));
         }
         catch (Exception ex)
         {
@@ -145,5 +212,30 @@ internal static class ChatSelfTest
         }
 
         throw new TimeoutException("Timed out waiting for " + label + ".");
+    }
+
+    private static async Task WriteTestFrameAsync(NetworkStream stream, object frame)
+    {
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(frame, TestJson);
+        var header = new byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(header, payload.Length);
+        await stream.WriteAsync(header);
+        await stream.WriteAsync(payload);
+        await stream.FlushAsync();
+    }
+
+    private static async Task<JsonDocument> ReadTestFrameAsync(NetworkStream stream)
+    {
+        var header = new byte[4];
+        await stream.ReadExactlyAsync(header);
+        int length = BinaryPrimitives.ReadInt32BigEndian(header);
+        if (length is <= 0 or > 64 * 1024)
+        {
+            throw new InvalidDataException("Invalid test frame length.");
+        }
+
+        var payload = new byte[length];
+        await stream.ReadExactlyAsync(payload);
+        return JsonDocument.Parse(payload);
     }
 }

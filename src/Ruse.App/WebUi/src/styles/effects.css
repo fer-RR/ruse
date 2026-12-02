@@ -1239,9 +1239,6 @@
 .network-connect.on:hover { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); color: var(--danger); }
 .network-chat-setup { display: flex; flex-direction: column; gap: 6px; }
 .network-chat-setup .network-actions { gap: 5px; }
-.network-chat-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 2px; border: 1px solid var(--line); border-radius: 5px; background: var(--inset); }
-.network-chat-tabs button { min-height: 22px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text-3); font-size: 9px; }
-.network-chat-tabs button.active { border-color: var(--line-strong); background: var(--surface-2); color: var(--text); }
 .network-chat-setup .network-chat-field { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
 .network-chat-setup .network-chat-field span { min-width: 0; color: var(--text-3); font-size: 8px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; }
 .network-chat-setup .network-chat-field input { height: 27px; padding: 0 7px; font-family: inherit; font-size: 10px; }

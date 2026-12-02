@@ -11,6 +11,10 @@ Keep this short. Nothing is started unless noted.
   Passcodes are not written to the session or preset.
 - [x] A completed connection writes the real peer address back to the link and
   the session/preset, so the last used IP is restored on launch.
+- [ ] Add per-address backoff after repeated failed passcodes if chat is ever
+  exposed beyond a trusted LAN.
+- [ ] Keep the chat accept loop responsive when a peer stalls during the 5 s
+  handshake, so one connection cannot hold up the next.
 - [ ] Optional per-link encryption if chat ever leaves the trusted LAN.
 
 ## Click/pop audit — 2026-12-01

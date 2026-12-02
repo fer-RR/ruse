@@ -4,7 +4,6 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Ruse.App.Audio;
 
@@ -20,15 +19,11 @@ internal sealed class ChatService : IDisposable
 {
     public const int DefaultPort = NetworkPcm.DefaultChatPort;
 
-    private const int ProtocolVersion = 3;
+    internal const int ProtocolVersion = 3;
     private const int MaxFrameBytes = 64 * 1024;
     private const int MaxTextLength = 4000;
     private const int MaxHistory = 200;
     private const int MaxNameLength = 32;
-    private const int MinPasscodeLength = 4;
-    private const int MaxPasscodeLength = 64;
-    private const int PasscodeIterations = 150_000;
-    private const string PasscodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(8);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -90,17 +85,17 @@ internal sealed class ChatService : IDisposable
         string secret = (passcode ?? "").Trim();
         if (secret.Length == 0)
         {
-            secret = CreatePasscode();
+            secret = ChatPasscode.Create();
         }
-        else if (secret.Length < MinPasscodeLength)
+        else if (secret.Length < ChatPasscode.MinLength)
         {
             throw new ArgumentException(
-                $"Use at least {MinPasscodeLength} characters for the passcode.", nameof(passcode));
+                $"Use at least {ChatPasscode.MinLength} characters for the passcode.", nameof(passcode));
         }
-        else if (secret.Length > MaxPasscodeLength)
+        else if (secret.Length > ChatPasscode.MaxLength)
         {
             throw new ArgumentException(
-                $"Use at most {MaxPasscodeLength} characters for the passcode.", nameof(passcode));
+                $"Use at most {ChatPasscode.MaxLength} characters for the passcode.", nameof(passcode));
         }
 
         ResetSession(clearMessages: true);
@@ -156,10 +151,10 @@ internal sealed class ChatService : IDisposable
             throw new ArgumentException("Enter the passcode.", nameof(passcode));
         }
 
-        if (secret.Length > MaxPasscodeLength)
+        if (secret.Length > ChatPasscode.MaxLength)
         {
             throw new ArgumentException(
-                $"Use at most {MaxPasscodeLength} characters for the passcode.", nameof(passcode));
+                $"Use at most {ChatPasscode.MaxLength} characters for the passcode.", nameof(passcode));
         }
 
         ResetSession(clearMessages: true);
@@ -349,13 +344,12 @@ internal sealed class ChatService : IDisposable
                 return;
             }
 
-            string expected = ClientProof(nonce, passcode);
-            if (!FixedEquals(expected, hello.Proof))
+            string expected = ChatPasscode.ClientProof(nonce, passcode);
+            if (!ChatPasscode.Matches(expected, hello.Proof))
             {
                 await RejectHostAsync(
-                    stream, "The passcode was rejected.",
-                    "A peer tried to connect with the wrong passcode.",
-                    generation, client, handshake.Token);
+                    stream, "The passcode was rejected.", generation, client, handshake.Token,
+                    "A peer tried to connect with the wrong passcode.");
                 return;
             }
 
@@ -379,7 +373,7 @@ internal sealed class ChatService : IDisposable
                 Type = "welcome",
                 Protocol = ProtocolVersion,
                 Name = localName,
-                Proof = HostProof(nonce, passcode),
+                Proof = ChatPasscode.HostProof(nonce, passcode),
             }, handshake.Token);
 
             Notify();
@@ -396,12 +390,8 @@ internal sealed class ChatService : IDisposable
     }
 
     private async Task RejectHostAsync(
-        NetworkStream stream, string reason, int generation, TcpClient client, CancellationToken token) =>
-        await RejectHostAsync(stream, reason, reason, generation, client, token);
-
-    private async Task RejectHostAsync(
-        NetworkStream stream, string reason, string localError,
-        int generation, TcpClient client, CancellationToken token)
+        NetworkStream stream, string reason, int generation, TcpClient client,
+        CancellationToken token, string? localError = null)
     {
         try
         {
@@ -415,7 +405,7 @@ internal sealed class ChatService : IDisposable
         {
         }
 
-        CloseConnection(generation, client, stream, localError);
+        CloseConnection(generation, client, stream, localError ?? reason);
         try
         {
             await Task.Delay(TimeSpan.FromMilliseconds(400), token);
@@ -472,7 +462,7 @@ internal sealed class ChatService : IDisposable
                 Type = "hello",
                 Protocol = ProtocolVersion,
                 Name = localName,
-                Proof = ClientProof(nonce, passcode),
+                Proof = ChatPasscode.ClientProof(nonce, passcode),
             }, handshake.Token);
 
             ChatFrame welcome = await ReadFrameAsync(stream, handshake.Token);
@@ -482,7 +472,7 @@ internal sealed class ChatService : IDisposable
             }
 
             if (welcome.Type != "welcome" || welcome.Protocol != ProtocolVersion ||
-                !FixedEquals(HostProof(nonce, passcode), welcome.Proof))
+                !ChatPasscode.Matches(ChatPasscode.HostProof(nonce, passcode), welcome.Proof))
             {
                 throw new ChatException("The host could not be verified.");
             }
@@ -925,48 +915,6 @@ internal sealed class ChatService : IDisposable
         {
             return "";
         }
-    }
-
-    private static string CreatePasscode()
-    {
-        Span<byte> bytes = stackalloc byte[8];
-        Span<char> code = stackalloc char[8];
-        RandomNumberGenerator.Fill(bytes);
-        for (int i = 0; i < code.Length; i++)
-        {
-            code[i] = PasscodeAlphabet[bytes[i] & 31];
-        }
-
-        return new string(code);
-    }
-
-    private static string ClientProof(string nonce, string passcode) =>
-        PasscodeProof(nonce, passcode, "client");
-
-    private static string HostProof(string nonce, string passcode) =>
-        PasscodeProof(nonce, passcode, "host");
-
-    private static string PasscodeProof(string nonce, string passcode, string role)
-    {
-        // The nonce is unique per connection; deriving the proof keeps the
-        // passcode off the wire and makes captured proofs useless on the next
-        // connection. PBKDF2 also slows offline guesses against a weak code.
-        byte[] salt = Encoding.UTF8.GetBytes($"ruse-chat-v3:{role}:{nonce}");
-        byte[] hash = Rfc2898DeriveBytes.Pbkdf2(
-            passcode, salt, PasscodeIterations, HashAlgorithmName.SHA256, 32);
-        return Convert.ToBase64String(hash);
-    }
-
-    private static bool FixedEquals(string expected, string actual)
-    {
-        if (string.IsNullOrEmpty(actual))
-        {
-            return false;
-        }
-
-        byte[] left = Encoding.UTF8.GetBytes(expected);
-        byte[] right = Encoding.UTF8.GetBytes(actual);
-        return CryptographicOperations.FixedTimeEquals(left, right);
     }
 
     private static string NormalizeName(string? name, string fallback = "Ruse user")

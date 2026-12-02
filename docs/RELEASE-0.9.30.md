@@ -30,6 +30,7 @@ passcode can connect.
 - Debug build: 0 warnings, 0 errors.
 - Regression: 19/19.
 - Web UI: 92/92 (Vitest) and TypeScript with no errors.
-- Chat loopback check: 24/24, including a rejected empty passcode, a rejected
-  wrong passcode, successful mutual proof, a hidden guest passcode, automatic
-  generation, a rejected second guest and clean shutdown.
+- Chat loopback check: 30/30, including a rejected empty or short passcode, a
+  rejected wrong passcode, deterministic role-separated proofs, a hidden guest
+  passcode, automatic generation, a fake host with the wrong proof, a rejected
+  second guest and clean shutdown.

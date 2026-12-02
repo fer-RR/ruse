@@ -48,7 +48,7 @@ describe('IPC validation', () => {
   });
 
   it('validates and rejects malformed chat state', () => {
-    expect(isChatState({
+    const validChat = {
       active: false,
       hosting: false,
       connected: false,
@@ -62,11 +62,10 @@ describe('IPC validation', () => {
       port: 7895,
       error: null,
       messages: [],
-    })).toBe(true);
+    };
 
-    expect(isChatState({
-      active: false,
-      messages: [{ id: '1' }],
-    })).toBe(false);
+    expect(isChatState(validChat)).toBe(true);
+    expect(isChatState({ ...validChat, passcode: 123 })).toBe(false);
+    expect(isChatState({ ...validChat, messages: [{ id: '1' }] })).toBe(false);
   });
 });
