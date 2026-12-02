@@ -1,16 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Loader2, MessageSquare, Send } from 'lucide-react';
 import { send, subscribe } from '../bridge';
 import { useI18n } from '../i18n';
 import { isChatState } from '../ipcValidation';
 import type { ChatStateModel } from '../types';
-import { nextTabId } from '../tabs';
-
-const CHAT_TAB_IDS = ['host', 'join'] as const;
 
 const emptyChat: ChatStateModel = {
   active: false, hosting: false, connected: false, mode: '', ownerNodeId: '',
-  localName: '', peerName: '', pairCode: '', hostAddress: '', port: 7895,
+  localName: '', peerName: '', peerAddress: '', hostAddress: '', port: 7895,
   error: null, messages: [],
 };
 
@@ -21,17 +18,15 @@ function formatTime(value: string): string {
     : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
+export default function NetworkChat({ nodeId, port, peerHost, onPortChange, onHostChange }: {
   nodeId: string;
   port: number;
   peerHost: string;
   onPortChange: (port: number) => void;
+  onHostChange: (host: string) => void;
 }) {
   const { t } = useI18n();
-  const chatId = useId();
   const [chat, setChat] = useState<ChatStateModel>(emptyChat);
-  const [setupOpen, setSetupOpen] = useState(false);
-  const [mode, setMode] = useState<'host' | 'join'>('host');
   const [name, setName] = useState(() => {
     try {
       return localStorage.getItem('ruse.chatName') ?? '';
@@ -40,7 +35,6 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
     }
   });
   const [host, setHost] = useState(peerHost || '127.0.0.1');
-  const [code, setCode] = useState('');
   const [portDraft, setPortDraft] = useState(String(port));
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState('');
@@ -64,7 +58,6 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
 
   useEffect(() => {
     if (mine && chat.connected) {
-      setSetupOpen(false);
       setLocalError('');
       composerRef.current?.focus();
     }
@@ -72,7 +65,6 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
 
   useEffect(() => {
     if (busy) {
-      setSetupOpen(false);
       setLocalError('');
     }
   }, [busy]);
@@ -90,10 +82,23 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
   }, [port]);
 
   useEffect(() => {
-    if (peerHost) {
-      setHost(current => !current || current === '127.0.0.1' ? peerHost : current);
+    if (!active) {
+      setHost(peerHost || '127.0.0.1');
     }
-  }, [peerHost]);
+  }, [peerHost, active]);
+
+  // Remember the address this node actually connected to. On a join it is the
+  // host; on a hosted session it is the guest that connected, which is also
+  // the voice destination for the combined node.
+  useEffect(() => {
+    if (!mine || !chat.connected || !chat.peerAddress) {
+      return;
+    }
+
+    if (chat.peerAddress !== peerHost) {
+      onHostChange(chat.peerAddress);
+    }
+  }, [chat.connected, chat.peerAddress, mine, peerHost, onHostChange]);
 
   useEffect(() => {
     const list = messagesRef.current;
@@ -148,19 +153,15 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
       return;
     }
 
-    if (!code.trim()) {
-      setLocalError(t('Enter the pairing code.'));
-      return;
-    }
-
     setLocalError('');
     if (value !== port) onPortChange(value);
+    const address = host.trim();
+    onHostChange(address);
     send('chat-join', {
       nodeId,
       name: name.trim(),
-      host: host.trim(),
+      host: address,
       port: value,
-      code: code.trim(),
     });
   };
 
@@ -212,59 +213,28 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
 
       {error && <div className="network-chat-error" role="alert">{error}</div>}
 
-      {!active && !busy && !setupOpen && (
-        <button type="button" className="network-connect off" onClick={() => setSetupOpen(true)}>
-          <MessageSquare size={13} /> {t('Connect text')}
-        </button>
-      )}
-
-      {!active && !busy && setupOpen && (
-        <div
-          className="network-chat-setup"
-          id={`${chatId}-setup`}
-          role="tabpanel"
-          aria-labelledby={`${chatId}-tab-${mode}`}
-        >
-          <div
-            className="network-chat-tabs"
-            role="tablist"
-            aria-label={t('Chat mode')}
-            onKeyDown={event => {
-              const next = nextTabId(CHAT_TAB_IDS, mode, event.key);
-              if (!next) return;
-              event.preventDefault();
-              setMode(next);
-              setLocalError('');
-              document.getElementById(`${chatId}-tab-${next}`)?.focus();
-            }}
-          >
-            <button id={`${chatId}-tab-host`} type="button" role="tab" aria-selected={mode === 'host'} aria-controls={`${chatId}-setup`} tabIndex={mode === 'host' ? 0 : -1} className={mode === 'host' ? 'active' : ''} onClick={() => { setMode('host'); setLocalError(''); }}>{t('Host')}</button>
-            <button id={`${chatId}-tab-join`} type="button" role="tab" aria-selected={mode === 'join'} aria-controls={`${chatId}-setup`} tabIndex={mode === 'join' ? 0 : -1} className={mode === 'join' ? 'active' : ''} onClick={() => { setMode('join'); setLocalError(''); }}>{t('Join')}</button>
-          </div>
-
+      {!active && !busy && (
+        <div className="network-chat-setup">
           <label className="network-row network-chat-field">
             <span>{t('Your name')}</span>
             <input className="nowheel" value={name} maxLength={32} placeholder={t('Ruse')} onChange={event => setName(event.target.value)} />
           </label>
-
-          {mode === 'join' && (
-            <>
-              <label className="network-row network-chat-field">
-                <span>{t('Host address')}</span>
-                <input className="nowheel" value={host} maxLength={255} autoComplete="off" spellCheck={false} onChange={event => setHost(event.target.value)} />
-              </label>
-              <label className="network-row network-chat-field">
-                <span>{t('Pairing code')}</span>
-                <input className="nowheel" value={code} maxLength={12} inputMode="text" autoComplete="off" autoCapitalize="characters" placeholder="ABCDEFGHJKLM" onChange={event => setCode(event.target.value.toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 12))} onKeyDown={event => { if (event.key === 'Enter') startJoin(); }} />
-              </label>
-            </>
-          )}
+          <label className="network-row network-chat-field">
+            <span>{t('Host address')}</span>
+            <input
+              className="nowheel"
+              value={host}
+              maxLength={255}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={event => setHost(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Enter') startJoin(); }}
+            />
+          </label>
 
           <div className="network-actions">
-            <button type="button" className="small-button" onClick={() => { setSetupOpen(false); setLocalError(''); }}>{t('Cancel')}</button>
-            <button type="button" className="primary-button compact-button" onClick={mode === 'host' ? startHost : startJoin}>
-              {mode === 'host' ? t('Host text') : t('Join text')}
-            </button>
+            <button type="button" className="small-button" onClick={startHost}>{t('Host text')}</button>
+            <button type="button" className="primary-button compact-button" onClick={startJoin}>{t('Connect text')}</button>
           </div>
           <p className="network-chat-note">{t('LAN only. Messages are not encrypted.')}</p>
         </div>
@@ -274,11 +244,7 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange }: {
         <div className="network-chat-wait">
           {chat.hosting ? (
             <>
-              <span>{t('Share this code with the other Ruse.')}</span>
-              <button type="button" className="network-chat-code" title={t('Copy code')} aria-label={t('Copy code')} onClick={() => copy(chat.pairCode, 'code')}>
-                <span>{chat.pairCode}</span>
-                {copied === 'code' ? <Check size={13} /> : <Copy size={13} />}
-              </button>
+              <span>{t('Hosting')}</span>
               <button type="button" className="network-chat-address" title={t('Copy address')} aria-label={t('Copy address')} onClick={() => copy(`${chat.hostAddress}:${chat.port}`, 'address')}>
                 <span>{chat.hostAddress}:{chat.port}</span>
                 {copied === 'address' ? <Check size={11} /> : <Copy size={11} />}

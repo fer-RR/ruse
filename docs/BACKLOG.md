@@ -2,6 +2,14 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Network chat — 2026-12-02
+
+- [x] Text chat connects with only the host address; the pairing code and its
+  challenge/proof exchange were removed (protocol version 2).
+- [x] A completed connection writes the real peer address back to the link and
+  the session/preset, so the last used IP is restored on launch.
+- [ ] Optional per-link password if chat ever leaves the trusted LAN.
+
 ## Click/pop audit — 2026-12-01
 
 - [x] Live capture jitter buffer: 20 ms prefill, hold near target, 5 ms

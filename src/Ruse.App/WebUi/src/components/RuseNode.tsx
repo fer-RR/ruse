@@ -671,6 +671,7 @@ function NetworkLinkControls({ node }: { node: RuseFlowNode['data'] }) {
         port={textPort}
         peerHost={host}
         onPortChange={value => send('network-chat-port', { id: node.id, value })}
+        onHostChange={value => send('network-output-host', { id: node.id, value })}
       />
     </div>
   );

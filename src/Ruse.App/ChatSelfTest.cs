@@ -15,41 +15,37 @@ internal static class ChatSelfTest
         }
 
         using var host = new ChatService();
-        using var wrong = new ChatService();
         using var guest = new ChatService();
+        using var second = new ChatService();
         try
         {
             host.Host("Host", 0, loopbackOnly: true, ownerNodeId: "host-node");
             ChatStateDto hostState = WaitFor(
                 host, state => state.Hosting && state.Port > 0, "host start");
-            Check("host listens on a pairing port", hostState.Port > 0);
+            Check("host listens on a local port", hostState.Port > 0);
             Check("host reports its owner node", hostState.OwnerNodeId == "host-node");
             Check("host allows its owner to reconnect",
                 !host.IsOwnedByAnotherNode("host-node"));
             Check("host rejects another node while active",
                 host.IsOwnedByAnotherNode("guest-node"));
-            Check("host exposes a long pairing code",
-                hostState.PairCode.Length == 12 &&
-                hostState.PairCode.All(ch => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".Contains(ch)));
 
-            string wrongCode = hostState.PairCode == "AAAAAAAAAAAA"
-                ? "BBBBBBBBBBBB"
-                : "AAAAAAAAAAAA";
-            wrong.Join("Wrong", "127.0.0.1", hostState.Port, wrongCode);
-            ChatStateDto wrongState = WaitFor(
-                wrong, state => !state.Active && state.Error != null, "wrong pairing code");
-            Check("wrong pairing code is rejected",
-                !wrongState.Connected &&
-                wrongState.Error?.Contains("pairing code", StringComparison.OrdinalIgnoreCase) == true);
-
-            guest.Join("Guest", "127.0.0.1", hostState.Port, hostState.PairCode, "guest-node");
+            guest.Join("Guest", "127.0.0.1", hostState.Port, "guest-node");
             ChatStateDto connectedHost = WaitFor(
                 host, state => state.Connected, "host connected");
             ChatStateDto connectedGuest = WaitFor(
                 guest, state => state.Connected, "guest connected");
-            Check("pairing connects both peers",
+            Check("connecting without a code connects both peers",
                 connectedHost.PeerName == "Guest" && connectedGuest.PeerName == "Host");
+            Check("both peers report the remote address",
+                connectedHost.PeerAddress == "127.0.0.1" &&
+                connectedGuest.PeerAddress == "127.0.0.1");
             Check("guest reports its owner node", connectedGuest.OwnerNodeId == "guest-node");
+
+            second.Join("Second", "127.0.0.1", hostState.Port, "second-node");
+            ChatStateDto secondState = WaitFor(
+                second, state => !state.Active, "second guest rejection");
+            Check("host rejects a second guest",
+                !secondState.Connected && host.Snapshot().Connected);
 
             Check("host sends text", host.TrySend("hello from host") == null);
             Check("guest sends text", guest.TrySend("hello from guest") == null);

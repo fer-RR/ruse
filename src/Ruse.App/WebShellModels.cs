@@ -879,7 +879,7 @@ internal sealed class ChatStateDto
     public string OwnerNodeId { get; set; } = "";
     public string LocalName { get; set; } = "";
     public string PeerName { get; set; } = "";
-    public string PairCode { get; set; } = "";
+    public string PeerAddress { get; set; } = "";
     public string HostAddress { get; set; } = "";
     public int Port { get; set; }
     public string? Error { get; set; }

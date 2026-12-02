@@ -56,7 +56,7 @@ describe('IPC validation', () => {
       ownerNodeId: '',
       localName: '',
       peerName: '',
-      pairCode: '',
+      peerAddress: '',
       hostAddress: '',
       port: 7895,
       error: null,

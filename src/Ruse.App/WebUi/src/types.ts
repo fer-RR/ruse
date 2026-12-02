@@ -722,7 +722,7 @@ export interface ChatStateModel {
   ownerNodeId: string;
   localName: string;
   peerName: string;
-  pairCode: string;
+  peerAddress: string;
   hostAddress: string;
   port: number;
   error?: string | null;
