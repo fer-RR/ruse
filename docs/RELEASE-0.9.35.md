@@ -41,6 +41,19 @@ struct-of-arrays for output contributions and node inputs, hot control
 snapshots/false-sharing padding, resampler history sizing, and a PerfView/ETW
 measurement plan.
 
+## Long timelines
+
+- Saved projects now decode each unique source file once and share the sample
+  and peak arrays between clips that reference it. Duplicated sections, loops
+  and reopened sessions no longer multiply decoded audio memory and load time
+  by the clip count.
+- The undo budget now counts only arrays that are kept alive solely by history.
+  Audio that is still in the live project is already in RAM and no longer
+  evicts every undo step once a multitrack project grows past the history cap.
+- Current limits are still the 10-minute per-clip cap, the 20,000-note
+  per-clip MIDI cap and fully decoded audio (about 23 MB per stereo minute at
+  48 kHz float). Streaming long files from disk remains a backlog item.
+
 ## Validation
 
 - Debug build: 0 warnings, 0 errors.

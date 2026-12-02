@@ -108,6 +108,66 @@ internal sealed partial class WebShellController
                 offlineTimeline.Dispose();
                 isolatedTimeline.Dispose();
             }
+
+            {
+                var sharedProject = new TimelineProject();
+                for (int trackIndex = 0; trackIndex < 2; trackIndex++)
+                {
+                    var track = new TimelineTrack
+                    {
+                        Id = $"shared-{trackIndex}",
+                        Name = $"Shared {trackIndex}",
+                    };
+                    track.Clips.Add(new TimelineClip
+                    {
+                        Id = $"shared-clip-{trackIndex}",
+                        Name = "Shared clip",
+                        SourcePath = timelineWave,
+                        StartSample = 0,
+                        LengthSamples = 12000,
+                    });
+                    sharedProject.Tracks.Add(track);
+                }
+
+                var sharedTimeline = new TimelineService();
+                sharedTimeline.LoadProject(sharedProject);
+                var sharedClips = sharedTimeline.Project.Tracks
+                    .Select(item => item.Clips[0]).ToArray();
+                bool sharedAudio = ReferenceEquals(sharedClips[0].Audio, sharedClips[1].Audio);
+                bool sharedPeaks = ReferenceEquals(sharedClips[0].Peaks, sharedClips[1].Peaks);
+                sharedTimeline.Dispose();
+                run.Check("timeline load shares clip audio", sharedAudio && sharedPeaks);
+            }
+
+            {
+                var largeHistoryProject = new TimelineProject();
+                var largeHistoryTrack = new TimelineTrack
+                {
+                    Id = "large-history",
+                    Name = "Large history",
+                };
+                largeHistoryTrack.Clips.Add(new TimelineClip
+                {
+                    Id = "large-history-clip",
+                    Name = "Large history clip",
+                    StartSample = 0,
+                    LengthSamples = 48000,
+                    // 18 MB of live peak data: larger than the history cap
+                    // below, but it is already in RAM and must not evict undo.
+                    Peaks = new float[4_500_000],
+                });
+                largeHistoryProject.Tracks.Add(largeHistoryTrack);
+                var largeHistoryTimeline = new TimelineService();
+                largeHistoryTimeline.LoadProject(largeHistoryProject);
+                largeHistoryTimeline.SetHistoryLimits(4, 16L * 1024 * 1024);
+                largeHistoryTimeline.SetTrackGain(largeHistoryTrack.Id, 0.5f);
+                bool liveHistoryKept = largeHistoryTimeline.CanUndo;
+                bool undoRestoresGain = largeHistoryTimeline.Undo() &&
+                    Math.Abs(largeHistoryTimeline.Project.Tracks[0].Gain - 1f) < 0.001f;
+                largeHistoryTimeline.Dispose();
+                run.Check("timeline history ignores live audio",
+                    liveHistoryKept && undoRestoresGain);
+            }
     
             {
                 var splitTimeline = new TimelineService();

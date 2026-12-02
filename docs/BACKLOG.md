@@ -29,6 +29,12 @@ Keep this short. Nothing is started unless noted.
   dense clips.
 - [ ] Bake MIDI walks every note and controller for every block; index the
   sorted event list instead for long, dense clips.
+- [ ] Stream timeline audio from disk instead of decoding every clip into RAM
+  on load; long multitrack songs currently cost about 23 MB per stereo minute.
+- [ ] Decide whether to raise the 10-minute per-clip cap. Recordings, imports
+  and consolidations longer than that are rejected today.
+- [ ] Virtualize the MIDI editor note grid; a long, dense clip renders one DOM
+  element per note.
 
 ## Audio engine review — 2026-12-02
 

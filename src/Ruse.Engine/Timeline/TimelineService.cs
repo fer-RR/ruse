@@ -168,6 +168,12 @@ public sealed partial class TimelineService : IDisposable
         }
 
         var loaded = new List<(TimelineTrack Track, float[]?[] Audio)>();
+        // A saved project can reference the same file from many clips (loops,
+        // duplicated sections, restored duplicates). Decode each file once and
+        // share the sample and peak arrays instead of multiplying both memory
+        // and load time by the clip count.
+        var audioCache = new Dictionary<string, (float[] Audio, float[] Peaks)>(
+            StringComparer.OrdinalIgnoreCase);
         foreach (var track in project.Tracks)
         {
             var audio = new float[]?[track.Clips.Count];
@@ -176,19 +182,30 @@ public sealed partial class TimelineService : IDisposable
                 var clip = track.Clips[i];
                 try
                 {
-                    audio[i] = TrustedPath.IsLocalFile(clip.SourcePath) && File.Exists(clip.SourcePath)
-                        ? LoadClip(clip.SourcePath)
-                        : null;
+                    if (TrustedPath.IsLocalFile(clip.SourcePath) && File.Exists(clip.SourcePath))
+                    {
+                        if (!audioCache.TryGetValue(clip.SourcePath, out var shared))
+                        {
+                            float[] samples = LoadClip(clip.SourcePath);
+                            shared = (samples, ComputePeaks(samples));
+                            audioCache[clip.SourcePath] = shared;
+                        }
+
+                        audio[i] = shared.Audio;
+                        if (clip.Peaks.Length == 0)
+                        {
+                            clip.Peaks = shared.Peaks;
+                        }
+                    }
+                    else
+                    {
+                        audio[i] = null;
+                    }
                 }
                 catch (Exception ex)
                 {
                     Ruse.App.Diagnostics.AppLog.Warning($"Timeline clip '{clip.Name}' could not be restored: {ex.Message}");
                     audio[i] = null;
-                }
-
-                if (clip.Peaks.Length == 0 && audio[i] != null)
-                {
-                    clip.Peaks = ComputePeaks(audio[i]!);
                 }
             }
 
@@ -1925,12 +1942,52 @@ public sealed partial class TimelineService : IDisposable
             RemoveOldest(_redoHistory);
         }
 
-        while (_historyMetadataBytes + _historyArrayBytes > _maxUndoBytes &&
+        while (_historyMetadataBytes + HistoryExtraArrayBytes() > _maxUndoBytes &&
                (_undoHistory.Count > 0 || _redoHistory.Count > 0))
         {
             if (_undoHistory.Count > 0) RemoveOldest(_undoHistory);
             else RemoveOldest(_redoHistory);
         }
+    }
+
+    /// <summary>
+    /// Audio and peak arrays shared with the live project are already in RAM, so
+    /// they must not count against the history budget. Only arrays kept alive
+    /// solely by an undo/redo step are extra history memory. Counting live
+    /// arrays would otherwise disable undo entirely for long multitrack
+    /// projects whose decoded audio is larger than the history cap.
+    /// </summary>
+    private long HistoryExtraArrayBytes()
+    {
+        if (_historyArrayBytes <= 0)
+        {
+            return 0;
+        }
+
+        var live = new HashSet<float[]>();
+        foreach (var track in _project.Tracks)
+        {
+            foreach (var clip in track.Clips)
+            {
+                if (clip.Peaks != null && _historyArrays.ContainsKey(clip.Peaks))
+                {
+                    live.Add(clip.Peaks);
+                }
+
+                if (clip.Audio != null && _historyArrays.ContainsKey(clip.Audio))
+                {
+                    live.Add(clip.Audio);
+                }
+            }
+        }
+
+        long liveBytes = 0;
+        foreach (var array in live)
+        {
+            liveBytes += (long)array.Length * sizeof(float);
+        }
+
+        return Math.Max(0, _historyArrayBytes - liveBytes);
     }
 
     private void RemoveOldest(List<HistorySnapshot> history)
