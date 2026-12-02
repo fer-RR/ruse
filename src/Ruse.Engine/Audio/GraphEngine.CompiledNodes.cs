@@ -24,10 +24,22 @@ internal sealed partial class GraphEngine : IDisposable
                 _source = source;
                 _subscription = source.Subscribe();
                 _block = new float[Math.Max(1, blockFrames) * Channels];
+                RefreshGroup();
             }
 
             public SourceNode Source => _source;
             public float[] Block => _block;
+            public float GroupGain { get; private set; } = 1f;
+            public bool GroupMuted { get; private set; }
+            public bool GroupSolo { get; private set; }
+
+            public void RefreshGroup()
+            {
+                MixerGroupBus.Read(_source.GroupKey, out float gain, out bool muted, out bool solo);
+                GroupGain = gain;
+                GroupMuted = muted;
+                GroupSolo = solo;
+            }
 
             public bool IsFor(SourceNode source) => ReferenceEquals(_source, source);
 
@@ -86,7 +98,7 @@ internal sealed partial class GraphEngine : IDisposable
                 }
 
                 if (anySoloSource && !_source.Solo &&
-                    (!MixerGroupBus.AnySourceSolo || !MixerGroupBus.Solo(_source.GroupKey)))
+                    (!MixerGroupBus.AnySourceSolo || !GroupSolo))
                 {
                     Array.Clear(_block);
                     _lastLeft = 0f;
@@ -195,9 +207,9 @@ internal sealed partial class GraphEngine : IDisposable
                     ReadOnlySpan<float> block;
                     if (source != null)
                     {
-                        float targetGain = source.Source.Muted || MixerGroupBus.Muted(source.Source.GroupKey)
+                        float targetGain = source.Source.Muted || source.GroupMuted
                             ? 0f
-                            : source.Source.Gain * MixerGroupBus.Gain(source.Source.GroupKey);
+                            : source.Source.Gain * source.GroupGain;
                         if (mixer)
                         {
                             targetGain *= input.LinkGain * (input.BusB ? busBGain : busAGain);

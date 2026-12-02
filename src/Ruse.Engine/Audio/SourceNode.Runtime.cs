@@ -155,6 +155,27 @@ public sealed partial class SourceNode : IDisposable
         }
     }
 
+    private static readonly float[] TimelineSilence =
+        new float[AudioEngineConfig.MaxBlockFrames * 2];
+
+    /// <summary>Feeds a zero block to timeline consumers without rescanning it.</summary>
+    internal void PublishTimelineSilence(int frames)
+    {
+        if (!_timelineRunning || _faulted || frames <= 0)
+        {
+            return;
+        }
+
+        int count = Math.Min(frames * 2, TimelineSilence.Length);
+        Publish(TimelineSilence.AsSpan(0, count));
+        _meterLevelLeft = 0f;
+        _meterLevelRight = 0f;
+        _meterLevel = 0f;
+        _meterDbLeft = -120f;
+        _meterDbRight = -120f;
+        _clipping = false;
+    }
+
     public void WriteTestSamples(ReadOnlySpan<float> samples)
     {
         Publish(samples);

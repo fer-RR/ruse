@@ -8,12 +8,18 @@ import type { RuseFlowNode } from '../flow';
 const SOUND_THRESHOLD = 0.012;
 const HINT_DELAY_MS = 4000;
 
-export default function RouteHintOverlay({ nodes, links }: { nodes: RuseFlowNode[]; links: LinkModel[] }) {
+export default function RouteHintOverlay({ nodes, links, sourceSignature }: {
+  nodes: RuseFlowNode[];
+  links: LinkModel[];
+  sourceSignature: string;
+}) {
   const { t } = useI18n();
   const telemetry = useGlobalTelemetry();
   const [hintId, setHintId] = useState<string | null>(null);
   const soundStarted = useRef(new Map<string, number>());
   const dismissed = useRef(new Set<string>());
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
   const width = useStore(state => state.width);
   const height = useStore(state => state.height);
   const transform = useStore(state => state.transform);
@@ -30,7 +36,7 @@ export default function RouteHintOverlay({ nodes, links }: { nodes: RuseFlowNode
   useEffect(() => {
     const now = performance.now();
     const sounding = new Set<string>();
-    for (const node of nodes) {
+    for (const node of nodesRef.current) {
       if (node.data.kind !== 'source' || node.data.muted || connected.has(node.id)) continue;
       const level = telemetry.meters[node.id]?.level ?? 0;
       if (level < SOUND_THRESHOLD) continue;
@@ -54,7 +60,7 @@ export default function RouteHintOverlay({ nodes, links }: { nodes: RuseFlowNode
     }
 
     setHintId(current => current === next ? current : next);
-  }, [connected, nodes, telemetry]);
+  }, [connected, sourceSignature, telemetry]);
 
   useEffect(() => {
     if (!hintId) return;

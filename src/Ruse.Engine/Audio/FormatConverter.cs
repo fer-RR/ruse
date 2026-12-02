@@ -25,6 +25,8 @@ public sealed class FormatConverter
     private const int Phases = 1024;
     private const int MaxInputFrames = 8192;
     private const int Center = Taps / 2;
+    private static readonly object CoefficientCacheGate = new();
+    private static readonly Dictionary<double, float[]> CoefficientCache = new();
     private const float Surround = 0.70710678f;
 
     private readonly int _srcChannels;
@@ -112,7 +114,7 @@ public sealed class FormatConverter
             return;
         }
 
-        _coefficients = BuildCoefficients(_resampleCutoff);
+        _coefficients = GetCoefficients(_resampleCutoff);
         _history = new float[16384 * TargetChannels];
         _historyFrames = Center;
         _position = Center;
@@ -160,13 +162,17 @@ public sealed class FormatConverter
             return srcFrames;
         }
 
-        destination.EnsureCapacity(startCount + (int)(srcFrames / _ratio * TargetChannels) + 8);
+        int maxFrames = (int)Math.Ceiling(srcFrames / _ratio) + Taps + 8;
+        destination.EnsureCapacity(startCount + maxFrames * TargetChannels);
+        CollectionsMarshal.SetCount(destination, startCount + maxFrames * TargetChannels);
+        Span<float> output = CollectionsMarshal.AsSpan(destination);
+        int write = startCount;
         int inputFrame = 0;
         while (inputFrame < srcFrames)
         {
             int chunkFrames = Math.Min(MaxInputFrames, srcFrames - inputFrame);
             AppendHistory(source.Slice(inputFrame * _srcChannels, chunkFrames * _srcChannels), chunkFrames);
-            while (_position + Center < _historyFrames)
+            while (_position + Center < _historyFrames && write + 1 < output.Length)
             {
                 int baseFrame = (int)Math.Floor(_position) - Center;
                 double fraction = _position - Math.Floor(_position);
@@ -188,8 +194,8 @@ public sealed class FormatConverter
                     sampleIndex += TargetChannels;
                 }
 
-                destination.Add(left);
-                destination.Add(right);
+                output[write++] = left;
+                output[write++] = right;
                 _position += _ratio;
             }
 
@@ -197,7 +203,8 @@ public sealed class FormatConverter
             inputFrame += chunkFrames;
         }
 
-        return (destination.Count - startCount) / TargetChannels;
+        CollectionsMarshal.SetCount(destination, write);
+        return (write - startCount) / TargetChannels;
     }
 
     private void AppendHistory(ReadOnlySpan<float> source, int srcFrames)
@@ -279,6 +286,22 @@ public sealed class FormatConverter
         {
             left += frame[6] * 0.5f;
             right += frame[7] * 0.5f;
+        }
+    }
+
+    private static float[] GetCoefficients(double cutoff)
+    {
+        double key = Math.Round(cutoff, 6);
+        lock (CoefficientCacheGate)
+        {
+            if (CoefficientCache.TryGetValue(key, out float[]? cached))
+            {
+                return cached;
+            }
+
+            float[] built = BuildCoefficients(key);
+            CoefficientCache[key] = built;
+            return built;
         }
     }
 

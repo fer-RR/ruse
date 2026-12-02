@@ -109,11 +109,63 @@ export default function GraphCanvas({
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(() => new Set());
   const [zoom, setZoom] = useState(1);
   const graphSeen = useRef(false);
+  const pendingNodeChanges = useRef<NodeChange<RuseFlowNode>[]>([]);
+  const pendingNodeFrame = useRef(0);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
-  const onNodesChange = useCallback((changes: NodeChange<RuseFlowNode>[]) => {
+  const flushPendingNodeChanges = useCallback(() => {
+    if (pendingNodeFrame.current) {
+      cancelAnimationFrame(pendingNodeFrame.current);
+      pendingNodeFrame.current = 0;
+    }
+
+    if (pendingNodeChanges.current.length === 0) {
+      return;
+    }
+
+    const changes = pendingNodeChanges.current;
+    pendingNodeChanges.current = [];
     updateGraphNodes(current => applyNodeChanges(changes, current));
+  }, []);
+
+  const onNodesChange = useCallback((changes: NodeChange<RuseFlowNode>[]) => {
+    // Position changes arrive on every pointermove. Coalesce them to one
+    // animation frame; selection/dimension/remove changes still apply now.
+    let positionOnly = true;
+    for (let i = 0; i < changes.length; i++) {
+      if (changes[i].type !== 'position') {
+        positionOnly = false;
+        break;
+      }
+    }
+
+    if (!positionOnly) {
+      flushPendingNodeChanges();
+      updateGraphNodes(current => applyNodeChanges(changes, current));
+      return;
+    }
+
+    pendingNodeChanges.current.push(...changes);
+    if (pendingNodeFrame.current) {
+      return;
+    }
+
+    pendingNodeFrame.current = requestAnimationFrame(() => {
+      pendingNodeFrame.current = 0;
+      const queued = pendingNodeChanges.current;
+      pendingNodeChanges.current = [];
+      if (queued.length > 0) {
+        updateGraphNodes(current => applyNodeChanges(queued, current));
+      }
+    });
+  }, [flushPendingNodeChanges]);
+
+  useEffect(() => () => {
+    if (pendingNodeFrame.current) {
+      cancelAnimationFrame(pendingNodeFrame.current);
+      pendingNodeFrame.current = 0;
+    }
   }, []);
 
   // Map the server graph onto React Flow nodes. This lives here so the App
@@ -303,6 +355,10 @@ export default function GraphCanvas({
   };
 
   const nodeById = useMemo(() => new Map(graph.nodes.map(node => [node.id, node])), [graph.nodes]);
+  const sourceSignature = useMemo(() => graph.nodes
+    .filter(node => node.kind === 'source')
+    .map(node => `${node.id}:${node.muted ? 1 : 0}`)
+    .join('|'), [graph.nodes]);
   const isValidConnection = useCallback((connection: Connection | Edge) => {
     const source = connection.source ? nodeById.get(connection.source) : undefined;
     const target = connection.target ? nodeById.get(connection.target) : undefined;
@@ -369,6 +425,7 @@ export default function GraphCanvas({
   };
 
   const onNodeDragStop = (_event: unknown, node: RuseFlowNode, draggedNodes?: RuseFlowNode[]) => {
+    flushPendingNodeChanges();
     const current = getGraphNodes();
     const others = current.map(item => ({
       id: item.id,
@@ -572,7 +629,7 @@ export default function GraphCanvas({
           nodeStrokeWidth={2}
           maskColor="rgba(7, 10, 14, 0.76)"
         />}
-        <RouteHintOverlay nodes={nodes} links={graph.links} />
+        <RouteHintOverlay nodes={nodes} links={graph.links} sourceSignature={sourceSignature} />
       </ReactFlow>
       {showRouteCheck && (
         <Suspense fallback={null}>

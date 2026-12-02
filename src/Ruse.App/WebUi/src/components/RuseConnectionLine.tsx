@@ -45,6 +45,9 @@ export default function RuseConnectionLine({
     };
 
     const move = (event: PointerEvent) => {
+      // The dispatched pointermove already carries the newest coalesced
+      // position. This copy is redrawn once per frame at that position, so
+      // sampling getCoalescedEvents would add work without changing the line.
       pending = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
       if (frame) return;
       frame = requestAnimationFrame(() => {

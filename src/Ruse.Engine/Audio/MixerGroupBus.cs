@@ -23,11 +23,30 @@ public static class MixerGroupBus
 
     private static readonly object WriteGate = new();
     private static volatile BusSnapshot _snapshot = new(new(StringComparer.OrdinalIgnoreCase), false, false);
+    private static int _version;
 
     private static BusSnapshot Current => _snapshot;
 
+    /// <summary>Increments whenever any group value or membership changes.</summary>
+    public static int Version => Volatile.Read(ref _version);
+
     public static bool AnySourceSolo => Current.AnySourceSolo;
     public static bool AnyOutputSolo => Current.AnyOutputSolo;
+
+    /// <summary>Reads one complete group state from a single snapshot.</summary>
+    public static void Read(string? key, out float gain, out bool muted, out bool solo)
+    {
+        gain = 1f;
+        muted = false;
+        solo = false;
+        BusSnapshot snapshot = Current;
+        if (!string.IsNullOrEmpty(key) && snapshot.Groups.TryGetValue(key, out var state))
+        {
+            gain = state.Gain;
+            muted = state.Muted;
+            solo = state.Solo;
+        }
+    }
 
     public static void Configure(IReadOnlyDictionary<string, MixerGroupSettings>? groups)
     {
@@ -81,6 +100,7 @@ public static class MixerGroupBus
         {
             State state = EnsureState(key);
             state.Gain = Math.Clamp(gain, 0f, 2f);
+            Interlocked.Increment(ref _version);
         }
     }
 
@@ -90,6 +110,7 @@ public static class MixerGroupBus
         lock (WriteGate)
         {
             EnsureState(key).Muted = muted;
+            Interlocked.Increment(ref _version);
         }
     }
 
@@ -137,5 +158,6 @@ public static class MixerGroupBus
         }
 
         _snapshot = new BusSnapshot(groups, source, output);
+        Interlocked.Increment(ref _version);
     }
 }

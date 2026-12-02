@@ -4,28 +4,40 @@ Keep this short. Nothing is started unless noted.
 
 ## Audio engine review — 2026-12-02
 
-- [ ] Cache `MixerGroupBus` gain/mute/solo per compiled source, contribution
+- [x] Cache `MixerGroupBus` gain/mute/solo per compiled source, contribution
   and output, refreshing only on a group version change instead of hashing a
   string key every block.
-- [ ] Share `FormatConverter` coefficient tables by cutoff/tap count; each
-  resampling converter currently builds its own ~258 KiB table.
-- [ ] Write resampler output into a `Span`/`SetCount` slice (and optionally
-  use a SIMD dot product) instead of per-sample `List.Add`.
-- [ ] Merge `OutputState.Render` finite/clip/RMS passes and compute dB from
-  the mean square once.
-- [ ] Skip timeline track clearing/walking while stopped and already silent.
+- [x] Share `FormatConverter` coefficient tables by cutoff/tap count.
+- [x] Write resampler output into a `Span`/`SetCount` slice instead of
+  per-sample `List.Add`.
+- [x] Merge `OutputState.Render` finite/clip/RMS passes and compute dB from
+  the mean square once; skip zero-gain contributions with no delay.
+- [x] Skip timeline track clearing/walking while stopped and already silent;
+  publish a zero block without rescanning it.
 - [ ] Extend `AudioConfigOptimizer` with an optional capture + routed-graph
   phase; it currently tests only a tone on the default output.
 - [ ] Evaluate 96→48 kHz resampler alias (−67.8 dBFS in the transparency
   probe) with a higher tap count or cutoff tune-up, after listening tests.
+
+## Audio cache review — 2026-12-02
+
+- [ ] Replace `OutputContribution`/`NodeInput` heap objects with struct arrays
+  or parallel arrays to remove pointer chasing from the mix/process loops.
+- [ ] Move live gain/mute/solo/group controls into a small hot snapshot and
+  consider cache-line padding if a profile shows false sharing.
+- [ ] Size `FormatConverter` history to the expected capture block instead of
+  always starting at 16,384 frames.
+- [ ] Measure L1/L2/L3 misses with PerfView/ETW or VTune before and after each
+  layout change.
 
 ## UI memoization follow-ups — 2026-12-02
 
 - [x] Memoize node-only controls (`VolumeControl`, network input/output,
   text note, DeepFilterNet, TTS, VST3, translator, synth and noise profile)
   and `NetworkChat` so telemetry ticks do not re-render them.
-- [ ] `RouteHintOverlay` still scans all nodes on every drag frame; split
-  source detection from position rendering or memoize the detection input.
+- [x] `RouteHintOverlay` no longer scans nodes on every drag frame; detection
+  now depends on a stable source signature from the server graph while the
+  bubble still follows live positions.
 - [ ] `Toolbar`/`StatusBar` and the settings dialog tabs still receive inline
   callbacks; memoizing them would help status/telemetry-driven App renders.
 
@@ -43,8 +55,12 @@ Keep this short. Nothing is started unless noted.
   existing cable physics, cable animation and connector animation toggles.
 - [ ] Profile cable physics on a large graph; cap or auto-disable it past a
   cable budget if needed.
-- [ ] Consider coalescing position changes to animation frames if high-polling
-  pointers still over-render.
+- [x] Coalesce position changes to animation frames; drag updates the node
+  store at most once per frame.
+- [x] Evaluated `getCoalescedEvents` for the cable preview. The dispatched
+  pointer event already carries the newest coalesced position and the line
+  redraws once per frame, so sampling the coalesced list adds work without a
+  visual gain.
 
 ## Network chat — 2026-12-02
 

@@ -33,6 +33,7 @@ internal sealed partial class GraphEngine : IDisposable
         private int _leases;
         private int _disposeRequested;
         private int _disposed;
+        private int _groupVersion = -1;
         private bool _forceRenderForTest;
 
         internal void ForceRenderForTest() => _forceRenderForTest = true;
@@ -686,15 +687,36 @@ internal sealed partial class GraphEngine : IDisposable
         private static bool HasTap(ModifierNode modifier) =>
             modifier.Processors.Any(processor => processor is ITapProcessor);
 
+        private void RefreshGroupsIfNeeded()
+        {
+            int version = MixerGroupBus.Version;
+            if (version == _groupVersion)
+            {
+                return;
+            }
+
+            _groupVersion = version;
+            for (int i = 0; i < Sources.Count; i++)
+            {
+                Sources[i].RefreshGroup();
+            }
+
+            for (int i = 0; i < Outputs.Count; i++)
+            {
+                Outputs[i].RefreshGroup();
+            }
+        }
+
         public void Render()
         {
+            RefreshGroupsIfNeeded();
             _audioGraph.Timeline?.RenderBlock(_blockFrames);
             bool groupSoloSource = MixerGroupBus.AnySourceSolo;
             bool anySoloSource = false;
             for (int i = 0; i < Sources.Count; i++)
             {
                 if (Sources[i].Source.Solo ||
-                    (groupSoloSource && MixerGroupBus.Solo(Sources[i].Source.GroupKey)))
+                    (groupSoloSource && Sources[i].GroupSolo))
                 {
                     anySoloSource = true;
                     break;
@@ -756,7 +778,7 @@ internal sealed partial class GraphEngine : IDisposable
             for (int i = 0; i < Outputs.Count; i++)
             {
                 if (Outputs[i].Output.Solo ||
-                    (groupSoloOutput && MixerGroupBus.Solo(Outputs[i].Output.GroupKey)))
+                    (groupSoloOutput && Outputs[i].GroupSolo))
                 {
                     anySoloOutput = true;
                     break;

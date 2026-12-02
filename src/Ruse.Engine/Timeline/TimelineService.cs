@@ -2498,6 +2498,17 @@ public sealed partial class TimelineService : IDisposable
 
         foreach (var track in tracks)
         {
+            if (!playing && track.RenderSilent)
+            {
+                track.Source?.PublishTimelineSilence(frames);
+                continue;
+            }
+
+            if (playing)
+            {
+                track.RenderSilent = false;
+            }
+
             EnsureBlock(track, frames);
             Array.Clear(track.Block);
             bool audible = !track.Track.Muted && (!anySolo || track.Track.Solo);
@@ -2558,6 +2569,8 @@ public sealed partial class TimelineService : IDisposable
                     TrackHasClipAt(track, position, frames, loopStart, loopEnd);
                 ApplyGeneratorGate?.Invoke(generatorNodeId, generatorActive ? track.Track.Gain : 0f);
             }
+
+            track.RenderSilent = !playing;
         }
 
         if (playing)
@@ -2811,6 +2824,7 @@ public sealed partial class TimelineService : IDisposable
         public TimelineTrack Track { get; }
         public SourceNode? Source { get; set; }
         public bool MidiGateOpen { get; set; }
+        public bool RenderSilent { get; set; }
         public float[] Block { get; set; } =
             new float[AudioEngineConfig.MaxBlockFrames * 2];
         public float CurrentGain { get; set; } = 1f;
