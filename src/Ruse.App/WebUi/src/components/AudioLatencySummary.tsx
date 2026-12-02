@@ -43,7 +43,7 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
         <div><dt>{t('Capture buffer')}</dt><dd>{liveAudio ? `${liveAudio.captureBufferMs.toFixed(1)} ms` : configuredCapture}</dd></div>
         <div><dt>{t('Processing block')}</dt><dd>{liveAudio ? `${liveAudio.engineBlockMs.toFixed(1)} ms` : configuredBlock}</dd></div>
         <div><dt>{t('Render queue')}</dt><dd>{liveAudio ? `${liveAudio.engineQueueMs.toFixed(1)} ms` : configuredQueue}</dd></div>
-        <div><dt>{t('Output buffer target')}</dt><dd>{liveAudio ? `${liveAudio.outputTargetMs.toFixed(1)} ms` : configuredBuffer}</dd></div>
+        <div><dt>{t('Output buffer target')}</dt><dd>{liveAudio ? (liveAudio.outputDirect ? t('Bypassed (direct callback)') : `${liveAudio.outputTargetMs.toFixed(1)} ms`) : configuredBuffer}</dd></div>
         <div><dt>{t('Endpoint latency')}</dt><dd>{liveAudio ? (liveAudio.endpointLatencyMs > 0 ? `${liveAudio.endpointLatencyMs.toFixed(1)} ms` : t('Not reported by driver')) : t('No live value')}</dd></div>
         <div><dt>{t('Estimated internal latency')}</dt><dd>{liveAudio ? `${liveTotal.toFixed(1)} ms` : t('No live value')}</dd></div>
       </dl>

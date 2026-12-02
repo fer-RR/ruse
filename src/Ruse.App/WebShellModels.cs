@@ -608,6 +608,7 @@ internal sealed class DiagnosticsDto
     public double EngineBlockMs { get; set; } = 5;
     public double CaptureBufferMs { get; set; }
     public double OutputTargetMs { get; set; }
+    public bool OutputDirect { get; set; }
     public double OutputBufferedMs { get; set; }
     public double EndpointLatencyMs { get; set; }
     public double EngineQueueMs { get; set; }

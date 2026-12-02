@@ -483,6 +483,7 @@ export interface DiagnosticInfo {
   engineBlockMs: number;
   captureBufferMs: number;
   outputTargetMs: number;
+  outputDirect: boolean;
   outputBufferedMs: number;
   endpointLatencyMs: number;
   engineQueueMs: number;

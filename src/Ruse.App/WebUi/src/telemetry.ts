@@ -137,6 +137,7 @@ function sameDiagnostics(a?: DiagnosticInfo | null, b?: DiagnosticInfo | null): 
     a.engineBlockMs === b.engineBlockMs &&
     a.captureBufferMs === b.captureBufferMs &&
     a.outputTargetMs === b.outputTargetMs &&
+    a.outputDirect === b.outputDirect &&
     a.outputBufferedMs === b.outputBufferedMs &&
     a.endpointLatencyMs === b.endpointLatencyMs &&
     a.engineQueueMs === b.engineQueueMs &&

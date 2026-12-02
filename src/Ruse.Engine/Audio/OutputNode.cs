@@ -119,6 +119,9 @@ public sealed partial class OutputNode : IDisposable
     public bool IsNativePassthrough => _nativeSource != null;
     public SourceNode? NativeSource => _nativeSource;
 
+    /// <summary>True when the WASAPI callback pulls the graph directly (no pump buffer).</summary>
+    public bool IsDirectGraphOutput => _directProvider != null;
+
     /// <summary>Set by the renderer when a shared native plugin is on the path.</summary>
     internal bool HasNativePlugin { get; set; }
 

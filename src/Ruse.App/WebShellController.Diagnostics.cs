@@ -88,6 +88,7 @@ internal sealed partial class WebShellController
         long nativeSkipped = 0;
         long renderAllocated = 0;
         bool lowLatency = false;
+        int directOutputs = 0;
         foreach (var output in _graph.Outputs)
         {
 
@@ -95,7 +96,15 @@ internal sealed partial class WebShellController
             {
                 worstLatency = Math.Max(worstLatency, output.EstimatedLatencyMs);
                 chainLatency = Math.Max(chainLatency, output.ChainLatencyMs);
-                outputTarget = Math.Max(outputTarget, output.TargetCushionMs);
+                if (output.IsDirectGraphOutput)
+                {
+                    directOutputs++;
+                }
+                else
+                {
+                    outputTarget = Math.Max(outputTarget, output.TargetCushionMs);
+                }
+
                 outputBuffered = Math.Max(outputBuffered, output.BufferedMs);
                 endpointLatency = Math.Max(endpointLatency, output.EndpointLatencyMs);
                 engineQueue = Math.Max(engineQueue, output.EngineQueueMs);
@@ -157,6 +166,8 @@ internal sealed partial class WebShellController
         diagnostics.SkippedFrames = skippedFrames;
         diagnostics.WorstLatencyMs = worstLatency;
         diagnostics.ChainLatencyMs = chainLatency;
+        diagnostics.OutputDirect =
+            directOutputs > 0 && directOutputs == diagnostics.OutputsRunning;
         diagnostics.OutputTargetMs = outputTarget;
         diagnostics.OutputBufferedMs = outputBuffered;
         diagnostics.EndpointLatencyMs = endpointLatency;
