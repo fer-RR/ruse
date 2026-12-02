@@ -130,6 +130,10 @@ export default function GraphCanvas({
   }, []);
 
   const onNodesChange = useCallback((changes: NodeChange<RuseFlowNode>[]) => {
+    if (changes.length === 0) {
+      return;
+    }
+
     // Position changes arrive on every pointermove. Coalesce them to one
     // animation frame; selection/dimension/remove changes still apply now.
     let positionOnly = true;

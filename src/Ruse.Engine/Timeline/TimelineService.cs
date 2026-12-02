@@ -2501,6 +2501,11 @@ public sealed partial class TimelineService : IDisposable
             if (!playing && track.RenderSilent)
             {
                 track.Source?.PublishTimelineSilence(frames);
+                if (track.Track.GeneratorNodeId is { } silentGeneratorId)
+                {
+                    ApplyGeneratorGate?.Invoke(silentGeneratorId, 0f);
+                }
+
                 continue;
             }
 

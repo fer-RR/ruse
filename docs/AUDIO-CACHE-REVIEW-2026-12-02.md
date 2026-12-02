@@ -29,7 +29,7 @@ environment. Use PerfView/ETW or VTune before and after a change to confirm.
   1,024 contribution objects plus list references (tens of KB), and every mix
   walks that pointer graph.
 - Resampler history is 16,384 frames × 2 × 4 bytes = 128 KB per converter,
-  plus a ~258 KB coefficient table (now shared by cutoff after 0.9.34).
+  plus a ~258 KB coefficient table (now shared by cutoff).
 - Subscriber rings add one contiguous buffer per consumer; the samples are
   copied from source blocks into rings for native/direct paths.
 
@@ -62,7 +62,7 @@ line on x86 (64 bytes) and keep UI-written and audio-read fields on separate
 lines. Do not hardcode a cache-line size across architectures without a
 measured benefit.
 
-### 3. Zero-gain contributions still copied the block — fixed in 0.9.34
+### 3. Zero-gain contributions still copied the block — fixed in 0.9.35
 
 `OutputState.Render` copied a source/modifier block and ran an `AddScaled` even
 when the gain had already reached zero. It now skips that contribution when

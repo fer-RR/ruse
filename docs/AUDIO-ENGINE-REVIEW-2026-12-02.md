@@ -1,5 +1,8 @@
 # Audio engine review — 2026-12-02 (0.9.34)
 
+> Status: findings 1–5 were implemented in 0.9.35. Findings 6–7 remain on the
+> backlog. This document is the original review record.
+
 Scope: `GraphEngine`, output pump, source capture/jitter buffers,
 `FormatConverter`, `MixerGroupBus`, `OutputWaveBuffer`, timeline render and
 the audio configuration optimizer. This was a static review plus the built-in

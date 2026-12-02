@@ -523,8 +523,21 @@ public static partial class LatencySelfTest
             graph.RenderEngineOnceForTest();
             float directSoloPeak = output.DrainEngineLevelForTest(240);
             sourceA.Solo = false;
+
+            // Reassign a source to another group and solo that group. The
+            // compiled cache must notice the membership change even though the
+            // mixer-group values themselves did not change.
+            sourceA.GroupKey = otherGroup;
+            MixerGroupBus.SetSolo(soloGroup, false);
+            MixerGroupBus.SetSolo(otherGroup, true);
+            sourceA.WriteTestSamples(block);
+            sourceB.WriteTestSamples(block);
+            graph.RenderEngineOnceForTest();
+            float movedGroupPeak = output.DrainEngineLevelForTest(240);
+
             return soloPeak > 0.1f && combinedPeak > soloPeak * 1.4f &&
-                   directSoloPeak > 0.1f && directSoloPeak < combinedPeak * 0.75f;
+                   directSoloPeak > 0.1f && directSoloPeak < combinedPeak * 0.75f &&
+                   movedGroupPeak > combinedPeak * 0.75f;
         }
         finally
         {

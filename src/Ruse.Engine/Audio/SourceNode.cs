@@ -104,7 +104,22 @@ public sealed partial class SourceNode : IDisposable
 
     public volatile float Gain = 1.0f;
     public volatile float TimelineGate = 1f;
-    public volatile string? GroupKey;
+    private volatile string? _groupKey;
+
+    public string? GroupKey
+    {
+        get => _groupKey;
+        set
+        {
+            if (string.Equals(_groupKey, value, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _groupKey = value;
+            MixerGroupBus.NotifyMembershipChanged();
+        }
+    }
     public volatile bool Muted;
     public volatile bool Solo;
     public string? SelectedOutputId { get; set; }

@@ -30,6 +30,9 @@ public static class MixerGroupBus
     /// <summary>Increments whenever any group value or membership changes.</summary>
     public static int Version => Volatile.Read(ref _version);
 
+    /// <summary>Call when a node/output changes its GroupKey without a value edit.</summary>
+    public static void NotifyMembershipChanged() => Interlocked.Increment(ref _version);
+
     public static bool AnySourceSolo => Current.AnySourceSolo;
     public static bool AnyOutputSolo => Current.AnyOutputSolo;
 

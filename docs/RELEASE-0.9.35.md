@@ -8,7 +8,8 @@ per-drag scan in the route hint.
 
 - **Mixer group cache:** compiled sources and outputs cache group gain, mute
   and solo once per group version instead of hashing a string key in every
-  audio block. Group edits still apply immediately.
+  audio block. Group edits and membership changes refresh the cache
+  immediately.
 - **Shared resampler coefficients:** `FormatConverter` now shares its 63-tap
   coefficient table by cutoff. Each resampling stream keeps only its own
   history.
@@ -18,7 +19,7 @@ per-drag scan in the route hint.
   accumulates RMS; dB comes from the mean square, with one square root per
   channel. Zero-gain contributions with no alignment delay skip the block copy.
 - **Idle timeline shortcut:** stopped tracks publish a cached zero block and
-  stop clearing/rescanning 16 KB of samples every block until playback resumes.
+  stop clearing/rescanning their block every tick until playback resumes.
 
 ## Canvas interactions
 

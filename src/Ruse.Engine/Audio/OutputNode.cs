@@ -39,7 +39,22 @@ public sealed partial class OutputNode : IDisposable
     public string DeviceId { get; private set; }
     public string Title { get; set; }
     public volatile float Volume = 1.0f;
-    public volatile string? GroupKey;
+    private volatile string? _groupKey;
+
+    public string? GroupKey
+    {
+        get => _groupKey;
+        set
+        {
+            if (string.Equals(_groupKey, value, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _groupKey = value;
+            MixerGroupBus.NotifyMembershipChanged();
+        }
+    }
     public volatile bool Solo;
     public volatile bool Muted;
 
