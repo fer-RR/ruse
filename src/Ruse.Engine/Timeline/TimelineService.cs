@@ -2107,7 +2107,7 @@ public sealed partial class TimelineService : IDisposable
         }
     }
 
-    public bool SetTempo(double tempo)
+    public bool SetTempo(double tempo, bool remember = true)
     {
         lock (_gate)
         {
@@ -2122,7 +2122,11 @@ public sealed partial class TimelineService : IDisposable
                 return true;
             }
 
-            Remember();
+            if (remember)
+            {
+                Remember();
+            }
+
             _project.Tempo = next;
             return true;
         }

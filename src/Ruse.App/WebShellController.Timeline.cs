@@ -1651,9 +1651,9 @@ internal sealed partial class WebShellController
             _timeline.Project.TimeSignatureNumerator);
     }
 
-    private void TimelineSetTempo(double tempo)
+    private void TimelineSetTempo(double tempo, bool remember = true)
     {
-        if (_timeline != null && _timeline.SetTempo(tempo))
+        if (_timeline != null && _timeline.SetTempo(tempo, remember))
         {
             _timelineMetronomeSource?.SetMetronome(
                 TimelineMetronomeTempo(),

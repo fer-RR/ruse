@@ -48,3 +48,14 @@ measurement plan.
   transparency checks.
 - Web UI: 94/94 (17 files) and TypeScript with no errors.
 - Dev-browser drag: node still moves, no console errors.
+
+## Timeline/MIDI audit follow-ups
+
+- MIDI clock tempo updates bypass undo history; manual tempo edits still
+  record one.
+- MIDI device reconnects use a case-insensitive device-name match.
+- Restored MIDI bindings clamp their channel and event number, with the NRPN
+  14-bit address preserved.
+- Track add and loop-region undo policy, fader history coalescing and the
+  dense-MIDI scratch limit are recorded in the backlog rather than changed
+  without a product decision.

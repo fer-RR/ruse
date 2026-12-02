@@ -174,7 +174,7 @@ internal sealed partial class WebShellController
     {
         if (_disposed ||
             !_settings.MidiEnabled ||
-            !string.Equals(_settings.MidiInputDevice, deviceName, StringComparison.Ordinal))
+            !string.Equals(_settings.MidiInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -214,7 +214,7 @@ internal sealed partial class WebShellController
         await TryOpenMidiAsync(deviceName).ConfigureAwait(true);
         if (_disposed ||
             !_settings.MidiEnabled ||
-            !string.Equals(_settings.MidiInputDevice, deviceName, StringComparison.Ordinal))
+            !string.Equals(_settings.MidiInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -445,7 +445,7 @@ internal sealed partial class WebShellController
             {
                 if (!_disposed && _timeline != null)
                 {
-                    TimelineSetTempo(bpm);
+                    TimelineSetTempo(bpm, remember: false);
                 }
             }));
         }
@@ -1126,9 +1126,9 @@ internal sealed partial class WebShellController
                 {
                     NodeId = node.Id,
                     Target = target,
-                    Channel = saved.Channel,
+                    Channel = MidiBindingChannel(saved.Channel),
                     Kind = kind,
-                    Number = saved.Number,
+                    Number = MidiBindingNumber(kind, saved.Number),
                     Min = 0f,
                     Max = target == "gain" ? 1.5f : 1f,
                 });
@@ -1160,14 +1160,24 @@ internal sealed partial class WebShellController
                 NodeId = modifier.Id,
                 ProcessorIndex = saved.ProcessorIndex,
                 ParameterIndex = saved.ParameterIndex,
-                Channel = saved.Channel,
+                Channel = MidiBindingChannel(saved.Channel),
                 Kind = kind,
-                Number = saved.Number,
+                Number = MidiBindingNumber(kind, saved.Number),
                 Min = min,
                 Max = max,
             });
         }
     }
+
+    private static int MidiBindingChannel(int channel) =>
+        channel is >= -1 and <= 15 ? channel : -1;
+
+    private static int MidiBindingNumber(MidiInputKind kind, int number) => kind switch
+    {
+        MidiInputKind.Nrpn => Math.Clamp(number, 0, 16383),
+        MidiInputKind.PitchBend => 0,
+        _ => Math.Clamp(number, 0, 127),
+    };
 
     private static float ClampMidiBound(float value, AudioParameter parameter, bool isMin)
     {

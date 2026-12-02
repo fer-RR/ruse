@@ -2,6 +2,22 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Timeline + MIDI audit — 2026-12-02
+
+- [x] MIDI clock tempo updates no longer create an undo snapshot every
+  250 ms; clock-derived tempo changes bypass history while manual tempo edits
+  still record one.
+- [x] MIDI device reconnects compare the selected device name
+  case-insensitively, matching the availability check.
+- [x] Restored MIDI bindings clamp channel and event number; NRPN keeps its
+  14-bit address range.
+- [ ] Decide whether adding a timeline track or changing the loop region should
+  be undoable. Both currently clear redo but do not push an undo step.
+- [ ] Coalesce track-fader undo snapshots during a long drag; the UI sends at
+  50 ms, which can still create many history entries.
+- [ ] Raise or batch the 512-event MIDI scheduler scratch for pathological
+  dense clips.
+
 ## Audio engine review — 2026-12-02
 
 - [x] Cache `MixerGroupBus` gain/mute/solo per compiled source, contribution
