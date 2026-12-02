@@ -723,6 +723,7 @@ export interface ChatStateModel {
   localName: string;
   peerName: string;
   peerAddress: string;
+  passcode: string;
   hostAddress: string;
   port: number;
   error?: string | null;

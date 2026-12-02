@@ -4,11 +4,14 @@ Keep this short. Nothing is started unless noted.
 
 ## Network chat — 2026-12-02
 
-- [x] Text chat connects with only the host address; the pairing code and its
-  challenge/proof exchange were removed (protocol version 2).
+- [x] Text chat takes the host address and a host-created passcode. A blank
+  host passcode generates an eight-character code; the guest must know it.
+- [x] The passcode is never sent in clear: a per-connection nonce is proved
+  with PBKDF2-HMAC-SHA256 and constant-time comparison, in both directions.
+  Passcodes are not written to the session or preset.
 - [x] A completed connection writes the real peer address back to the link and
   the session/preset, so the last used IP is restored on launch.
-- [ ] Optional per-link password if chat ever leaves the trusted LAN.
+- [ ] Optional per-link encryption if chat ever leaves the trusted LAN.
 
 ## Click/pop audit — 2026-12-01
 

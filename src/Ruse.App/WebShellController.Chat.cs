@@ -169,10 +169,11 @@ internal sealed partial class WebShellController
                 String(message, "name"),
                 (int)Number(message, "port", ChatService.DefaultPort),
                 Bool(message, "loopbackOnly", false),
+                String(message, "passcode"),
                 String(message, "nodeId"));
             ChatStateDto state = _chat.Snapshot();
             SetStatus(state.Port > 0
-                ? $"Hosting text chat on port {state.Port}. Share the address."
+                ? $"Hosting text chat on port {state.Port}. Share the address and passcode."
                 : "Hosting text chat.");
         }
         catch (Exception ex)
@@ -197,6 +198,7 @@ internal sealed partial class WebShellController
                 String(message, "name"),
                 String(message, "host"),
                 (int)Number(message, "port", ChatService.DefaultPort),
+                String(message, "passcode"),
                 String(message, "nodeId"));
             SetStatus("Connecting to text chat...");
         }

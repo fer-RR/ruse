@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Ruse.App.Audio;
 
@@ -11,18 +13,22 @@ namespace Ruse.App;
 /// <summary>
 /// Small LAN text chat. It is deliberately separate from the PCM transport:
 /// one TCP peer and length-prefixed JSON frames. Messages are plain text and
-/// are never encrypted. A host accepts the first peer that connects; no
-/// pairing code is required.
+/// are never encrypted. The host sets a passcode and a peer must prove it
+/// knows that passcode before the first message is accepted.
 /// </summary>
 internal sealed class ChatService : IDisposable
 {
     public const int DefaultPort = NetworkPcm.DefaultChatPort;
 
-    private const int ProtocolVersion = 2;
+    private const int ProtocolVersion = 3;
     private const int MaxFrameBytes = 64 * 1024;
     private const int MaxTextLength = 4000;
     private const int MaxHistory = 200;
     private const int MaxNameLength = 32;
+    private const int MinPasscodeLength = 4;
+    private const int MaxPasscodeLength = 64;
+    private const int PasscodeIterations = 150_000;
+    private const string PasscodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(8);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -45,6 +51,7 @@ internal sealed class ChatService : IDisposable
     private string _localName = "";
     private string _peerName = "";
     private string _peerAddress = "";
+    private string _passcode = "";
     private string _hostAddress = "";
     private int _port = DefaultPort;
     private string? _error;
@@ -70,12 +77,30 @@ internal sealed class ChatService : IDisposable
         }
     }
 
-    public void Host(string localName, int port, bool loopbackOnly, string ownerNodeId = "")
+    public void Host(
+        string localName, int port, bool loopbackOnly,
+        string? passcode = null, string ownerNodeId = "")
     {
         ThrowIfDisposed();
         if (port is < 0 or > 65535)
         {
             throw new ArgumentOutOfRangeException(nameof(port), "Choose a port between 1 and 65535.");
+        }
+
+        string secret = (passcode ?? "").Trim();
+        if (secret.Length == 0)
+        {
+            secret = CreatePasscode();
+        }
+        else if (secret.Length < MinPasscodeLength)
+        {
+            throw new ArgumentException(
+                $"Use at least {MinPasscodeLength} characters for the passcode.", nameof(passcode));
+        }
+        else if (secret.Length > MaxPasscodeLength)
+        {
+            throw new ArgumentException(
+                $"Use at most {MaxPasscodeLength} characters for the passcode.", nameof(passcode));
         }
 
         ResetSession(clearMessages: true);
@@ -97,6 +122,7 @@ internal sealed class ChatService : IDisposable
             _localName = name;
             _peerName = "";
             _peerAddress = "";
+            _passcode = secret;
             _hostAddress = loopbackOnly ? IPAddress.Loopback.ToString() : NetworkPcm.GetLocalAddress();
             _port = actualPort;
             _error = null;
@@ -104,11 +130,13 @@ internal sealed class ChatService : IDisposable
 
         Notify();
         Task task = Task.Run(() => AcceptLoopAsync(
-            listener, name, generation, cts.Token));
+            listener, name, secret, generation, cts.Token));
         _ = task.ContinueWith(_ => cts.Dispose(), TaskScheduler.Default);
     }
 
-    public void Join(string localName, string host, int port, string ownerNodeId = "")
+    public void Join(
+        string localName, string host, int port, string passcode,
+        string ownerNodeId = "")
     {
         ThrowIfDisposed();
         string address = (host ?? "").Trim();
@@ -120,6 +148,18 @@ internal sealed class ChatService : IDisposable
         if (port is < 1 or > 65535)
         {
             throw new ArgumentOutOfRangeException(nameof(port), "Choose a port between 1 and 65535.");
+        }
+
+        string secret = (passcode ?? "").Trim();
+        if (secret.Length == 0)
+        {
+            throw new ArgumentException("Enter the passcode.", nameof(passcode));
+        }
+
+        if (secret.Length > MaxPasscodeLength)
+        {
+            throw new ArgumentException(
+                $"Use at most {MaxPasscodeLength} characters for the passcode.", nameof(passcode));
         }
 
         ResetSession(clearMessages: true);
@@ -137,6 +177,7 @@ internal sealed class ChatService : IDisposable
             _localName = name;
             _peerName = "";
             _peerAddress = "";
+            _passcode = "";
             _hostAddress = address;
             _port = port;
             _error = null;
@@ -144,7 +185,7 @@ internal sealed class ChatService : IDisposable
 
         Notify();
         Task task = Task.Run(() => JoinAsync(
-            address, port, name, generation, cts.Token));
+            address, port, secret, name, generation, cts.Token));
         _ = task.ContinueWith(_ => cts.Dispose(), TaskScheduler.Default);
     }
 
@@ -224,7 +265,8 @@ internal sealed class ChatService : IDisposable
     }
 
     private async Task AcceptLoopAsync(
-        TcpListener listener, string localName, int generation, CancellationToken token)
+        TcpListener listener, string localName, string passcode,
+        int generation, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
         {
@@ -280,28 +322,40 @@ internal sealed class ChatService : IDisposable
             }
 
             await HostSessionAsync(
-                client, stream, localName, generation, token);
+                client, stream, localName, passcode, generation, token);
         }
     }
 
     private async Task HostSessionAsync(
-        TcpClient client, NetworkStream stream, string localName,
+        TcpClient client, NetworkStream stream, string localName, string passcode,
         int generation, CancellationToken token)
     {
         try
         {
             using var handshake = CancellationTokenSource.CreateLinkedTokenSource(token);
             handshake.CancelAfter(HandshakeTimeout);
+            string nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
             await WriteFrameAsync(stream, new ChatFrame
             {
                 Type = "challenge",
                 Protocol = ProtocolVersion,
+                Nonce = nonce,
             }, handshake.Token);
 
             ChatFrame hello = await ReadFrameAsync(stream, handshake.Token);
             if (hello.Type != "hello" || hello.Protocol != ProtocolVersion)
             {
                 await RejectHostAsync(stream, "The peer sent an invalid handshake.", generation, client, handshake.Token);
+                return;
+            }
+
+            string expected = ClientProof(nonce, passcode);
+            if (!FixedEquals(expected, hello.Proof))
+            {
+                await RejectHostAsync(
+                    stream, "The passcode was rejected.",
+                    "A peer tried to connect with the wrong passcode.",
+                    generation, client, handshake.Token);
                 return;
             }
 
@@ -325,6 +379,7 @@ internal sealed class ChatService : IDisposable
                 Type = "welcome",
                 Protocol = ProtocolVersion,
                 Name = localName,
+                Proof = HostProof(nonce, passcode),
             }, handshake.Token);
 
             Notify();
@@ -341,7 +396,12 @@ internal sealed class ChatService : IDisposable
     }
 
     private async Task RejectHostAsync(
-        NetworkStream stream, string reason, int generation, TcpClient client, CancellationToken token)
+        NetworkStream stream, string reason, int generation, TcpClient client, CancellationToken token) =>
+        await RejectHostAsync(stream, reason, reason, generation, client, token);
+
+    private async Task RejectHostAsync(
+        NetworkStream stream, string reason, string localError,
+        int generation, TcpClient client, CancellationToken token)
     {
         try
         {
@@ -355,7 +415,7 @@ internal sealed class ChatService : IDisposable
         {
         }
 
-        CloseConnection(generation, client, stream, reason);
+        CloseConnection(generation, client, stream, localError);
         try
         {
             await Task.Delay(TimeSpan.FromMilliseconds(400), token);
@@ -366,7 +426,8 @@ internal sealed class ChatService : IDisposable
     }
 
     private async Task JoinAsync(
-        string address, int port, string localName, int generation, CancellationToken token)
+        string address, int port, string passcode, string localName,
+        int generation, CancellationToken token)
     {
         TcpClient? client = null;
         NetworkStream? stream = null;
@@ -399,16 +460,19 @@ internal sealed class ChatService : IDisposable
                 throw new ChatException(RemoteError(challenge.Message, "The host rejected the connection."));
             }
 
-            if (challenge.Type != "challenge" || challenge.Protocol != ProtocolVersion)
+            if (challenge.Type != "challenge" || challenge.Protocol != ProtocolVersion ||
+                string.IsNullOrEmpty(challenge.Nonce))
             {
                 throw new ChatException("The host sent an invalid handshake.");
             }
 
+            string nonce = challenge.Nonce;
             await WriteFrameAsync(stream, new ChatFrame
             {
                 Type = "hello",
                 Protocol = ProtocolVersion,
                 Name = localName,
+                Proof = ClientProof(nonce, passcode),
             }, handshake.Token);
 
             ChatFrame welcome = await ReadFrameAsync(stream, handshake.Token);
@@ -417,9 +481,10 @@ internal sealed class ChatService : IDisposable
                 throw new ChatException(RemoteError(welcome.Message, "The host rejected the connection."));
             }
 
-            if (welcome.Type != "welcome" || welcome.Protocol != ProtocolVersion)
+            if (welcome.Type != "welcome" || welcome.Protocol != ProtocolVersion ||
+                !FixedEquals(HostProof(nonce, passcode), welcome.Proof))
             {
-                throw new ChatException("The host sent an invalid handshake.");
+                throw new ChatException("The host could not be verified.");
             }
 
             string peerAddress = RemoteAddress(client) is { Length: > 0 } remote ? remote : address;
@@ -665,6 +730,7 @@ internal sealed class ChatService : IDisposable
             _ownerNodeId = "";
             _peerName = "";
             _peerAddress = "";
+            _passcode = "";
             _error = null;
         }
 
@@ -709,6 +775,7 @@ internal sealed class ChatService : IDisposable
             _ownerNodeId = "";
             _peerName = "";
             _peerAddress = "";
+            _passcode = "";
             _error = null;
             if (clearMessages)
             {
@@ -754,6 +821,7 @@ internal sealed class ChatService : IDisposable
         LocalName = _localName,
         PeerName = _peerName,
         PeerAddress = _peerAddress,
+        Passcode = _passcode,
         HostAddress = _hostAddress,
         Port = _port,
         Error = _error,
@@ -859,6 +927,48 @@ internal sealed class ChatService : IDisposable
         }
     }
 
+    private static string CreatePasscode()
+    {
+        Span<byte> bytes = stackalloc byte[8];
+        Span<char> code = stackalloc char[8];
+        RandomNumberGenerator.Fill(bytes);
+        for (int i = 0; i < code.Length; i++)
+        {
+            code[i] = PasscodeAlphabet[bytes[i] & 31];
+        }
+
+        return new string(code);
+    }
+
+    private static string ClientProof(string nonce, string passcode) =>
+        PasscodeProof(nonce, passcode, "client");
+
+    private static string HostProof(string nonce, string passcode) =>
+        PasscodeProof(nonce, passcode, "host");
+
+    private static string PasscodeProof(string nonce, string passcode, string role)
+    {
+        // The nonce is unique per connection; deriving the proof keeps the
+        // passcode off the wire and makes captured proofs useless on the next
+        // connection. PBKDF2 also slows offline guesses against a weak code.
+        byte[] salt = Encoding.UTF8.GetBytes($"ruse-chat-v3:{role}:{nonce}");
+        byte[] hash = Rfc2898DeriveBytes.Pbkdf2(
+            passcode, salt, PasscodeIterations, HashAlgorithmName.SHA256, 32);
+        return Convert.ToBase64String(hash);
+    }
+
+    private static bool FixedEquals(string expected, string actual)
+    {
+        if (string.IsNullOrEmpty(actual))
+        {
+            return false;
+        }
+
+        byte[] left = Encoding.UTF8.GetBytes(expected);
+        byte[] right = Encoding.UTF8.GetBytes(actual);
+        return CryptographicOperations.FixedTimeEquals(left, right);
+    }
+
     private static string NormalizeName(string? name, string fallback = "Ruse user")
     {
         string cleaned = new((name ?? "")
@@ -908,6 +1018,8 @@ internal sealed class ChatService : IDisposable
         public string Type { get; set; } = "";
         public int Protocol { get; set; }
         public string Name { get; set; } = "";
+        public string Nonce { get; set; } = "";
+        public string Proof { get; set; } = "";
         public string Message { get; set; } = "";
         public string Id { get; set; } = "";
         public string Text { get; set; } = "";

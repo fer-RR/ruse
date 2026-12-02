@@ -7,8 +7,8 @@ import type { ChatStateModel } from '../types';
 
 const emptyChat: ChatStateModel = {
   active: false, hosting: false, connected: false, mode: '', ownerNodeId: '',
-  localName: '', peerName: '', peerAddress: '', hostAddress: '', port: 7895,
-  error: null, messages: [],
+  localName: '', peerName: '', peerAddress: '', passcode: '', hostAddress: '',
+  port: 7895, error: null, messages: [],
 };
 
 function formatTime(value: string): string {
@@ -35,6 +35,7 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange, onHo
     }
   });
   const [host, setHost] = useState(peerHost || '127.0.0.1');
+  const [passcode, setPasscode] = useState('');
   const [portDraft, setPortDraft] = useState(String(port));
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState('');
@@ -131,9 +132,21 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange, onHo
       return;
     }
 
+    const secret = passcode.trim();
+    if (secret.length > 0 && secret.length < 4) {
+      setLocalError(t('Use at least 4 characters for the passcode.'));
+      return;
+    }
+
     setLocalError('');
     if (value !== port) onPortChange(value);
-    send('chat-host', { nodeId, name: name.trim(), port: value, loopbackOnly: false });
+    send('chat-host', {
+      nodeId,
+      name: name.trim(),
+      port: value,
+      loopbackOnly: false,
+      passcode: secret,
+    });
   };
 
   const startJoin = () => {
@@ -145,6 +158,12 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange, onHo
     const value = Number(portDraft);
     if (!host.trim()) {
       setLocalError(t('Enter the host address.'));
+      return;
+    }
+
+    const secret = passcode.trim();
+    if (!secret) {
+      setLocalError(t('Enter the passcode.'));
       return;
     }
 
@@ -162,6 +181,7 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange, onHo
       name: name.trim(),
       host: address,
       port: value,
+      passcode: secret,
     });
   };
 
@@ -231,6 +251,20 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange, onHo
               onKeyDown={event => { if (event.key === 'Enter') startJoin(); }}
             />
           </label>
+          <label className="network-row network-chat-field">
+            <span>{t('Passcode')}</span>
+            <input
+              className="nowheel"
+              type="password"
+              value={passcode}
+              maxLength={64}
+              autoComplete="new-password"
+              spellCheck={false}
+              placeholder={t('Hosts can leave this blank to generate one.')}
+              onChange={event => setPasscode(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Enter') startJoin(); }}
+            />
+          </label>
 
           <div className="network-actions">
             <button type="button" className="small-button" onClick={startHost}>{t('Host text')}</button>
@@ -249,6 +283,12 @@ export default function NetworkChat({ nodeId, port, peerHost, onPortChange, onHo
                 <span>{chat.hostAddress}:{chat.port}</span>
                 {copied === 'address' ? <Check size={11} /> : <Copy size={11} />}
               </button>
+              {chat.passcode && (
+                <button type="button" className="network-chat-code" title={t('Copy passcode')} aria-label={t('Copy passcode')} onClick={() => copy(chat.passcode, 'passcode')}>
+                  <span>{chat.passcode}</span>
+                  {copied === 'passcode' ? <Check size={11} /> : <Copy size={11} />}
+                </button>
+              )}
             </>
           ) : (
             <>

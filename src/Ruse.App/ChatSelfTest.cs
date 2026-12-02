@@ -15,33 +15,60 @@ internal static class ChatSelfTest
         }
 
         using var host = new ChatService();
+        using var wrong = new ChatService();
         using var guest = new ChatService();
         using var second = new ChatService();
+        using var generated = new ChatService();
+        using var empty = new ChatService();
+        const string passcode = "lan-pass-42";
         try
         {
-            host.Host("Host", 0, loopbackOnly: true, ownerNodeId: "host-node");
+            bool emptyRejected = false;
+            try
+            {
+                empty.Join("Empty", "127.0.0.1", ChatService.DefaultPort, "");
+            }
+            catch (ArgumentException)
+            {
+                emptyRejected = true;
+            }
+
+            Check("empty passcode is rejected before connecting", emptyRejected);
+
+            host.Host("Host", 0, loopbackOnly: true, passcode, "host-node");
             ChatStateDto hostState = WaitFor(
                 host, state => state.Hosting && state.Port > 0, "host start");
             Check("host listens on a local port", hostState.Port > 0);
             Check("host reports its owner node", hostState.OwnerNodeId == "host-node");
+            Check("host reports its passcode", hostState.Passcode == passcode);
             Check("host allows its owner to reconnect",
                 !host.IsOwnedByAnotherNode("host-node"));
             Check("host rejects another node while active",
                 host.IsOwnedByAnotherNode("guest-node"));
 
-            guest.Join("Guest", "127.0.0.1", hostState.Port, "guest-node");
+            wrong.Join("Wrong", "127.0.0.1", hostState.Port, "not-the-passcode");
+            ChatStateDto wrongState = WaitFor(
+                wrong, state => !state.Active && state.Error != null, "wrong passcode");
+            Check("wrong passcode is rejected",
+                !wrongState.Connected &&
+                wrongState.Error?.Contains("passcode", StringComparison.OrdinalIgnoreCase) == true);
+
+            WaitFor(host, state => !state.Connected, "host ready after rejection");
+            guest.Join("Guest", "127.0.0.1", hostState.Port, passcode, "guest-node");
             ChatStateDto connectedHost = WaitFor(
                 host, state => state.Connected, "host connected");
             ChatStateDto connectedGuest = WaitFor(
                 guest, state => state.Connected, "guest connected");
-            Check("connecting without a code connects both peers",
+            Check("the correct passcode connects both peers",
                 connectedHost.PeerName == "Guest" && connectedGuest.PeerName == "Host");
             Check("both peers report the remote address",
                 connectedHost.PeerAddress == "127.0.0.1" &&
                 connectedGuest.PeerAddress == "127.0.0.1");
+            Check("the guest does not expose the passcode",
+                connectedGuest.Passcode.Length == 0);
             Check("guest reports its owner node", connectedGuest.OwnerNodeId == "guest-node");
 
-            second.Join("Second", "127.0.0.1", hostState.Port, "second-node");
+            second.Join("Second", "127.0.0.1", hostState.Port, passcode, "second-node");
             ChatStateDto secondState = WaitFor(
                 second, state => !state.Active, "second guest rejection");
             Check("host rejects a second guest",
@@ -83,6 +110,15 @@ internal static class ChatSelfTest
             WaitFor(guest, state => !state.Active, "guest disconnect");
             Check("guest leaves when the host stops",
                 !guest.Snapshot().Active && !guest.Snapshot().Connected);
+
+            generated.Host("Generated", 0, loopbackOnly: true);
+            ChatStateDto generatedState = WaitFor(
+                generated, state => state.Hosting && state.Port > 0, "generated passcode");
+            Check("a blank passcode generates an eight-character code",
+                generatedState.Passcode.Length == 8 &&
+                generatedState.Passcode.All(character =>
+                    "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".Contains(character)));
+            generated.Stop();
         }
         catch (Exception ex)
         {

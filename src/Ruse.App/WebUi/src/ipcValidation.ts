@@ -193,6 +193,7 @@ export function isChatState(value: unknown): boolean {
     isString(value.localName) &&
     isString(value.peerName) &&
     isString(value.peerAddress) &&
+    isString(value.passcode) &&
     isString(value.hostAddress) &&
     isFiniteNumber(value.port) &&
     (value.error === undefined || value.error === null || isString(value.error)) &&

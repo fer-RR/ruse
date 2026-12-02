@@ -57,6 +57,7 @@ describe('IPC validation', () => {
       localName: '',
       peerName: '',
       peerAddress: '',
+      passcode: '',
       hostAddress: '',
       port: 7895,
       error: null,
