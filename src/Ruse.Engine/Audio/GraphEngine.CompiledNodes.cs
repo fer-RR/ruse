@@ -33,16 +33,22 @@ internal sealed partial class GraphEngine : IDisposable
 
             public void Read(bool anySoloSource)
             {
+                int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
+                if (_fadeInRemaining > crossfadeFrames)
+                {
+                    _fadeInRemaining = crossfadeFrames;
+                }
+
                 bool hadSignal = _lastLeft != 0f || _lastRight != 0f;
                 int read = _subscription.Read(_block);
                 if (read < _block.Length)
                 {
                     int readFrames = read / Channels;
                     int missingFrames = (_block.Length - read) / Channels;
-                    int fadeFrames = Math.Min(missingFrames, AudioEngineConfig.CrossfadeFrames);
+                    int fadeFrames = Math.Min(missingFrames, crossfadeFrames);
                     for (int frame = 0; frame < fadeFrames; frame++)
                     {
-                        float fade = 1f - (frame / (float)AudioEngineConfig.CrossfadeFrames);
+                        float fade = 1f - (frame / (float)crossfadeFrames);
                         int index = (readFrames + frame) * Channels;
                         _block[index] = _lastLeft * fade;
                         _block[index + 1] = _lastRight * fade;
@@ -56,7 +62,7 @@ internal sealed partial class GraphEngine : IDisposable
                 }
                 else if (_starved)
                 {
-                    _fadeInRemaining = AudioEngineConfig.CrossfadeFrames;
+                    _fadeInRemaining = crossfadeFrames;
                     _starved = false;
                 }
 
@@ -65,7 +71,7 @@ internal sealed partial class GraphEngine : IDisposable
                     int fadeFrames = Math.Min(_block.Length / Channels, _fadeInRemaining);
                     for (int frame = 0; frame < fadeFrames; frame++)
                     {
-                        float fade = 1f - (_fadeInRemaining / (float)AudioEngineConfig.CrossfadeFrames);
+                        float fade = 1f - (_fadeInRemaining / (float)crossfadeFrames);
                         int index = frame * Channels;
                         _block[index] *= fade;
                         _block[index + 1] *= fade;

@@ -153,9 +153,15 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
             var samples = MemoryMarshal.Cast<byte, float>(destination);
             int frames = samples.Length / _channels;
             int readFrames = copied / (sizeof(float) * _channels);
+            int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
+            if (_fadeInRemaining > crossfadeFrames)
+            {
+                _fadeInRemaining = crossfadeFrames;
+            }
+
             if (_starved && readFrames > 0)
             {
-                _fadeInRemaining = AudioEngineConfig.CrossfadeFrames;
+                _fadeInRemaining = crossfadeFrames;
                 _starved = false;
             }
 
@@ -164,7 +170,7 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
                 int fade = Math.Min(readFrames, _fadeInRemaining);
                 for (int frame = 0; frame < fade; frame++)
                 {
-                    float t = 1f - ((_fadeInRemaining - frame) / (float)AudioEngineConfig.CrossfadeFrames);
+                    float t = 1f - ((_fadeInRemaining - frame) / (float)crossfadeFrames);
                     int index = frame * _channels;
                     samples[index] = _lastLeft + ((samples[index] - _lastLeft) * t);
                     if (_channels > 1)
@@ -180,7 +186,7 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
             if (copied < destination.Length)
             {
                 int missingFrames = Math.Max(0, frames - readFrames);
-                int fade = Math.Min(missingFrames, AudioEngineConfig.CrossfadeFrames);
+                int fade = Math.Min(missingFrames, crossfadeFrames);
                 float lastLeft = readFrames > 0
                     ? samples[(readFrames - 1) * _channels]
                     : _lastLeft;

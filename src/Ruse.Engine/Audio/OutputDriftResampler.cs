@@ -54,6 +54,12 @@ internal sealed class OutputDriftResampler
             _starved = false;
         }
 
+        int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
+        if (_fadeInRemaining > crossfadeFrames)
+        {
+            _fadeInRemaining = crossfadeFrames;
+        }
+
         ratio = double.IsFinite(ratio) ? Math.Clamp(ratio, 0.99, 1.01) : 1.0;
         int needed = (int)Math.Ceiling(outFrames * ratio) + 3;
         int room = CapacityFrames - _count;
@@ -103,7 +109,7 @@ internal sealed class OutputDriftResampler
             int fade = Math.Min(produced, _fadeInRemaining);
             for (int frame = 0; frame < fade; frame++)
             {
-                float t = 1f - ((_fadeInRemaining - frame) / (float)AudioEngineConfig.CrossfadeFrames);
+                float t = 1f - ((_fadeInRemaining - frame) / (float)crossfadeFrames);
                 int index = frame * channels;
                 output[index] = _lastLeft + ((output[index] - _lastLeft) * t);
                 if (channels > 1)
@@ -118,7 +124,7 @@ internal sealed class OutputDriftResampler
         if (produced < outFrames)
         {
             int missing = outFrames - produced;
-            int fade = Math.Min(missing, AudioEngineConfig.CrossfadeFrames);
+            int fade = Math.Min(missing, crossfadeFrames);
             float lastLeft = produced > 0 ? output[(produced - 1) * channels] : _lastLeft;
             float lastRight = channels > 1
                 ? (produced > 0 ? output[((produced - 1) * channels) + 1] : _lastRight)

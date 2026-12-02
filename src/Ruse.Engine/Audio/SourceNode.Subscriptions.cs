@@ -49,6 +49,14 @@ public sealed partial class SourceNode : IDisposable
         /// <summary>Reads the next block of audio for this consumer.</summary>
         public int Read(Span<float> destination)
         {
+            // Cache the fade length: the property is configuration, not a
+            // per-sample value, and this loop runs on the audio path.
+            int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
+            if (_fadeRemaining > crossfadeFrames)
+            {
+                _fadeRemaining = crossfadeFrames;
+            }
+
             // If the consumer fell behind (a stall, a starved render thread),
             // the queue holds audio that is now in the past. Playing it would
             // add that delay for good, so the stale head is dropped and the
@@ -63,7 +71,7 @@ public sealed partial class SourceNode : IDisposable
                         return 0;
                     }
 
-                    _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
+                    _fadeRemaining = crossfadeFrames;
                 }
 
                 _primed = true;
@@ -97,7 +105,7 @@ public sealed partial class SourceNode : IDisposable
 
             if (skipped)
             {
-                _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
+                _fadeRemaining = crossfadeFrames;
             }
 
             if (_fadeRemaining > 0)
@@ -106,7 +114,7 @@ public sealed partial class SourceNode : IDisposable
                 int fade = Math.Min(frames, _fadeRemaining);
                 for (int f = 0; f < fade; f++)
                 {
-                    float t = 1f - (_fadeRemaining - f) / (float)AudioEngineConfig.CrossfadeFrames;
+                    float t = 1f - (_fadeRemaining - f) / (float)crossfadeFrames;
                     int i = f * 2;
                     destination[i] = _lastLeft + (destination[i] - _lastLeft) * t;
                     destination[i + 1] = _lastRight + (destination[i + 1] - _lastRight) * t;
@@ -204,6 +212,12 @@ public sealed partial class SourceNode : IDisposable
             }
 
             int prefillFrames = (int)((_owner?.PrebufferMs ?? 0) * SampleRate / 1000.0);
+            int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
+            if (_fadeRemaining > crossfadeFrames)
+            {
+                _fadeRemaining = crossfadeFrames;
+            }
+
             if (!_primed)
             {
                 if (prefillFrames > 0 && _buffer.AvailableToRead < prefillFrames * channels)
@@ -213,7 +227,7 @@ public sealed partial class SourceNode : IDisposable
                 }
 
                 _primed = true;
-                _fadeRemaining = prefillFrames > 0 ? AudioEngineConfig.CrossfadeFrames : 0;
+                _fadeRemaining = prefillFrames > 0 ? crossfadeFrames : 0;
                 _lastLeft = 0f;
                 _lastRight = 0f;
             }
@@ -228,7 +242,7 @@ public sealed partial class SourceNode : IDisposable
 
             if (_starved)
             {
-                _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
+                _fadeRemaining = crossfadeFrames;
                 _starved = false;
             }
 
@@ -240,7 +254,7 @@ public sealed partial class SourceNode : IDisposable
                 int fade = Math.Min(readFrames, _fadeRemaining);
                 for (int frame = 0; frame < fade; frame++)
                 {
-                    float t = 1f - ((_fadeRemaining - frame) / (float)AudioEngineConfig.CrossfadeFrames);
+                    float t = 1f - ((_fadeRemaining - frame) / (float)crossfadeFrames);
                     int index = frame * channels;
                     destination[index] = _lastLeft + ((destination[index] - _lastLeft) * t);
                     if (channels > 1)
@@ -256,7 +270,7 @@ public sealed partial class SourceNode : IDisposable
             if (readFrames < frames)
             {
                 int missing = frames - readFrames;
-                int fadeFrames = Math.Min(missing, AudioEngineConfig.CrossfadeFrames);
+                int fadeFrames = Math.Min(missing, crossfadeFrames);
                 float lastLeft = readFrames > 0
                     ? destination[(readFrames - 1) * channels]
                     : _lastLeft;

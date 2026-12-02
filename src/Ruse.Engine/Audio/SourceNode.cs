@@ -178,7 +178,13 @@ public sealed partial class SourceNode : IDisposable
     /// A real capture start sets this to absorb WASAPI packet jitter; test
     /// sources leave it at zero so injected blocks are returned immediately.
     /// </summary>
-    public double CaptureBufferMs { get; set; }
+    public double CaptureBufferMs
+    {
+        get => Volatile.Read(ref _captureBufferMs);
+        set => Volatile.Write(ref _captureBufferMs, Math.Clamp((int)Math.Round(value), 0, 200));
+    }
+
+    private int _captureBufferMs;
 
     /// <summary>Jitter buffer used by a real capture stream (about two 10 ms packets).</summary>
     public const double LiveCaptureBufferMs = 20.0;

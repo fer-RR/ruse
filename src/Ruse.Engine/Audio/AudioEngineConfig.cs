@@ -17,6 +17,7 @@ public static class AudioEngineConfig
     private static int _elasticRing;
     private static int _version;
     private static int _crossfadeMs = 5;
+    private static int _crossfadeFrames = 240;
     private static int _manualCaptureBuffer;
     private static int _captureBufferMs = 20;
     private static int _exclusiveSafetyMarginMs = 2;
@@ -46,12 +47,16 @@ public static class AudioEngineConfig
     public static int CrossfadeMs
     {
         get => Volatile.Read(ref _crossfadeMs);
-        set => Volatile.Write(ref _crossfadeMs, Math.Clamp(value, 2, 20));
+        set
+        {
+            int ms = Math.Clamp(value, 2, 20);
+            Volatile.Write(ref _crossfadeMs, ms);
+            Volatile.Write(ref _crossfadeFrames, ms * SampleRate / 1000);
+        }
     }
 
     /// <summary>Crossfade length in frames at 48 kHz.</summary>
-    public static int CrossfadeFrames =>
-        Math.Clamp(CrossfadeMs * SampleRate / 1000, 96, 960);
+    public static int CrossfadeFrames => Volatile.Read(ref _crossfadeFrames);
 
     public static bool ElasticRing
     {

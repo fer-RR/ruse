@@ -283,6 +283,17 @@ public sealed partial class OutputNode : IDisposable
     /// <summary>Copies native-rate source audio straight to the endpoint.</summary>
     private void DrainEngineChunk(float[] mix, byte[] byteBuffer, int channels)
     {
+        int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
+        if (_engineTrimFade > crossfadeFrames)
+        {
+            _engineTrimFade = crossfadeFrames;
+        }
+
+        if (_engineFadeIn > crossfadeFrames)
+        {
+            _engineFadeIn = crossfadeFrames;
+        }
+
         int availableFrames = _engineBuffer.AvailableToRead / 2;
         int maxFrames = 48000 * MaxEngineLatencyMs / 1000;
         if (!IsFileRecorder && availableFrames > maxFrames)
@@ -291,7 +302,7 @@ public sealed partial class OutputNode : IDisposable
             int dropped = _engineBuffer.Skip((availableFrames - keepFrames) * 2) / 2;
             if (dropped > 0)
             {
-                _engineTrimFade = AudioEngineConfig.CrossfadeFrames;
+                _engineTrimFade = crossfadeFrames;
             }
         }
 
@@ -337,7 +348,7 @@ public sealed partial class OutputNode : IDisposable
             int fade = Math.Min(frames, _engineTrimFade);
             for (int frame = 0; frame < fade; frame++)
             {
-                float t = 1f - ((_engineTrimFade - frame) / (float)AudioEngineConfig.CrossfadeFrames);
+                float t = 1f - ((_engineTrimFade - frame) / (float)crossfadeFrames);
                 int index = frame * channels;
                 mix[index] = _engineLastLeft + ((mix[index] - _engineLastLeft) * t);
                 if (channels > 1)
@@ -357,7 +368,7 @@ public sealed partial class OutputNode : IDisposable
             int fade = Math.Min(readFrames, _engineFadeIn);
             for (int frame = 0; frame < fade; frame++)
             {
-                float t = 1f - ((_engineFadeIn - frame) / (float)AudioEngineConfig.CrossfadeFrames);
+                float t = 1f - ((_engineFadeIn - frame) / (float)crossfadeFrames);
                 int index = frame * channels;
                 mix[index] = _engineLastLeft + ((mix[index] - _engineLastLeft) * t);
                 if (channels > 1)
@@ -440,6 +451,17 @@ public sealed partial class OutputNode : IDisposable
     private void FillDirectMix(int frames)
     {
         const int channels = 2;
+        int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
+        if (_engineTrimFade > crossfadeFrames)
+        {
+            _engineTrimFade = crossfadeFrames;
+        }
+
+        if (_engineFadeIn > crossfadeFrames)
+        {
+            _engineFadeIn = crossfadeFrames;
+        }
+
         int sampleCount = frames * channels;
         int availableFrames = _engineBuffer.AvailableToRead / channels;
         int maxFrames = 48000 * MaxEngineLatencyMs / 1000;
@@ -449,7 +471,7 @@ public sealed partial class OutputNode : IDisposable
             int dropped = _engineBuffer.Skip((availableFrames - keepFrames) * channels) / channels;
             if (dropped > 0)
             {
-                _engineTrimFade = AudioEngineConfig.CrossfadeFrames;
+                _engineTrimFade = crossfadeFrames;
             }
         }
 
@@ -494,7 +516,7 @@ public sealed partial class OutputNode : IDisposable
             int fade = Math.Min(readFrames, _engineTrimFade);
             for (int frame = 0; frame < fade; frame++)
             {
-                float t = 1f - ((_engineTrimFade - frame) / (float)AudioEngineConfig.CrossfadeFrames);
+                float t = 1f - ((_engineTrimFade - frame) / (float)crossfadeFrames);
                 int index = frame * channels;
                 _directMix[index] = _engineLastLeft + ((_directMix[index] - _engineLastLeft) * t);
                 _directMix[index + 1] = _engineLastRight + ((_directMix[index + 1] - _engineLastRight) * t);
@@ -509,7 +531,7 @@ public sealed partial class OutputNode : IDisposable
             int fade = Math.Min(readFrames, _engineFadeIn);
             for (int frame = 0; frame < fade; frame++)
             {
-                float t = 1f - ((_engineFadeIn - frame) / (float)AudioEngineConfig.CrossfadeFrames);
+                float t = 1f - ((_engineFadeIn - frame) / (float)crossfadeFrames);
                 int index = frame * channels;
                 _directMix[index] =
                     _engineLastLeft + ((_directMix[index] - _engineLastLeft) * t);
