@@ -26,8 +26,8 @@ unaffected cables.
 - Debug build: 0 warnings, 0 errors.
 - Regression: 19/19.
 - Web UI: 92/92 (Vitest) and TypeScript with no errors.
-- Manual dev-browser check: dragging a node still moves it, auto-connect and
-  selection still work, and the console is clean.
+- Manual dev-browser check: dragging a node still moves it, selection still
+  works, and the console is clean.
 
 ## Remaining follow-ups
 
