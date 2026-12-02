@@ -481,7 +481,10 @@ export default function MidiEditorDialog({ trackName, clip, sampleRate, tempo, o
     deltaValue: number,
   ) => {
     remember();
-    const startSample = Math.max(0, Math.min(clip.lengthSamples, point.startSample + deltaSample));
+    // The engine keeps lane events with sample < clip length, so the last
+    // valid position is length - 1 rather than length itself.
+    const startSample = Math.max(0, Math.min(
+      Math.max(0, clip.lengthSamples - 1), point.startSample + deltaSample));
     const value = Math.max(0, Math.min(laneMax, point.value + deltaValue));
     if (laneSource === 'pitch') {
       setBends(current => current.map(item =>
@@ -523,14 +526,18 @@ export default function MidiEditorDialog({ trackName, clip, sampleRate, tempo, o
   };
 
   const save = () => {
-    const data = commit();
-    onSave(data.notes, data.controllers, data.bends);
+    if (dirty) {
+      const data = commit();
+      onSave(data.notes, data.controllers, data.bends);
+    }
     onClose();
   };
 
   const bake = () => {
-    const data = commit();
-    onSave(data.notes, data.controllers, data.bends);
+    if (dirty) {
+      const data = commit();
+      onSave(data.notes, data.controllers, data.bends);
+    }
     onBake();
     onClose();
   };

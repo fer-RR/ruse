@@ -1651,7 +1651,7 @@ internal sealed partial class WebShellController
             _timeline.Project.TimeSignatureNumerator);
     }
 
-    private void TimelineSetTempo(double tempo, bool remember = true)
+    private void TimelineSetTempo(double tempo, bool remember = true, bool publish = true)
     {
         if (_timeline != null && _timeline.SetTempo(tempo, remember))
         {
@@ -1660,7 +1660,10 @@ internal sealed partial class WebShellController
                 _timeline.Project.TimeSignatureNumerator);
             SyncTempoToProcessors();
             SyncTimelineVst3Transport(reset: false);
-            PublishTimeline(false);
+            if (publish)
+            {
+                PublishTimeline(false);
+            }
         }
     }
 

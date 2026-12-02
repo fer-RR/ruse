@@ -2552,7 +2552,11 @@ public sealed partial class TimelineService : IDisposable
                     }
 
                     FillTrack(track, cursor, chunk, offset, targetGain);
-                    if (audible && track.Track.GeneratorNodeId != null)
+                    // The MIDI gate panics when the fader reaches zero. Keep
+                    // scheduling gated too: the smoothed CurrentGain can stay
+                    // above zero for a few blocks and would otherwise restart
+                    // notes that no later block releases.
+                    if (midiGateOpen && track.Track.GeneratorNodeId != null)
                     {
                         ScheduleMidi(track, cursor, chunk, offset);
                     }

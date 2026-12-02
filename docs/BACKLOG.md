@@ -11,12 +11,24 @@ Keep this short. Nothing is started unless noted.
   case-insensitively, matching the availability check.
 - [x] Restored MIDI bindings clamp channel and event number; NRPN keeps its
   14-bit address range.
+- [x] MIDI clock tempo still follows the clock at 4 Hz, but the full project
+  snapshot and post now happen at most once a second instead of four times.
+- [x] Timeline MIDI scheduling stops when the track gate closes, so notes are
+  not restarted during the fade after a fader reaches zero.
+- [x] NRPN data entry is tracked per channel, expires after one second, and no
+  longer swallows plain CC 6/38 for the rest of the session.
+- [x] MIDI clock and transport callbacks isolate per-plugin failures, matching
+  the existing tempo/transport sync path.
+- [x] The MIDI editor keeps nudged lane points on the last valid sample
+  (`length - 1`) instead of letting the engine drop them at the clip end.
 - [ ] Decide whether adding a timeline track or changing the loop region should
   be undoable. Both currently clear redo but do not push an undo step.
 - [ ] Coalesce track-fader undo snapshots during a long drag; the UI sends at
   50 ms, which can still create many history entries.
 - [ ] Raise or batch the 512-event MIDI scheduler scratch for pathological
   dense clips.
+- [ ] Bake MIDI walks every note and controller for every block; index the
+  sorted event list instead for long, dense clips.
 
 ## Audio engine review — 2026-12-02
 

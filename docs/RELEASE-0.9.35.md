@@ -1,8 +1,8 @@
 # Ruse 0.9.35
 
 Ruse 0.9.35 implements the first five audio-engine cache/CPU findings, smooths
-high-polling drags with animation-frame coalescing, and removes the remaining
-per-drag scan in the route hint.
+high-polling drags with animation-frame coalescing, removes the remaining
+per-drag scan in the route hint, and applies the timeline/MIDI audit fixes.
 
 ## Audio engine
 
@@ -49,13 +49,24 @@ measurement plan.
 - Web UI: 94/94 (17 files) and TypeScript with no errors.
 - Dev-browser drag: node still moves, no console errors.
 
-## Timeline/MIDI audit follow-ups
+## Timeline/MIDI audit
 
-- MIDI clock tempo updates bypass undo history; manual tempo edits still
-  record one.
-- MIDI device reconnects use a case-insensitive device-name match.
+- MIDI clock tempo updates bypass undo history and still update the timeline
+  and processors at 4 Hz, but the full project snapshot/post is throttled to
+  once a second.
+- MIDI device reconnects use a case-insensitive device-name match, including
+  when settings decide whether to reconfigure the input.
 - Restored MIDI bindings clamp their channel and event number, with the NRPN
   14-bit address preserved.
-- Track add and loop-region undo policy, fader history coalescing and the
-  dense-MIDI scratch limit are recorded in the backlog rather than changed
-  without a product decision.
+- Timeline MIDI scheduling is gated on the same condition that panics a
+  closing track gate, so a fader moved to zero cannot restart notes during the
+  fade and leave them held.
+- NRPN data entry is tracked per channel with a one-second timeout; a stale
+  NRPN selection no longer swallows CC 6/38 as plain controller messages.
+- MIDI clock and transport callbacks isolate per-plugin failures so one
+  removed node cannot skip the remaining targets or the timeline transport.
+- The MIDI editor keeps nudged controller/pitch points at `length - 1`, where
+  the engine retains them, instead of at the clip end.
+- Track add and loop-region undo policy, fader history coalescing, the
+  dense-MIDI scratch limit and the MIDI bake event scan are recorded in the
+  backlog rather than changed without a product decision.

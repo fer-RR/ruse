@@ -36,6 +36,7 @@ internal sealed partial class WebShellController
         string Target = "parameter");
 
     private const int MidiClockWindow = 25;
+    private const int NrpnTimeoutMs = 1000;
 
     private sealed record Vst3MidiTarget(
         IVst3Processor Processor,
@@ -68,9 +69,12 @@ internal sealed partial class WebShellController
     private int _nrpnDataMsb;
     private int _nrpnDataLsb;
     private bool _nrpnActive;
+    private int _nrpnChannel = -1;
+    private long _nrpnLastTick;
     private int _midiClockCount;
     private long _midiLastClockTimestamp;
     private long _midiLastTempoTimestamp;
+    private long _midiLastTimelinePublishTimestamp;
     private MidiLearnTarget? _midiLearnTarget;
     private readonly HashSet<(string NodeId, int ProcessorIndex, int ParameterIndex)> _midiParameterChanges = new();
     private readonly object _midiParameterLock = new();
@@ -423,9 +427,18 @@ internal sealed partial class WebShellController
         Vst3MidiTarget[] targets = Volatile.Read(ref _vst3MidiTargets);
         for (int i = 0; i < targets.Length; i++)
         {
-            if (targets[i].TransportEnabled)
+            if (!targets[i].TransportEnabled)
+            {
+                continue;
+            }
+
+            try
             {
                 targets[i].Processor.SetTempo(bpm);
+            }
+            catch
+            {
+                // A node can be removed while the clock callback is running.
             }
         }
 
@@ -439,13 +452,25 @@ internal sealed partial class WebShellController
             return;
         }
 
+        // The engine follows the clock at 4 Hz, but cloning and posting the
+        // whole project four times a second is wasteful. Publish the visible
+        // tempo at most once a second while the metronome and processors keep
+        // following each clock update.
+        long now = Stopwatch.GetTimestamp();
+        bool publish = _midiLastTimelinePublishTimestamp == 0 ||
+            now - _midiLastTimelinePublishTimestamp >= Stopwatch.Frequency;
+        if (publish)
+        {
+            _midiLastTimelinePublishTimestamp = now;
+        }
+
         try
         {
             _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 if (!_disposed && _timeline != null)
                 {
-                    TimelineSetTempo(bpm, remember: false);
+                    TimelineSetTempo(bpm, remember: false, publish: publish);
                 }
             }));
         }
@@ -473,10 +498,23 @@ internal sealed partial class WebShellController
 
             if (kind == MidiTransportKind.Start)
             {
-                target.Processor.ResetTransportPosition();
+                try
+                {
+                    target.Processor.ResetTransportPosition();
+                }
+                catch
+                {
+                    // A node can be removed while the transport callback is running.
+                }
             }
 
-            target.Processor.SetTransportState(playing);
+            try
+            {
+                target.Processor.SetTransportState(playing);
+            }
+            catch
+            {
+            }
         }
 
         if (!playing)
@@ -533,7 +571,14 @@ internal sealed partial class WebShellController
         Vst3MidiTarget[] targets = Volatile.Read(ref _vst3MidiTargets);
         for (int i = 0; i < targets.Length; i++)
         {
-            SendAllNotesOff(targets[i].Processor);
+            try
+            {
+                SendAllNotesOff(targets[i].Processor);
+            }
+            catch
+            {
+                // A node can be removed while a panic is being delivered.
+            }
         }
     }
 
@@ -647,30 +692,73 @@ internal sealed partial class WebShellController
             return false;
         }
 
+        long now = message.TimestampMs > 0 ? message.TimestampMs : Environment.TickCount64;
+        bool sameSequence = _nrpnActive &&
+            _nrpnChannel == message.Channel &&
+            now - _nrpnLastTick <= NrpnTimeoutMs;
         switch (message.Number)
         {
             case 99:
+                if (!sameSequence)
+                {
+                    _nrpnAddress = 0;
+                    _nrpnDataMsb = 0;
+                    _nrpnDataLsb = 0;
+                }
+
                 _nrpnAddress = (_nrpnAddress & 0x7F) | (message.Value << 7);
                 _nrpnDataMsb = 0;
                 _nrpnDataLsb = 0;
                 _nrpnActive = true;
+                _nrpnChannel = message.Channel;
+                _nrpnLastTick = now;
                 return true;
             case 98:
+                if (!sameSequence)
+                {
+                    _nrpnAddress = 0;
+                    _nrpnDataMsb = 0;
+                    _nrpnDataLsb = 0;
+                }
+
                 _nrpnAddress = (_nrpnAddress & ~0x7F) | message.Value;
                 _nrpnDataMsb = 0;
                 _nrpnDataLsb = 0;
                 _nrpnActive = true;
+                _nrpnChannel = message.Channel;
+                _nrpnLastTick = now;
                 return true;
             case 6:
-                if (!_nrpnActive) return false;
+                if (!sameSequence)
+                {
+                    // Do not let a stale NRPN selection swallow a plain CC6.
+                    if (_nrpnChannel == message.Channel)
+                    {
+                        _nrpnActive = false;
+                    }
+
+                    return false;
+                }
+
                 _nrpnDataMsb = message.Value;
+                _nrpnLastTick = now;
                 ApplyMidiEvent(new MidiInputEvent(
                     message.Channel, MidiInputKind.Nrpn, _nrpnAddress,
                     (_nrpnDataMsb << 7) | _nrpnDataLsb, message.TimestampMs));
                 return true;
             case 38:
-                if (!_nrpnActive) return false;
+                if (!sameSequence)
+                {
+                    if (_nrpnChannel == message.Channel)
+                    {
+                        _nrpnActive = false;
+                    }
+
+                    return false;
+                }
+
                 _nrpnDataLsb = message.Value;
+                _nrpnLastTick = now;
                 ApplyMidiEvent(new MidiInputEvent(
                     message.Channel, MidiInputKind.Nrpn, _nrpnAddress,
                     (_nrpnDataMsb << 7) | _nrpnDataLsb, message.TimestampMs));

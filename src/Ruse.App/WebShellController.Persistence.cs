@@ -1398,7 +1398,7 @@ internal sealed partial class WebShellController
             !string.Equals(
                 _settings.MidiInputDevice,
                 settings.MidiInputDevice ?? "",
-                StringComparison.Ordinal);
+                StringComparison.OrdinalIgnoreCase);
         _settings.MidiEnabled = settings.MidiEnabled;
         _settings.MidiInputDevice = settings.MidiInputDevice ?? "";
         if (gpuChanged)

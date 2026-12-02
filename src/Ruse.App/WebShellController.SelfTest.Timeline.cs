@@ -301,7 +301,11 @@ internal sealed partial class WebShellController
                 midiSchedule.RenderBlock(480);
                 midiSchedule.SetTrackGain(scheduleTrack.Id, 0f);
                 midiSchedule.RenderBlock(480);
-                run.Check("MIDI track panic on fader zero", trackPanics > 0);
+                scheduled.Clear();
+                midiSchedule.Seek(0);
+                midiSchedule.RenderBlock(480);
+                bool faderSchedulingMuted = scheduled.Count == 0;
+                run.Check("MIDI track panic on fader zero", trackPanics > 0 && faderSchedulingMuted);
                 midiSchedule.SetTrackGain(scheduleTrack.Id, 1f);
     
                 var previewGateNode = new ModifierNode("Preview gate");

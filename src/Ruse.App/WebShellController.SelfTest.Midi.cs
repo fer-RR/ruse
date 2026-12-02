@@ -40,6 +40,33 @@ internal sealed partial class WebShellController
         ApplyMidiMessage(new MidiInputEvent(0, MidiInputKind.ControlChange, 6, 0));
         bool nrpnApplied = midiGain.Gain < 0.01f;
         _nrpnActive = false;
+        _nrpnChannel = -1;
+        _midiBindings.Clear();
+        _midiLearnTarget = new MidiLearnTarget(midiEntry.Id, 0, 0);
+        ApplyMidiMessage(new MidiInputEvent(1, MidiInputKind.ControlChange, 6, 127, 1000));
+        bool cc6Bound = _midiBindings.Any(binding =>
+            binding.NodeId == midiEntry.Id &&
+            binding.Kind == MidiInputKind.ControlChange &&
+            binding.Number == 6 && binding.Channel == 1);
+        ApplyMidiMessage(new MidiInputEvent(1, MidiInputKind.ControlChange, 6, 0, 1001));
+        bool cc6Applied = midiGain.Gain < 0.01f;
+        // An NRPN selection on another channel must not consume this CC6.
+        ApplyMidiMessage(new MidiInputEvent(0, MidiInputKind.ControlChange, 99, 1, 1100));
+        ApplyMidiMessage(new MidiInputEvent(0, MidiInputKind.ControlChange, 98, 2, 1101));
+        ApplyMidiMessage(new MidiInputEvent(1, MidiInputKind.ControlChange, 6, 127, 1102));
+        bool cc6ChannelIsolated = midiGain.Gain > 1.49f;
+        // On the bound channel NRPN still owns CC6 inside the sequence...
+        ApplyMidiMessage(new MidiInputEvent(1, MidiInputKind.ControlChange, 99, 1, 2000));
+        ApplyMidiMessage(new MidiInputEvent(1, MidiInputKind.ControlChange, 98, 2, 2001));
+        ApplyMidiMessage(new MidiInputEvent(1, MidiInputKind.ControlChange, 6, 0, 2002));
+        bool nrpnHasPriority = midiGain.Gain > 1.49f;
+        // ...but a stale selection expires so CC6 works normally again.
+        ApplyMidiMessage(new MidiInputEvent(1, MidiInputKind.ControlChange, 6, 0, 4002));
+        bool cc6Recovered = midiGain.Gain < 0.01f;
+        run.Check("NRPN channel isolation and timeout",
+            cc6Bound && cc6Applied && cc6ChannelIsolated && nrpnHasPriority && cc6Recovered);
+        _nrpnActive = false;
+        _nrpnChannel = -1;
         _midiBindings.Clear();
         _midiLearnTarget = null;
         RemoveEntryInternal(midiEntry.Id);
