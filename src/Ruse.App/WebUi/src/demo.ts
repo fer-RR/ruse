@@ -83,6 +83,8 @@ export const demoSettings: SettingsModel = {
   highlightCableOnHover: true,
   cableAnimation: true,
   cablePhysics: false,
+  canvasShadows: true,
+  cableGlow: true,
   connectorAnimation: true,
   minimapMode: 2,
   startWithWindows: false,

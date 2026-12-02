@@ -601,6 +601,8 @@ export interface SettingsModel {
   highlightCableOnHover: boolean;
   cableAnimation: boolean;
   cablePhysics: boolean;
+  canvasShadows: boolean;
+  cableGlow: boolean;
   connectorAnimation: boolean;
   minimapMode: number;
   startWithWindows: boolean;

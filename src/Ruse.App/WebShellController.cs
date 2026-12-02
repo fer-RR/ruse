@@ -1178,6 +1178,8 @@ internal sealed partial class WebShellController : IDisposable
             HighlightCableOnHover = _settings.HighlightCableOnHover,
             CableAnimation = _settings.CableAnimation,
             CablePhysics = _settings.CablePhysics,
+            CanvasShadows = _settings.CanvasShadows,
+            CableGlow = _settings.CableGlow,
             ConnectorAnimation = _settings.ConnectorAnimation,
             MinimapMode = _settings.MinimapMode,
             StartWithWindows = StartupRegistration.IsEnabled(),

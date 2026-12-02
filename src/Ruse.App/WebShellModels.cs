@@ -650,6 +650,8 @@ internal sealed class SettingsDto
     public bool HighlightCableOnHover { get; set; } = true;
     public bool CableAnimation { get; set; } = true;
     public bool CablePhysics { get; set; } = false;
+    public bool CanvasShadows { get; set; } = true;
+    public bool CableGlow { get; set; } = true;
     public bool ConnectorAnimation { get; set; } = true;
     public int MinimapMode { get; set; } = 2;
     public bool StartWithWindows { get; set; }

@@ -1318,6 +1318,8 @@ internal sealed partial class WebShellController
         _settings.HighlightCableOnHover = settings.HighlightCableOnHover;
         _settings.CableAnimation = settings.CableAnimation;
         _settings.CablePhysics = settings.CablePhysics;
+        _settings.CanvasShadows = settings.CanvasShadows;
+        _settings.CableGlow = settings.CableGlow;
         _settings.ConnectorAnimation = settings.ConnectorAnimation;
         _settings.MinimapMode = Math.Clamp(settings.MinimapMode, 0, 2);
         _settings.ShowWelcomeScreen = settings.ShowWelcomeScreen;

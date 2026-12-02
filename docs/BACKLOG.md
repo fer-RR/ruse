@@ -10,8 +10,10 @@ Keep this short. Nothing is started unless noted.
   existing glow suppression, and promote the dragged node to its own layer.
 - [x] Derive the graph node count and output list from the server graph instead
   of the per-frame drag state.
-- [ ] Isolate the `ReactFlow` subtree from the App shell so dragging only
-  re-renders the canvas.
+- [x] Isolate the `ReactFlow` subtree from the App shell: node state now lives
+  in `graphStore`, so dragging only re-renders `GraphCanvas`.
+- [x] Add settings for `Canvas shadows` and `Cable glow`, alongside the
+  existing cable physics, cable animation and connector animation toggles.
 - [ ] Profile cable physics on a large graph; cap or auto-disable it past a
   cable budget if needed.
 - [ ] Consider coalescing position changes to animation frames if high-polling

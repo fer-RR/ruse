@@ -85,6 +85,12 @@ public sealed class AppSettings
     /// <summary>Let cables sag and spring as nodes move.</summary>
     public bool CablePhysics { get; set; } = false;
 
+    /// <summary>Draw soft shadows under canvas nodes and panels.</summary>
+    public bool CanvasShadows { get; set; } = true;
+
+    /// <summary>Draw a glow filter around native and selected cables.</summary>
+    public bool CableGlow { get; set; } = true;
+
     /// <summary>Pulse node input/output connectors while signal flows through the node.</summary>
     public bool ConnectorAnimation { get; set; } = true;
 

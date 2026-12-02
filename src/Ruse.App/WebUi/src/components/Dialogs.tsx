@@ -823,10 +823,13 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
             <SettingsSection title="Visual feedback">
               <ToggleSetting label={t('Signal glow')} description={t('Glow active nodes and matching library items while sound is flowing.')} checked={settings.signalGlow} onChange={value => onChange({ ...settings, signalGlow: value })} />
               <ToggleSetting label={t('Cable animation')} description={t('Show small packets moving along cables that carry signal.')} checked={settings.cableAnimation} onChange={value => onChange({ ...settings, cableAnimation: value })} />
-              <ToggleSetting label={t('Cable physics')} description={t('Let cables sag and spring when nodes move.')} checked={settings.cablePhysics} onChange={value => onChange({ ...settings, cablePhysics: value })} />
+              <ToggleSetting label={t('Cable physics')} description={t('Let cables sag and spring when nodes move. This costs extra CPU on large graphs.')} checked={settings.cablePhysics} onChange={value => onChange({ ...settings, cablePhysics: value })} />
+              <ToggleSetting label={t('Canvas shadows')} description={t('Draw soft shadows under nodes and canvas panels. Turn off on large graphs if dragging feels slow.')} checked={settings.canvasShadows} onChange={value => onChange({ ...settings, canvasShadows: value })} />
+              <ToggleSetting label={t('Cable glow')} description={t('Draw a glow around native and selected cables. Turn off to reduce repaint cost.')} checked={settings.cableGlow} onChange={value => onChange({ ...settings, cableGlow: value })} />
               <ToggleSetting label={t('Animate active connectors')} description={t('Pulse the input and output dots on nodes while signal is flowing.')} checked={settings.connectorAnimation} onChange={value => onChange({ ...settings, connectorAnimation: value })} />
               <ToggleSetting label={t('Highlight cables on hover')} description={t('Brighten a cable when the pointer moves over it.')} checked={settings.highlightCableOnHover} onChange={value => onChange({ ...settings, highlightCableOnHover: value })} />
               <ToggleSetting label={t('Highlight muted nodes')} description={t('Use a red outline when a node is muted.')} checked={settings.highlightMutedNodes} onChange={value => onChange({ ...settings, highlightMutedNodes: value })} />
+              <p className="settings-note">{t('On large graphs, turning off shadows, cable glow and cable physics gives the smoothest dragging.')}</p>
             </SettingsSection>
             <SettingsSection title="Navigation">
               <ToggleSetting label={t('Snap to grid')} description={t('Align dragged nodes to the 20 px canvas grid.')} checked={settings.snapToGrid} onChange={value => onChange({ ...settings, snapToGrid: value })} />

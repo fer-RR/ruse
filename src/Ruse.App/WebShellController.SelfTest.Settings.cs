@@ -26,6 +26,8 @@ internal sealed partial class WebShellController
             IsolateVst3 = false,
             TranslationProvider = "opus",
             ConnectorAnimation = false,
+            CanvasShadows = false,
+            CableGlow = false,
             MinimizeToTray = true,
             TrayPromptShown = true,
             ShowWelcomeScreen = false,
@@ -200,6 +202,8 @@ internal sealed partial class WebShellController
             !appSettingsBack.IsolateVst3 &&
             appSettingsBack.TranslationProvider == "opus" &&
             !appSettingsBack.ConnectorAnimation &&
+            !appSettingsBack.CanvasShadows &&
+            !appSettingsBack.CableGlow &&
             appSettingsBack.MinimizeToTray &&
             appSettingsBack.TrayPromptShown &&
             !appSettingsBack.ShowWelcomeScreen &&
@@ -229,6 +233,8 @@ internal sealed partial class WebShellController
             IsolateVst3 = false,
             TranslationProvider = "opus",
             ConnectorAnimation = false,
+            CanvasShadows = false,
+            CableGlow = false,
             MinimizeToTray = true,
             ShowWelcomeScreen = false,
             GpuAvailable = true,
@@ -260,6 +266,8 @@ internal sealed partial class WebShellController
             !settingsBack.IsolateVst3 &&
             settingsBack.TranslationProvider == "opus" &&
             !settingsBack.ConnectorAnimation &&
+            !settingsBack.CanvasShadows &&
+            !settingsBack.CableGlow &&
             settingsBack.MinimizeToTray &&
             !settingsBack.ShowWelcomeScreen &&
             settingsBack.GpuAvailable &&

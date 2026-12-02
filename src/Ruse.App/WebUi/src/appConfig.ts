@@ -51,4 +51,5 @@ export interface CanvasMenu {
   id?: string;
   flowX?: number;
   flowY?: number;
+  node?: NodeModel;
 }

@@ -145,6 +145,11 @@
 .app-shell.is-interacting .ruse-node { box-shadow: none !important; transition: none; }
 .app-shell.is-interacting .react-flow__edge-path { filter: none !important; }
 .app-shell.is-interacting .react-flow__node.dragging { will-change: transform; }
+.app-shell.no-canvas-shadows .ruse-node,
+.app-shell.no-canvas-shadows .frame-tip,
+.app-shell.no-canvas-shadows .graph-empty { box-shadow: none !important; }
+.app-shell.no-canvas-shadows .ruse-node { transition: none; }
+.app-shell.no-cable-glow .react-flow__edge-path { filter: none !important; }
 
 input[type="range"] { height: 16px; margin: 0; appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer; }
 input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: #303b49; }
