@@ -140,6 +140,11 @@
 .app-shell.is-interacting .ruse-edge-flow { animation: none; }
 .app-shell.is-interacting .ruse-node.flowing::before { box-shadow: none; }
 .app-shell.is-interacting .ruse-node.flowing .node-icon { filter: none; }
+/* Drag frames repaint every node and cable. Drop wide shadows and edge
+   filters while the pointer is down; selection still shows through the border. */
+.app-shell.is-interacting .ruse-node { box-shadow: none !important; transition: none; }
+.app-shell.is-interacting .react-flow__edge-path { filter: none !important; }
+.app-shell.is-interacting .react-flow__node.dragging { will-change: transform; }
 
 input[type="range"] { height: 16px; margin: 0; appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer; }
 input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: #303b49; }

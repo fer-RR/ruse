@@ -1642,4 +1642,9 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
   );
 }
 
-export default memo(RuseNode);
+// React Flow passes positionAbsoluteX/Y on every drag frame. The node body
+// does not use them, so only re-render for identity, data or selection changes.
+export default memo(RuseNode, (previous, next) =>
+  previous.id === next.id &&
+  previous.data === next.data &&
+  previous.selected === next.selected);

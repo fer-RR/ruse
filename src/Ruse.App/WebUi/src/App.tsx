@@ -652,7 +652,7 @@ export default function App() {
   };
 
   const requestRemoveFrame = (frame: FrameModel) => {
-    const nodeIds = nodes.filter(node => {
+    const nodeIds = nodesRef.current.filter(node => {
       if (node.data.diagnostics) return false;
       const width = node.measured?.width ?? 204;
       const height = node.measured?.height ?? 140;
@@ -1597,24 +1597,20 @@ export default function App() {
         node.position.y > bottom;
     });
   });
-  const graphNodeCount = useMemo(
-    () => nodes.filter(node => !(node.data as { diagnostics?: boolean }).diagnostics).length,
-    [nodes],
-  );
+  const graphNodeCount = graph.nodes.length;
   const graphOutputs = useMemo<CatalogItem[]>(() => {
     const seen = new Set<string>();
-    return nodes
+    return graph.nodes
       .filter(node =>
-        node.data.kind === 'output' &&
-        !(node.data as { diagnostics?: boolean }).diagnostics &&
-        node.data.isRecorder !== true &&
-        node.data.isNetworkOutput !== true &&
-        Boolean(node.data.deviceId))
+        node.kind === 'output' &&
+        node.isRecorder !== true &&
+        node.isNetworkOutput !== true &&
+        Boolean(node.deviceId))
       .map(node => ({
-        id: node.data.deviceId!,
+        id: node.deviceId!,
         kind: 'output' as const,
-        name: node.data.title,
-        subtitle: node.data.subtitle,
+        name: node.title,
+        subtitle: node.subtitle,
         details: '',
       }))
       .filter(output => {
@@ -1622,7 +1618,7 @@ export default function App() {
         seen.add(output.id);
         return true;
       });
-  }, [nodes]);
+  }, [graph.nodes]);
   const showMiniMap = graphNodeCount > 0 && settings.minimapMode !== 1 && anyNodeOffscreen;
   const audioPlaying = catalog.apps.some(item => item.active === true);
   const audibleSourceSignature = useMemo(() => {

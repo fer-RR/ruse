@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { LayoutTemplate, X } from 'lucide-react';
 import type { FrameModel } from '../types';
 
@@ -22,7 +23,7 @@ interface FrameLayerProps {
   onRemove: (frame: FrameModel) => void;
 }
 
-export default function FrameLayer({
+function FrameLayer({
   frames,
   frameDraft,
   altPressed,
@@ -100,3 +101,11 @@ export default function FrameLayer({
     </div>
   );
 }
+
+// The handlers read current nodes/settings through refs, so their identity is
+// not part of the visual state. Skip FrameLayer while nodes drag.
+export default memo(FrameLayer, (previous, next) =>
+  previous.frames === next.frames &&
+  previous.frameDraft === next.frameDraft &&
+  previous.altPressed === next.altPressed &&
+  previous.t === next.t);

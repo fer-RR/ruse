@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <RuseVersion>0.9.31</RuseVersion>
+    <RuseVersion>0.9.32</RuseVersion>
     <Version>$(RuseVersion)</Version>
     <AssemblyVersion>$(RuseVersion).0</AssemblyVersion>
     <FileVersion>$(RuseVersion).0</FileVersion>

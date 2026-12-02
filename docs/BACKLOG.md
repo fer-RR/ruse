@@ -2,6 +2,21 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Canvas interactions — 2026-12-02
+
+- [x] Memoize `RuseNode`, `RuseEdge`, `FrameLayer` and `TimelinePanel` so
+  dragging a node does not re-render canvas contents or the whole timeline.
+- [x] Drop node shadows and edge filters while the pointer is down, keep the
+  existing glow suppression, and promote the dragged node to its own layer.
+- [x] Derive the graph node count and output list from the server graph instead
+  of the per-frame drag state.
+- [ ] Isolate the `ReactFlow` subtree from the App shell so dragging only
+  re-renders the canvas.
+- [ ] Profile cable physics on a large graph; cap or auto-disable it past a
+  cable budget if needed.
+- [ ] Consider coalescing position changes to animation frames if high-polling
+  pointers still over-render.
+
 ## Network chat — 2026-12-02
 
 - [x] Text chat takes the host address and a host-created passcode. A blank

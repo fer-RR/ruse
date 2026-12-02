@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, ClipboardPaste, Copy, Eye, Flag, Pause, Play, Plus, Redo2, Scissors, Square, Trash2, Undo2, X } from 'lucide-react';
 import type {
   TimelineAutomationLaneModel,
@@ -114,7 +114,7 @@ function TimelineSplitButton({
   );
 }
 
-export default function TimelinePanel({
+function TimelinePanel({
   state,
   automationTargets,
   showIntro,
@@ -1961,4 +1961,13 @@ export default function TimelinePanel({
     </section>
   );
 }
+
+// App recreates the callbacks on every render, but their behavior only
+// depends on the state compared here. Skipping equal props keeps the whole
+// timeline out of the node-drag render path.
+export default memo(TimelinePanel, (previous, next) =>
+  previous.state === next.state &&
+  previous.automationTargets === next.automationTargets &&
+  previous.nodeIds === next.nodeIds &&
+  previous.showIntro === next.showIntro);
 

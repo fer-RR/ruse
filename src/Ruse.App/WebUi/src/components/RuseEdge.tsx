@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath } from '@xyflow/react';
 import { CableRope } from '../cablePhysics';
 import { Lock } from 'lucide-react';
@@ -7,7 +7,7 @@ import { useNodeActive } from '../telemetry';
 import { useReducedMotion } from '../useReducedMotion';
 
 
-export default function RuseEdge({
+function RuseEdge({
   id, source, sourceX, sourceY, targetX, targetY,
   sourcePosition, targetPosition, style, label, markerEnd, data,
 }: EdgeProps) {
@@ -118,3 +118,5 @@ export default function RuseEdge({
     </>
   );
 }
+
+export default memo(RuseEdge);
