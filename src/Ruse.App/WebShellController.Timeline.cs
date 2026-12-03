@@ -87,17 +87,12 @@ internal sealed partial class WebShellController
     private readonly record struct TimelineAutomationWrite(
         string NodeId, int ProcessorIndex, int ParameterIndex, float Value);
 
-    private void EnsureTimeline()
+    private TimelineService CreateTimeline()
     {
-        if (_timeline != null)
-        {
-            return;
-        }
-
-        _timeline = new TimelineService();
-        _timeline.SetHistoryLimits(_timelineUndoSteps, _timelineUndoBytes);
-        _timeline.DecodedAudioBudgetBytes = TimelineAudioBudgetBytes();
-        _timeline.HistoryTrimmed = () =>
+        var timeline = new TimelineService();
+        timeline.SetHistoryLimits(_timelineUndoSteps, _timelineUndoBytes);
+        timeline.DecodedAudioBudgetBytes = TimelineAudioBudgetBytes();
+        timeline.HistoryTrimmed = () =>
         {
             try
             {
@@ -113,13 +108,30 @@ internal sealed partial class WebShellController
             {
             }
         };
-        _timeline.ApplyAutomation = ApplyTimelineAutomation;
-        _timeline.ApplyGeneratorGate = ApplyGeneratorGate;
-        _timeline.SendTimelineMidi = ApplyTimelineMidi;
-        _timeline.MidiPanic = ApplyTimelineMidiPanicRealtime;
-        _timeline.MidiTrackPanic = ApplyTimelineMidiTrackPanicRealtime;
-        _graph.Timeline = _timeline;
+        timeline.ApplyAutomation = ApplyTimelineAutomation;
+        timeline.ApplyGeneratorGate = ApplyGeneratorGate;
+        timeline.SendTimelineMidi = ApplyTimelineMidi;
+        timeline.MidiPanic = ApplyTimelineMidiPanicRealtime;
+        timeline.MidiTrackPanic = ApplyTimelineMidiTrackPanicRealtime;
+        return timeline;
+    }
+
+    private void AttachTimeline(TimelineService timeline)
+    {
+        _timeline = timeline;
+        _timelineGainEditTrackId = null;
+        _graph.Timeline = timeline;
         StartTimelineAutomationWorker();
+    }
+
+    private void EnsureTimeline()
+    {
+        if (_timeline != null)
+        {
+            return;
+        }
+
+        AttachTimeline(CreateTimeline());
     }
 
     private void StartTimelineAutomationWorker()
@@ -772,6 +784,9 @@ internal sealed partial class WebShellController
         }
 
         PrepareTimelinePlayback();
+        // A streamed clip can miss its first block if the prefetch worker is
+        // still filling the cache. Wait briefly so Play never starts silent.
+        _timeline.WaitForStreamingReady(_timeline.PlayheadSample, 100);
         _timeline.Play();
         SyncTimelineVst3Transport(reset: _timeline.PlayheadSample == 0);
         PublishTimeline(false);

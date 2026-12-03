@@ -718,6 +718,8 @@ button.recorder-path:hover { color: var(--cyan); text-decoration: underline; }
 }
 .settings-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .settings-section-head .eyebrow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-subhead { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.settings-subhead .eyebrow { color: var(--text-2); }
 .settings-summary { min-width: 0; max-width: 50%; overflow: hidden; color: var(--text-3); font: 10px Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
 .diagnostics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 18px; margin: 12px 0 2px; }
 .diagnostics-grid > div { min-width: 0; }

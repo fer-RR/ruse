@@ -81,9 +81,10 @@ measurement plan.
 - Pressing Play after the end starts the timeline over from zero. Loop ranges,
   the metronome, and recording modes keep the transport running past the last
   clip.
-- Space toggles the timeline transport even when a timeline toolbar button has
-  focus. Text fields and checkbox/switch controls keep their normal Space
-  behavior.
+- Space toggles the timeline transport from the canvas or the transport buttons.
+  Other buttons, links and checkboxes keep their normal Space behavior.
+- Audio settings now group manual controls under Processing, Output buffer and
+  Render queue, and the exclusive safety margin sits next to Exclusive output.
 
 ## Hybrid disk streaming
 
@@ -94,6 +95,11 @@ measurement plan.
   bounded in-memory block cache. The audio callback never touches disk; a live
   miss renders silence for that block, while the UI prefetches upcoming clips
   and loop points. Offline bounce and consolidation wait for blocks instead.
+- The PCM cache is capped at 2 GB. Cache handles and blocks are released when
+  no live or undo/redo clip still references a source, and project loading now
+  stages the timeline decode before replacing the current graph, so a memory or
+  disk failure leaves the current session intact. Play waits briefly for the
+  first streamed block instead of starting with a silent block.
 - Short clips stay fully in memory. Clips with pitch or clip-pitch automation
   keep the full decode, and normalize/reverse/stretch rehydrate a streamed clip
   before editing it.

@@ -579,6 +579,11 @@ public sealed partial class TimelineService : IDisposable
         _streamStore.Register(streamed.CachePath, streamed.FrameCount);
         _streamStore.Prefetch(streamed.CachePath, 0);
         _streamStore.WaitForBlock(streamed.CachePath, 0, 100);
+        lock (_gate)
+        {
+            RetainStreamedCacheLocked();
+        }
+
         return true;
     }
 
@@ -1696,6 +1701,7 @@ public sealed partial class TimelineService : IDisposable
             _project.Tracks.RemoveAll(track => string.Equals(track.Id, trackId, StringComparison.Ordinal));
             _trackSnapshot = _tracks.Values.ToArray();
             PublishRenderState();
+            RetainStreamedCacheLocked();
             return true;
         }
     }
@@ -1960,6 +1966,7 @@ public sealed partial class TimelineService : IDisposable
             playback.Track.Clips.RemoveAll(clip => string.Equals(clip.Id, clipId, StringComparison.Ordinal));
             playback.RefreshClips();
             playback.RefreshAutomation();
+            RetainStreamedCacheLocked();
             return true;
         }
     }
@@ -2278,6 +2285,41 @@ public sealed partial class TimelineService : IDisposable
         _historyArrays.Clear();
         _historyArrayBytes = 0;
         _historyMetadataBytes = 0;
+        RetainStreamedCacheLocked();
+    }
+
+    /// <summary>
+    /// Releases streamed cache state that is no longer referenced by the live
+    /// project or an undo/redo step. Caller must hold <see cref="_gate"/>.
+    /// </summary>
+    private void RetainStreamedCacheLocked()
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        AddStreamedPaths(_project, paths);
+        foreach (var snapshot in _undoHistory) AddStreamedPaths(snapshot.Project, paths);
+        foreach (var snapshot in _redoHistory) AddStreamedPaths(snapshot.Project, paths);
+        _streamStore.RetainOnly(paths);
+        StreamingAudioCache.TrimToLimit(paths);
+    }
+
+    private static void AddStreamedPaths(TimelineProject? project, HashSet<string> paths)
+    {
+        if (project?.Tracks == null)
+        {
+            return;
+        }
+
+        foreach (var track in project.Tracks)
+        {
+            if (track?.Clips == null) continue;
+            foreach (var clip in track.Clips)
+            {
+                if (clip?.StreamedAudio is { } streamed)
+                {
+                    paths.Add(streamed.CachePath);
+                }
+            }
+        }
     }
 
     private HistorySnapshot CreateSnapshot(TimelineProject project)
@@ -2314,6 +2356,7 @@ public sealed partial class TimelineService : IDisposable
 
         if (removed)
         {
+            RetainStreamedCacheLocked();
             try
             {
                 HistoryTrimmed?.Invoke();

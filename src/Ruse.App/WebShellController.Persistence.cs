@@ -522,10 +522,39 @@ internal sealed partial class WebShellController
             }
         }
 
+        TimelineService? stagedTimeline = null;
+        if (!insert && preset.Timeline != null)
+        {
+            // Decode and validate the timeline before clearing the current
+            // graph. A late memory/disk failure must not leave an empty canvas.
+            stagedTimeline = CreateTimeline();
+            try
+            {
+                stagedTimeline.LoadProject(preset.Timeline);
+            }
+            catch (InvalidOperationException ex) when (
+                ex.Message.Contains("decoded audio memory", StringComparison.Ordinal))
+            {
+                stagedTimeline.Dispose();
+                ShowError(ex.Message);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                stagedTimeline.Dispose();
+                ShowError("Could not load the timeline: " + ex.Message);
+                return false;
+            }
+        }
+
         if (!insert)
         {
             ClearGraph();
             _graph.AutoRun = autoRun;
+            if (stagedTimeline != null)
+            {
+                AttachTimeline(stagedTimeline);
+            }
         }
 
         if (!insert)
@@ -976,24 +1005,26 @@ internal sealed partial class WebShellController
 
         if (!insert && preset.Timeline != null)
         {
-            EnsureTimeline();
-            RemapPresetTimelineNodeIds(preset.Timeline, restoredModifierIds);
-            long audioBudget = TimelineAudioBudgetBytes();
-            _timeline!.DecodedAudioBudgetBytes = audioBudget;
-            try
+            if (_timeline == null)
             {
-                _timeline.LoadProject(preset.Timeline);
+                EnsureTimeline();
             }
-            catch (InvalidOperationException ex) when (
-                ex.Message.Contains("decoded audio memory", StringComparison.Ordinal))
+
+            var timeline = _timeline;
+            if (timeline == null)
             {
-                ShowError(ex.Message);
+                ShowError("The timeline service could not be created.");
                 return false;
+            }
+
+            if (stagedTimeline != null)
+            {
+                RemapPresetTimelineNodeIds(stagedTimeline.Project, restoredModifierIds);
             }
 
             PruneGeneratedTimelineFiles();
             var claimedSources = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var track in _timeline.Project.Tracks)
+            foreach (var track in timeline.Project.Tracks)
             {
                 NodeEntry? match = null;
                 if (string.IsNullOrWhiteSpace(track.GeneratorNodeId) &&
@@ -1019,7 +1050,7 @@ internal sealed partial class WebShellController
                 }
 
                 bool repaired = !string.Equals(track.SourceNodeId, match.Id, StringComparison.Ordinal);
-                _timeline.AttachSource(track.Id, sourceNode);
+                timeline.AttachSource(track.Id, sourceNode);
                 track.SourceNodeId = match.Id;
                 claimedSources.Add(match.Id);
                 if (repaired)

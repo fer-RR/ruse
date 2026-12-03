@@ -89,6 +89,9 @@ export default function AudioEngineSettings({ settings, onChange }: {
         checked={settings.exclusiveOutput === true}
         onChange={value => onChange({ ...settings, exclusiveOutput: value })}
       />
+      {settings.exclusiveOutput === true && (
+        <label className="setting-row"><span><strong>{t('Exclusive safety margin')}</strong><small>{t('Extra buffer above two device periods in exclusive mode (0-10 ms). Zero is the lowest latency and the least tolerant of scheduling delays.')}</small></span><NumberField value={settings.exclusiveSafetyMarginMs ?? 2} min={0} max={10} step={1} onChange={value => onChange({ ...settings, exclusiveSafetyMarginMs: value })} ariaLabel={t('Exclusive safety margin')} /></label>
+      )}
       <p className="settings-note settings-note-stack">
         {t('Exclusive access overrides Windows low-latency shared output while active. Shared low-latency output is used only when exclusive access is off or unavailable.')}
       </p>
@@ -117,6 +120,7 @@ export default function AudioEngineSettings({ settings, onChange }: {
         <p className="settings-note">{t('These controls are fixed by Automatic. Turn it off to edit them.')}</p>
       )}
 
+      <div className="settings-section-head settings-subhead"><span className="eyebrow">{t('Processing')}</span></div>
       <label className="setting-row">
         <span><strong>{t('Processing block')}</strong><small>{lowLatencyEffective ? t('Direct low-latency mode forces 2.5 ms.') : t('Audio processed per graph tick. Smaller values reduce latency and increase CPU load.')}</small></span>
         <select disabled={audioAuto || lowLatencyEffective} value={blockTargetMs} onChange={event => onChange({ ...settings, audioBlockSizeMs: Number(event.target.value) })}>
@@ -128,6 +132,7 @@ export default function AudioEngineSettings({ settings, onChange }: {
         </select>
       </label>
 
+      <div className="settings-section-head settings-subhead"><span className="eyebrow">{t('Output buffer')}</span></div>
       {lowLatencyEffective ? (
         <div className="setting-row">
           <span><strong>{t('Output buffer target')}</strong><small>{t('Direct low-latency mode sends the graph straight to the device, so the output pump buffer is bypassed; the engine queue and device period still apply.')}</small></span>
@@ -147,12 +152,10 @@ export default function AudioEngineSettings({ settings, onChange }: {
           {!audioAuto && bufferValue === 'manual' && (
             <label className="setting-row"><span><strong>{t('Manual output buffer target')}</strong><small>{t('Target in milliseconds (2-40 ms).')}</small></span><NumberField value={settings.outputBufferManualMs ?? 10} min={2} max={40} step={1} onChange={value => onChange({ ...settings, outputBufferManualMs: value })} ariaLabel={t('Manual output buffer target')} /></label>
           )}
-          {settings.exclusiveOutput === true && (
-            <label className="setting-row"><span><strong>{t('Exclusive safety margin')}</strong><small>{t('Extra buffer above two device periods in exclusive mode (0-10 ms). Zero is the lowest latency and the least tolerant of scheduling delays.')}</small></span><NumberField value={settings.exclusiveSafetyMarginMs ?? 2} min={0} max={10} step={1} onChange={value => onChange({ ...settings, exclusiveSafetyMarginMs: value })} ariaLabel={t('Exclusive safety margin')} /></label>
-          )}
         </>
       )}
 
+      <div className="settings-section-head settings-subhead"><span className="eyebrow">{t('Render queue')}</span></div>
       <label className="setting-row">
         <span><strong>{t('Render queue target')}</strong><small>{t('Audio queued between graph rendering and the output pump. 2 processing blocks uses twice the block duration; Manual uses the value below.')}</small></span>
         <select disabled={audioAuto} value={cushionValue} onChange={event => onChange({ ...settings, engineCushionMode: event.target.value })}>

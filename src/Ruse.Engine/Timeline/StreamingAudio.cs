@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -22,6 +23,9 @@ internal static class StreamingAudioCache
 
     /// <summary>Clips longer than this are cached on disk instead of held in RAM.</summary>
     public static int StreamingThresholdFrames { get; set; } = 48_000 * 30;
+
+    /// <summary>Best-effort cap for the shared PCM cache.</summary>
+    public static long MaxCacheBytes { get; set; } = 2L * 1024 * 1024 * 1024;
 
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("RUSEPCM1");
     private const int Version = 1;
@@ -287,6 +291,51 @@ internal static class StreamingAudioCache
         {
         }
     }
+
+    /// <summary>Deletes the oldest unreferenced cache files over the cap.</summary>
+    public static void TrimToLimit(IReadOnlyCollection<string> keepPaths)
+    {
+        try
+        {
+            string root = Root;
+            if (!Directory.Exists(root))
+            {
+                return;
+            }
+
+            var keep = new HashSet<string>(keepPaths, StringComparer.OrdinalIgnoreCase);
+            var files = new DirectoryInfo(root).GetFiles("*.pcm")
+                .OrderBy(file => file.LastWriteTimeUtc)
+                .ToArray();
+            long total = 0;
+            for (int i = 0; i < files.Length; i++) total += files[i].Length;
+            if (total <= MaxCacheBytes)
+            {
+                return;
+            }
+
+            for (int i = 0; i < files.Length && total > MaxCacheBytes; i++)
+            {
+                var file = files[i];
+                if (keep.Contains(file.FullName))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    file.Delete();
+                    total -= file.Length;
+                }
+                catch
+                {
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
 }
 
 /// <summary>
@@ -303,6 +352,7 @@ internal sealed class StreamingAudioStore : IDisposable
     private readonly Dictionary<(string Path, int Block), float[]> _blocks = new();
     private readonly Queue<(string Path, int Block)> _blockOrder = new();
     private readonly Dictionary<string, int> _frames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _refCounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, FileStream> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<(string Path, int Block)> _queue = new();
     private readonly HashSet<(string Path, int Block)> _pending = new();
@@ -325,7 +375,90 @@ internal sealed class StreamingAudioStore : IDisposable
     {
         lock (_gate)
         {
+            _refCounts[cachePath] = _refCounts.TryGetValue(cachePath, out int count)
+                ? count + 1
+                : 1;
             _frames[cachePath] = frameCount;
+        }
+    }
+
+    /// <summary>
+    /// Drops state for cache files no longer referenced by the live project or
+    /// its undo/redo history. Reconciles refcounts because split/duplicate
+    /// clones share a StreamedClipInfo without going through Register.
+    /// </summary>
+    public void RetainOnly(IReadOnlyCollection<string> cachePaths)
+    {
+        var keep = new HashSet<string>(cachePaths, StringComparer.OrdinalIgnoreCase);
+        var released = new List<string>();
+        lock (_gate)
+        {
+            foreach (string path in _refCounts.Keys.ToArray())
+            {
+                if (keep.Contains(path))
+                {
+                    _refCounts[path] = 1;
+                    continue;
+                }
+
+                _refCounts.Remove(path);
+                _frames.Remove(path);
+                released.Add(path);
+                RemovePathStateLocked(path);
+            }
+        }
+
+        for (int i = 0; i < released.Count; i++)
+        {
+            CloseFile(released[i]);
+        }
+    }
+
+    private void RemovePathStateLocked(string cachePath)
+    {
+        foreach (var key in _blocks.Keys.Where(key =>
+            string.Equals(key.Path, cachePath, StringComparison.OrdinalIgnoreCase)).ToArray())
+        {
+            _blocks.Remove(key);
+        }
+
+        if (_blockOrder.Count > 0)
+        {
+            var order = _blockOrder.Where(key =>
+                !string.Equals(key.Path, cachePath, StringComparison.OrdinalIgnoreCase)).ToArray();
+            _blockOrder.Clear();
+            for (int i = 0; i < order.Length; i++) _blockOrder.Enqueue(order[i]);
+        }
+
+        if (_queue.Count > 0)
+        {
+            var queued = _queue.Where(key =>
+                !string.Equals(key.Path, cachePath, StringComparison.OrdinalIgnoreCase)).ToArray();
+            _queue.Clear();
+            for (int i = 0; i < queued.Length; i++) _queue.Enqueue(queued[i]);
+        }
+
+        _pending.RemoveWhere(key =>
+            string.Equals(key.Path, cachePath, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void CloseFile(string cachePath)
+    {
+        FileStream? stream = null;
+        lock (_fileGate)
+        {
+            if (_files.Remove(cachePath, out var existing))
+            {
+                stream = existing;
+            }
+        }
+
+        try
+        {
+            stream?.Dispose();
+        }
+        catch
+        {
         }
     }
 
@@ -432,6 +565,7 @@ internal sealed class StreamingAudioStore : IDisposable
             _queue.Clear();
             _pending.Clear();
             _frames.Clear();
+            _refCounts.Clear();
         }
 
         FileStream[] files;
@@ -622,6 +756,7 @@ internal sealed class StreamingAudioStore : IDisposable
             _queue.Clear();
             _pending.Clear();
             _frames.Clear();
+            _refCounts.Clear();
         }
 
         _wake.Dispose();
