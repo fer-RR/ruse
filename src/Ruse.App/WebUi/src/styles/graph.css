@@ -736,7 +736,8 @@ button.recorder-path:hover { color: var(--cyan); text-decoration: underline; }
 .setting-row > span { min-width: 0; }
 .setting-row strong { display: block; margin-bottom: 3px; overflow-wrap: anywhere; font-size: 12px; font-weight: 550; }
 .setting-row small { display: block; color: var(--text-3); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
-.setting-row select { min-width: 120px; }
+.setting-row select { min-width: 120px; flex: 0 0 auto; margin-left: auto; }
+.setting-row > .number-field { margin-left: auto; }
 .setting-row.theme-picker { align-items: flex-start; }
 .theme-grid { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .theme-choice { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 30px; padding: 0 9px; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--inset); color: var(--text-2); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
