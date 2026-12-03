@@ -246,6 +246,7 @@ internal sealed partial class WebShellController : IDisposable
         PostStartupProgress(0.4, "Scanning audio devices");
         RefreshCatalog();
         RegisterDeviceNotifications();
+        StartAppSessionWatcher();
         PostStartupProgress(0.62, "Restoring session");
         if (App.LiveDemoMode)
         {
@@ -270,6 +271,9 @@ internal sealed partial class WebShellController : IDisposable
         {
             TryLoadSession();
         }
+
+        RefreshApplicationProcessMonitors();
+        EnsureApplicationProcessWatch();
 
         PostStartupProgress(0.82, "Starting MIDI");
         InitializeMidi();
@@ -1538,6 +1542,7 @@ internal sealed partial class WebShellController : IDisposable
         _telemetryTimer.Stop();
         StopNoiseCalibration();
         _appsTimer.Stop();
+        StopApplicationProcessTracking();
         _devicesTimer.Stop();
         _midiDeviceTimer.Stop();
         foreach (var entry in _nodes.Values)

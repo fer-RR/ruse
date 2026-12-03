@@ -563,11 +563,11 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
               <ToggleSetting label={t('Close to tray')} description={t('Hide Ruse in the notification area when the window is closed; audio keeps routing.')} checked={settings.minimizeToTray} onChange={value => onChange({ ...settings, minimizeToTray: value })} />
               <ToggleSetting label={t('Minimize to tray')} description={t('Hide the window instead of minimizing it to the taskbar.')} checked={settings.minimizeToTrayOnMinimize} onChange={value => onChange({ ...settings, minimizeToTrayOnMinimize: value })} />
               <ToggleSetting label={t('Start minimized to tray')} description={t('Open Ruse hidden in the notification area. Useful with Start with Windows.')} checked={settings.startMinimized} onChange={value => onChange({ ...settings, startMinimized: value })} />
-              <ToggleSetting label={t('Reattach apps when they play')} description={t('When an app source restarts, reconnect it to its existing route automatically.')} checked={settings.followPlayingApps} onChange={value => onChange({ ...settings, followPlayingApps: value })} />
+              <ToggleSetting label={t('Keep app sources connected')} description={t('Reconnect existing app sources automatically when their process restarts. This also enables Auto-add and more frequent app scans.')} checked={settings.followPlayingApps} onChange={value => onChange({ ...settings, followPlayingApps: value })} />
               <ToggleSetting label={t('Restore removed app routes')} description={t('When you add an app again, reconnect the cables it used before you removed it. The effect chain and output must still exist.')} checked={settings.restoreAppRoutes} onChange={value => onChange({ ...settings, restoreAppRoutes: value })} />
               <label className="setting-row"><span><strong>{t('Auto-add new apps to')}</strong><small>{t('Add a source and connect it to this output when an app starts playing.')}</small></span><select disabled={!settings.followPlayingApps} value={settings.followOutputId} onChange={event => onChange({ ...settings, followOutputId: event.target.value })}><option value="">{t('Do not auto-add')}</option>{outputs.map(output => <option key={output.id} value={output.id}>{output.name}</option>)}</select></label>
               {!settings.followPlayingApps && (
-                <p className="settings-note">{t('Turn on Reattach apps when they play to enable Auto-add new apps.')}</p>
+                <p className="settings-note">{t('Turn on Keep app sources connected to enable Auto-add new apps.')}</p>
               )}
             </SettingsSection>
 

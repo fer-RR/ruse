@@ -179,6 +179,7 @@ internal sealed partial class WebShellController
                             ApplyDeviceCatalog(snapshot);
                         }
 
+                        _appSessionWatcher?.RequestRefresh();
                         bool recovered = RecoverOutputDevices();
                         Post("catalog", _catalog);
                         InvalidateActiveEndpointCache();
@@ -596,9 +597,10 @@ internal sealed partial class WebShellController
         bool appsChanged = !string.Equals(nextSignature, _lastAppsSignature, StringComparison.Ordinal);
         _lastAppsSignature = nextSignature;
 
-        bool reattached = _settings.FollowPlayingApps && ReattachPlayingApps();
+        bool reattached = ReattachPlayingApps();
         bool autoAdded = _settings.FollowPlayingApps && AutoAddPlayingApps();
         bool endpointsChanged = RefreshSourceEndpoints();
+        RefreshApplicationProcessMonitors();
         bool changed = appsChanged || reattached || autoAdded || endpointsChanged;
         if (endpointsChanged || reattached || autoAdded)
         {
@@ -647,8 +649,12 @@ internal sealed partial class WebShellController
             }
 
             uint processId = processIds.First();
+            RemoveApplicationProcessMonitor(entry.Id);
             entry.Source.RetargetApplication(processId, group.Key);
             _graph.EnsureRunning(entry.Source);
+            TrackApplicationProcess(entry, processId);
+            UpdateSourceEndpoint(entry);
+            StopApplicationProcessWatch(group.Key);
             AppLog.Info($"Reattached '{entry.Title}' to process {processId}.");
             SetStatus($"{entry.Title}: reconnected to the playing app.");
             changed = true;

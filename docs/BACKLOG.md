@@ -2,6 +2,32 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Application capture recovery — 2026-12-03
+
+- [x] Subscribe to `AudioSessionManager.OnSessionCreated` on every active
+  render endpoint from one long-lived watcher thread. New audio sessions
+  retarget matching app sources immediately instead of waiting for the 750 ms /
+  4 s catalog scan.
+- [x] Watch `Process.Exited` for each application source. After a PID exits,
+  poll process names at 200 ms for 30 s only; stop on replacement, retarget, or
+  timeout so a closed app does not cause an indefinite background scan.
+- [x] Reattach existing app sources regardless of `FollowPlayingApps`; that
+  setting now only controls auto-adding new apps.
+- [x] Resolve a missing saved `ProcessName` from a live PID when the session is
+  restored.
+- [x] Regression checks for keeping a live PID, finding a replacement, ignoring
+  a missing process, and reading the current process identity.
+- [ ] Decide whether to keep a saved application source whose process is not
+  running when the session loads. Today it is skipped, so only auto-add can
+  recreate it later instead of reconnecting the existing route. Keeping it
+  faulted would need an explicit idle visual state.
+- [ ] Add a short capture pre-roll ring so an app that starts playing before its
+  session event is processed cannot lose the first few milliseconds. A replay
+  of pre-roll in a live monitor path needs a latency decision first.
+- [ ] Consider an elevated-only `Win32_ProcessStartTrace` path for instant
+  process-start notification; the API requires administrator rights, so it
+  cannot be the default for a normal-user app.
+
 ## Timeline + MIDI audit — 2026-12-02
 
 - [x] MIDI clock tempo updates no longer create an undo snapshot every

@@ -1350,6 +1350,7 @@ internal sealed partial class WebShellController
         UpdateSourceEndpoint(entry);
         source.Faulted += (node, reason) => _window.Dispatcher.BeginInvoke(new Action(() =>
             OnNodeFault(entry.Id, $"Capture '{node.Title}' stopped: {reason}")));
+        OnApplicationSourceRegistered(entry);
         return entry;
     }
 
@@ -1767,6 +1768,12 @@ internal sealed partial class WebShellController
 
         entry.Subtitle = entry.Kind == "source" ? "Capture stopped" : "Disconnected";
         ShowError(reason, null, "Retry routing", "retry-routing");
+        if (entry.Source is { Kind: SourceKind.Application } source &&
+            !string.IsNullOrWhiteSpace(source.ProcessName))
+        {
+            RestartApplicationProcessWatch(source.ProcessName);
+        }
+
         PublishGraph();
         if (_running && !_graph.Outputs.Any(output => output.IsRunning))
         {
@@ -3205,6 +3212,7 @@ internal sealed partial class WebShellController
         }
 
         _nodes.Remove(id);
+        RemoveApplicationProcessMonitor(id);
         _generatorSources.TryRemove(id, out _);
         _modifierNodes.TryRemove(id, out _);
         _timelineInstruments.TryRemove(id, out _);
@@ -3307,6 +3315,7 @@ internal sealed partial class WebShellController
         _graph.Dispose();
         _graph = new AudioGraph { AutoRun = false };
         _nodes.Clear();
+        ClearApplicationProcessTracking();
         _generatorSources.Clear();
         _modifierNodes.Clear();
         _timelineInstruments.Clear();
@@ -3492,6 +3501,8 @@ internal sealed partial class WebShellController
             AutoEnableNativeRoutes();
             ActivateNativeRoutes();
             _graph.StartEngine();
+            RefreshApplicationProcessMonitors();
+            EnsureApplicationProcessWatch();
             _running = _graph.AutoRun;
             SetAudioPriorityBoost(_running);
             int outputCount = _graph.Outputs.Count;

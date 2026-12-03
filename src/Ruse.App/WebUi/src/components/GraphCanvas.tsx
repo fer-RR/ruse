@@ -110,6 +110,8 @@ export default function GraphCanvas({
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(() => new Set());
   const [zoom, setZoom] = useState(1);
   const graphSeen = useRef(false);
+  const fitGraphRef = useRef(onFitGraph);
+  fitGraphRef.current = onFitGraph;
   const pendingNodeChanges = useRef<NodeChange<RuseFlowNode>[]>([]);
   const pendingNodeFrame = useRef(0);
   const settingsRef = useRef(settings);
@@ -230,14 +232,6 @@ export default function GraphCanvas({
 
     if (!frameEditing.current) onFramesChange(graph.frames ?? []);
 
-    if (!wasSeen && graph.version > 0) {
-      graphSeen.current = true;
-      if (graph.nodes.length > 0) {
-        const timer = window.setTimeout(() => flow.fitView({ padding: 0.18 }), 60);
-        return () => window.clearTimeout(timer);
-      }
-    }
-
     if (wasSeen) {
       requestAnimationFrame(() => {
         const next = flow.getViewport();
@@ -251,6 +245,33 @@ export default function GraphCanvas({
     // Node gain/mute/color deltas update the flow store directly. Only a
     // structural graph revision needs the full node remap.
   }, [graph.version, onFramesChange, flow, frameEditing, zCounter]);
+
+  // Fit the first real graph. A restored session can arrive after an empty
+  // startup snapshot, and React Flow may not have measured the nodes yet when
+  // the first snapshot arrives, so retry once after the viewport settles.
+  useEffect(() => {
+    if (graphSeen.current || graph.nodes.length === 0 || nodes.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+    const fit = () => {
+      if (!cancelled) {
+        fitGraphRef.current();
+      }
+    };
+    const first = window.setTimeout(fit, 250);
+    const settle = window.setTimeout(() => {
+      fit();
+      graphSeen.current = true;
+    }, 1200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(first);
+      window.clearTimeout(settle);
+    };
+  }, [graph.version, graph.nodes.length, nodes.length]);
 
   useEffect(() => {
     updateGraphNodes(current => {

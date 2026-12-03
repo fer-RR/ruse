@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
@@ -358,6 +359,25 @@ internal sealed partial class WebShellController
         retarget.RetargetApplication(222, "testapp");
         run.Check("app retarget", retarget.ProcessId == 222 && retarget.ProcessName == "testapp");
         retarget.Dispose();
+
+        bool keepsLiveApp = !ApplicationProcessResolver.CanRetarget(
+            111, 222, pid => pid == 111);
+        bool acceptsReplacementApp = ApplicationProcessResolver.CanRetarget(
+            111, 222, _ => false);
+        bool ignoresSameApp = !ApplicationProcessResolver.CanRetarget(
+            111, 111, _ => false);
+        bool ignoresMissingReplacement = !ApplicationProcessResolver.CanRetarget(
+            null, 0, _ => false);
+        run.Check("app process resolver keeps live pid", keepsLiveApp);
+        run.Check("app process resolver finds replacement", acceptsReplacementApp);
+        run.Check("app process resolver ignores same pid", ignoresSameApp);
+        run.Check("app process resolver ignores missing process", ignoresMissingReplacement);
+        run.Check("app process resolver sees own process",
+            ApplicationProcessResolver.IsAlive((uint)Environment.ProcessId) &&
+            string.Equals(
+                ApplicationProcessResolver.GetProcessName((uint)Environment.ProcessId),
+                Process.GetCurrentProcess().ProcessName,
+                StringComparison.OrdinalIgnoreCase));
     
         run.Check("speech model catalog", TranscriptionModels.All.Count >= 8 &&
                                       TranscriptionModels.Find(TranscriptionModels.DefaultId) != null &&
