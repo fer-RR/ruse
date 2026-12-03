@@ -163,44 +163,52 @@ public sealed class FormatConverter
         }
 
         int maxFrames = (int)Math.Ceiling(srcFrames / _ratio) + Taps + 8;
-        destination.EnsureCapacity(startCount + maxFrames * TargetChannels);
+        int originalCount = destination.Count;
         CollectionsMarshal.SetCount(destination, startCount + maxFrames * TargetChannels);
         Span<float> output = CollectionsMarshal.AsSpan(destination);
         int write = startCount;
         int inputFrame = 0;
-        while (inputFrame < srcFrames)
+        try
         {
-            int chunkFrames = Math.Min(MaxInputFrames, srcFrames - inputFrame);
-            AppendHistory(source.Slice(inputFrame * _srcChannels, chunkFrames * _srcChannels), chunkFrames);
-            while (_position + Center < _historyFrames && write + 1 < output.Length)
+            while (inputFrame < srcFrames)
             {
-                int baseFrame = (int)Math.Floor(_position) - Center;
-                double fraction = _position - Math.Floor(_position);
-                int phase = (int)(fraction * Phases + 0.5);
-                if (phase >= Phases)
+                int chunkFrames = Math.Min(MaxInputFrames, srcFrames - inputFrame);
+                AppendHistory(source.Slice(inputFrame * _srcChannels, chunkFrames * _srcChannels), chunkFrames);
+                while (_position + Center < _historyFrames && write + 1 < output.Length)
                 {
-                    phase = 0;
-                    baseFrame++;
+                    int baseFrame = (int)Math.Floor(_position) - Center;
+                    double fraction = _position - Math.Floor(_position);
+                    int phase = (int)(fraction * Phases + 0.5);
+                    if (phase >= Phases)
+                    {
+                        phase = 0;
+                        baseFrame++;
+                    }
+
+                    int coefficient = phase * Taps;
+                    float left = 0f, right = 0f;
+                    int sampleIndex = baseFrame * TargetChannels;
+                    for (int k = 0; k < Taps; k++)
+                    {
+                        float h = _coefficients[coefficient + k];
+                        left += _history[sampleIndex] * h;
+                        right += _history[sampleIndex + 1] * h;
+                        sampleIndex += TargetChannels;
+                    }
+
+                    output[write++] = left;
+                    output[write++] = right;
+                    _position += _ratio;
                 }
 
-                int coefficient = phase * Taps;
-                float left = 0f, right = 0f;
-                int sampleIndex = baseFrame * TargetChannels;
-                for (int k = 0; k < Taps; k++)
-                {
-                    float h = _coefficients[coefficient + k];
-                    left += _history[sampleIndex] * h;
-                    right += _history[sampleIndex + 1] * h;
-                    sampleIndex += TargetChannels;
-                }
-
-                output[write++] = left;
-                output[write++] = right;
-                _position += _ratio;
+                DropConsumedHistory();
+                inputFrame += chunkFrames;
             }
-
-            DropConsumedHistory();
-            inputFrame += chunkFrames;
+        }
+        catch
+        {
+            CollectionsMarshal.SetCount(destination, originalCount);
+            throw;
         }
 
         CollectionsMarshal.SetCount(destination, write);
@@ -298,8 +306,19 @@ public sealed class FormatConverter
             {
                 return cached;
             }
+        }
 
-            float[] built = BuildCoefficients(key);
+        // Build outside the lock: a capture callback must not block behind a
+        // 64k-sample sinc table for another input. A duplicate build is
+        // harmless because the published array is immutable.
+        float[] built = BuildCoefficients(key);
+        lock (CoefficientCacheGate)
+        {
+            if (CoefficientCache.TryGetValue(key, out float[]? raced))
+            {
+                return raced;
+            }
+
             CoefficientCache[key] = built;
             return built;
         }

@@ -939,7 +939,11 @@ internal sealed partial class WebShellController
             bool muted = message.Kind == MidiInputKind.Note
                 ? !(entry.Source?.Muted ?? entry.Output?.Muted ?? false)
                 : NormalizeMidiValue(message) >= 0.5f;
-            ApplyNodeMute(entry.Id, muted, publish: true);
+            ApplyNodeMute(entry.Id, muted, publish: false);
+            lock (_midiParameterLock)
+            {
+                _midiNodeStateChanges.Add(entry.Id);
+            }
         }
     }
 
@@ -1091,6 +1095,7 @@ internal sealed partial class WebShellController
         lock (_midiParameterLock)
         {
             _midiParameterChanges.Clear();
+            _midiNodeStateChanges.Clear();
         }
     }
 

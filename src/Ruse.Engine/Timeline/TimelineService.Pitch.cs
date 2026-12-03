@@ -181,7 +181,6 @@ public sealed partial class TimelineService : IDisposable
             return;
         }
 
-        _streamStore.Register(streamed.CachePath, streamed.FrameCount);
         long clipEnd = clip.StartSample + clip.LengthSamples;
         long blockEnd = position + frames;
         long mixStart = Math.Max(position, clip.StartSample);

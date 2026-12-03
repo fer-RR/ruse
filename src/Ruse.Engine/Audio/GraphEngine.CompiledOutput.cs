@@ -38,9 +38,12 @@ internal sealed partial class GraphEngine : IDisposable
                 _mix = mix;
                 _temp = temp;
                 RefreshGroup();
-                _volumeGain = _groupMuted
+                _volumeGain = output.Muted || OutputNode.MasterMuted || _groupMuted
                     ? 0f
                     : output.Volume * OutputNode.MasterGain * _groupGain;
+                _soloGate = MixerGroupBus.AnyOutputSolo && !output.Solo && !_groupSolo
+                    ? 0f
+                    : 1f;
             }
 
             public void RefreshGroup()

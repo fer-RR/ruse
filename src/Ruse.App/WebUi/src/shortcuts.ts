@@ -44,6 +44,8 @@ const SPACE_OWNED_SELECTOR =
   'input[type="checkbox"], input[type="radio"], ' +
   '[role="checkbox"], [role="radio"], [role="switch"]';
 
+const TIMELINE_TRANSPORT_SELECTOR = '.timeline-transport';
+
 /** True when the keyboard focus is on a control that owns its own keys. */
 export function isInteractiveTarget(target: unknown): boolean {
   if (!target || typeof target !== 'object') return false;
@@ -60,14 +62,22 @@ export function isInteractiveTarget(target: unknown): boolean {
 }
 
 /**
- * Checkboxes, radios and switches own Space for their toggle. Everything
- * else, including buttons, yields it to the timeline transport.
+ * Checkboxes, radios and switches own Space for their toggle. Other
+ * interactive controls keep native Space activation too; only the transport
+ * buttons opt into the global timeline shortcut.
  */
 export function isSpaceOwnedByControl(target: unknown): boolean {
   if (!target || typeof target !== 'object') return false;
   const element = target as { closest?: (selector: string) => unknown };
   return typeof element.closest === 'function' &&
     element.closest(SPACE_OWNED_SELECTOR) != null;
+}
+
+export function isTimelineTransportTarget(target: unknown): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const element = target as { closest?: (selector: string) => unknown };
+  return typeof element.closest === 'function' &&
+    element.closest(TIMELINE_TRANSPORT_SELECTOR) != null;
 }
 
 export function hasOpenDialog(): boolean {

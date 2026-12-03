@@ -1055,13 +1055,13 @@ function TimelinePanel({
           <button className="icon-button compact timeline-close" onClick={onClose} title={t('Close timeline')} aria-label={t('Close timeline')}><X size={13} /></button>
         </div>
         <div className="timeline-actions">
-          <button className="icon-button compact" onClick={onPlay} disabled={state.playing} title={withShortcut(t('Play'), 'timelinePlay')} aria-label={t('Play')}>
+          <button className="icon-button compact timeline-transport" onClick={onPlay} disabled={state.playing} title={withShortcut(t('Play'), 'timelinePlay')} aria-label={t('Play')}>
             <Play size={13} fill="currentColor" />
           </button>
-          <button className="icon-button compact" onClick={onPause} disabled={!state.playing} title={withShortcut(t('Pause'), 'timelinePlay')} aria-label={t('Pause')}>
+          <button className="icon-button compact timeline-transport" onClick={onPause} disabled={!state.playing} title={withShortcut(t('Pause'), 'timelinePlay')} aria-label={t('Pause')}>
             <Pause size={13} fill="currentColor" />
           </button>
-          <button className="icon-button compact" onClick={onStop} disabled={!state.playing && currentPlayhead() <= 0} title={t('Stop')} aria-label={t('Stop')}>
+          <button className="icon-button compact timeline-transport" onClick={onStop} disabled={!state.playing && currentPlayhead() <= 0} title={t('Stop')} aria-label={t('Stop')}>
             <Square size={12} fill="currentColor" />
           </button>
           <label className="timeline-tempo">

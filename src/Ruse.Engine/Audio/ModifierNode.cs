@@ -51,12 +51,18 @@ public sealed class ModifierNode : IDisposable
     private volatile float _outputPeak;
     private long _outputPeakTick;
 
+    private volatile bool _meterOutput;
+
     /// <summary>
     /// True when this chain contains a VST3 processor. These nodes may generate
     /// audio without an upstream source, so telemetry must measure their own
     /// rendered output instead of only the hottest input.
     /// </summary>
-    public bool MeterOutput { get; private set; }
+    public bool MeterOutput
+    {
+        get => _meterOutput;
+        private set => _meterOutput = value;
+    }
 
     /// <summary>Linear peak of this chain's rendered output, held briefly.</summary>
     public float OutputLevel
@@ -74,7 +80,7 @@ public sealed class ModifierNode : IDisposable
     {
         float next = float.IsFinite(peak) ? Math.Clamp(peak, 0f, 4f) : 0f;
         float decay = blockFrames > 0
-            ? MathF.Pow(0.9f, Math.Max(1f, blockFrames / 480f))
+            ? MathF.Pow(0.9f, blockFrames / 480f)
             : 1f;
         _outputPeak = Math.Max(next, _outputPeak * decay);
         Interlocked.Exchange(ref _outputPeakTick, Environment.TickCount64);
@@ -293,7 +299,7 @@ public sealed class ModifierNode : IDisposable
     {
         for (int i = 0; i < _processors.Count; i++)
         {
-            if (_processors[i] is IVst3Processor)
+            if (ContainsVst3(_processors[i]))
             {
                 MeterOutput = true;
                 return;
@@ -302,6 +308,10 @@ public sealed class ModifierNode : IDisposable
 
         MeterOutput = false;
     }
+
+    private static bool ContainsVst3(IAudioProcessor processor) =>
+        processor is IVst3Processor ||
+        (processor is ChainProcessor chain && chain.Processors.Any(ContainsVst3));
 
     public IReadOnlyList<IAudioProcessor> Processors => _processors;
 

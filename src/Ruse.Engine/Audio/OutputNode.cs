@@ -7,7 +7,7 @@ namespace Ruse.App.Audio;
 public sealed partial class OutputNode : IDisposable
 {
     private MMDevice _device;
-    private WasapiPlayer? _wasapiOut;
+    private volatile WasapiPlayer? _wasapiOut;
     private OutputWaveBuffer? _buffer;
     private DirectGraphProvider? _directProvider;
     private float[] _directMix = Array.Empty<float>();
@@ -352,8 +352,8 @@ public sealed partial class OutputNode : IDisposable
         }
     }
 
-    private bool _lowLatency;
-    private bool _exclusiveStream;
+    private volatile bool _lowLatency;
+    private volatile bool _exclusiveStream;
 
     /// <summary>Routes (source + gain) feeding this output.</summary>
     public List<Route> Inputs { get; } = new();

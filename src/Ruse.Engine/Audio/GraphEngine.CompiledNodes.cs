@@ -597,25 +597,13 @@ internal sealed partial class GraphEngine : IDisposable
                     }
                 }
 
-                bool meterOutput = _modifier.MeterOutput;
                 bool finite = true;
-                float peak = 0f;
                 for (int s = 0; s < _block.Length; s++)
                 {
-                    float sample = _block[s];
-                    if (!float.IsFinite(sample))
+                    if (!float.IsFinite(_block[s]))
                     {
                         finite = false;
                         break;
-                    }
-
-                    if (meterOutput)
-                    {
-                        float absolute = sample < 0f ? -sample : sample;
-                        if (absolute > peak)
-                        {
-                            peak = absolute;
-                        }
                     }
                 }
 
@@ -655,12 +643,35 @@ internal sealed partial class GraphEngine : IDisposable
                     _modifier.UpdateMixerMeter(_block, _blockFrames);
                 }
 
-                if (meterOutput)
+                TapWorker?.Feed(_block);
+            }
+
+            /// <summary>Measures the post-gate block used by VST activity cables.</summary>
+            public void MeasureOutput()
+            {
+                if (!_modifier.MeterOutput)
                 {
-                    _modifier.UpdateOutputLevel(finite ? peak : 0f, _blockFrames);
+                    return;
                 }
 
-                TapWorker?.Feed(_block);
+                float peak = 0f;
+                for (int i = 0; i < _block.Length; i++)
+                {
+                    float sample = _block[i];
+                    if (!float.IsFinite(sample))
+                    {
+                        peak = 0f;
+                        break;
+                    }
+
+                    float absolute = sample < 0f ? -sample : sample;
+                    if (absolute > peak)
+                    {
+                        peak = absolute;
+                    }
+                }
+
+                _modifier.UpdateOutputLevel(peak, _blockFrames);
             }
 
             private void Add(ReadOnlySpan<float> source) => AddInto(_block, source);

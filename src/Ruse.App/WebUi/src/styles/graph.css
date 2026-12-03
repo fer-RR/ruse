@@ -138,9 +138,6 @@
 .react-flow__handle-left { left: -8px; }
 .react-flow__handle-right { right: -8px; }
 .app-shell.is-interacting .ruse-edge-flow { animation: none; }
-.app-shell.is-interacting .ruse-node { transition: none; }
-.app-shell.is-interacting .ruse-node.flowing { box-shadow: 0 5px 16px rgba(0, 0, 0, 0.25); }
-.app-shell.is-interacting .ruse-node.selected.flowing { box-shadow: 0 0 0 1px var(--accent), 0 5px 16px rgba(0, 0, 0, 0.25); }
 .app-shell.is-interacting .ruse-node.flowing::before { box-shadow: none; }
 .app-shell.is-interacting .ruse-node.flowing .node-icon { filter: none; }
 /* Drag frames repaint every node and cable. Drop wide shadows and edge

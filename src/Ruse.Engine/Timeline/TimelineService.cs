@@ -268,10 +268,20 @@ public sealed partial class TimelineService : IDisposable
                             }
                             else
                             {
+                                long remainingBudget = DecodedAudioBudgetBytes > 0
+                                    ? Math.Max(0, DecodedAudioBudgetBytes - decodedBytes)
+                                    : long.MaxValue;
                                 if (!StreamingAudioCache.TryPrepare(
                                         clip.SourcePath, out var samples, out var streamed,
-                                        out var peaks, out var prepareError))
+                                        out var peaks, out var prepareError,
+                                        maxDecodedBytes: remainingBudget))
                                 {
+                                    if (prepareError.Contains(
+                                            "memory budget", StringComparison.Ordinal))
+                                    {
+                                        throw new TimelineAudioBudgetException();
+                                    }
+
                                     throw new InvalidOperationException(prepareError);
                                 }
 
@@ -345,6 +355,9 @@ public sealed partial class TimelineService : IDisposable
         {
             _project = project;
             _tracks.Clear();
+            // Project load replaces every streamed clip; release the previous
+            // project's block cache, frame registrations and file handles.
+            _streamStore.Reset();
             foreach (var (track, audio) in loaded)
             {
                 var playback = new TrackPlayback(track);
@@ -362,6 +375,9 @@ public sealed partial class TimelineService : IDisposable
                     }
                 }
 
+                // The constructor cached the content end before the inferred
+                // lengths above were applied, so refresh the snapshot now.
+                playback.RefreshClips();
                 _tracks[track.Id] = playback;
             }
 
@@ -489,7 +505,10 @@ public sealed partial class TimelineService : IDisposable
         error = "";
         if (!StreamingAudioCache.TryPrepare(
                 path, out float[]? audio, out StreamedClipInfo? streamed,
-                out float[] peaks, out string prepareError))
+                out float[] peaks, out string prepareError,
+                maxDecodedBytes: DecodedAudioBudgetBytes > 0
+                    ? DecodedAudioBudgetBytes
+                    : long.MaxValue))
         {
             error = "Could not load the clip: " + prepareError;
             return false;
@@ -2936,6 +2955,14 @@ public sealed partial class TimelineService : IDisposable
 
                     long source = clip.SourceOffsetSamples +
                         (position - clip.StartSample);
+                    if (clip.Loop && source >= streamed.FrameCount)
+                    {
+                        long loopStart = Math.Clamp(
+                            clip.SourceOffsetSamples, 0, Math.Max(0, streamed.FrameCount - 1));
+                        long loopLength = Math.Max(1, streamed.FrameCount - loopStart);
+                        source = loopStart + ((source - loopStart) % loopLength);
+                    }
+
                     int block = (int)(Math.Clamp(
                         source, 0, Math.Max(0, streamed.FrameCount - 1)) /
                         StreamingAudioCache.BlockFrames);

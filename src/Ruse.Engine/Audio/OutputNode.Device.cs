@@ -9,40 +9,48 @@ public sealed partial class OutputNode : IDisposable
     {
         _exclusiveStream = false;
 
+        if (exclusive)
+        {
+            try
+            {
+                return Open(wantExclusive: true, raw: false);
+            }
+            catch (Exception ex)
+            {
+                Ruse.App.Diagnostics.AppLog.Warning(
+                    $"Output '{Title}': exclusive mode unavailable; using shared mode. {ex.Message}");
+            }
+
+            if (RawMode)
+            {
+                try
+                {
+                    return Open(wantExclusive: false, raw: true);
+                }
+                catch (Exception ex)
+                {
+                    Ruse.App.Diagnostics.AppLog.Warning(
+                        $"Output '{Title}': raw WASAPI is unavailable; using normal shared output. {ex.Message}");
+                }
+            }
+
+            return Open(wantExclusive: false, raw: false);
+        }
+
         if (RawMode)
         {
             try
             {
-                return Open(exclusive, raw: true);
+                return Open(wantExclusive: false, raw: true);
             }
             catch (Exception ex)
             {
                 Ruse.App.Diagnostics.AppLog.Warning(
                     $"Output '{Title}': raw WASAPI is unavailable; using normal output. {ex.Message}");
             }
-
-            try
-            {
-                return Open(exclusive, raw: false);
-            }
-            catch (Exception ex) when (exclusive)
-            {
-                Ruse.App.Diagnostics.AppLog.Warning(
-                    $"Output '{Title}': exclusive mode unavailable; using shared mode. {ex.Message}");
-                return Open(false, raw: false);
-            }
         }
 
-        try
-        {
-            return Open(exclusive, raw: false);
-        }
-        catch (Exception ex) when (exclusive)
-        {
-            Ruse.App.Diagnostics.AppLog.Warning(
-                $"Output '{Title}': exclusive mode unavailable; using shared mode. {ex.Message}");
-            return Open(false, raw: false);
-        }
+        return Open(wantExclusive: false, raw: false);
 
         WasapiPlayer Open(bool wantExclusive, bool raw)
         {
@@ -114,7 +122,7 @@ public sealed partial class OutputNode : IDisposable
                 // period the exclusive endpoint rejects, forcing an avoidable
                 // fallback to shared mode.
                 double deviceMs = client.MinimumDevicePeriod / 10_000.0;
-                return Math.Clamp((int)Math.Ceiling(deviceMs), 3, 10);
+                return Math.Max(3, (int)Math.Ceiling(deviceMs));
             }
 
             // IAudioClient3 is available from Windows 10 1607 onward. Avoid a

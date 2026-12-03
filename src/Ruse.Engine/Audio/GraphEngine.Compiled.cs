@@ -760,6 +760,8 @@ internal sealed partial class GraphEngine : IDisposable
                     }
                 }
 
+                Nodes[i].MeasureOutput();
+
                 var observer = modifier.MixObserver;
                 if (observer != null)
                 {

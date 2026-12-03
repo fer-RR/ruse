@@ -2342,15 +2342,17 @@ internal sealed partial class WebShellController
         }
 
         const long step = 128L * 1024 * 1024;
+        long half = Math.Max(0, available / 2);
+        long stepped = half / step * step;
         return Math.Clamp(
-            (available / 2) / step * step,
-            step,
+            stepped > 0 ? stepped : half,
+            16L * 1024 * 1024,
             16L * 1024 * 1024 * 1024);
     }
 
     private static long EstimateTimelineAudioBytes(TimelineProject? project)
     {
-        if (project == null)
+        if (project?.Tracks == null)
         {
             return 0;
         }
@@ -2361,22 +2363,40 @@ internal sealed partial class WebShellController
         var pitchedClips = new HashSet<string>(StringComparer.Ordinal);
         foreach (var track in project.Tracks)
         {
+            if (track?.Automation == null)
+            {
+                continue;
+            }
+
             foreach (var lane in track.Automation)
             {
-                if (lane.TargetNodeId.StartsWith(
+                if (lane?.TargetNodeId == null ||
+                    !lane.TargetNodeId.StartsWith(
                         TimelineService.ClipPitchAutomationPrefix, StringComparison.Ordinal))
                 {
-                    pitchedClips.Add(lane.TargetNodeId[
-                        TimelineService.ClipPitchAutomationPrefix.Length..]);
+                    continue;
                 }
+
+                pitchedClips.Add(lane.TargetNodeId[
+                    TimelineService.ClipPitchAutomationPrefix.Length..]);
             }
         }
 
         var paths = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         foreach (var track in project.Tracks)
         {
+            if (track?.Clips == null)
+            {
+                continue;
+            }
+
             foreach (var clip in track.Clips)
             {
+                if (clip == null)
+                {
+                    continue;
+                }
+
                 if (clip.Audio != null)
                 {
                     if (countedArrays.Add(clip.Audio))

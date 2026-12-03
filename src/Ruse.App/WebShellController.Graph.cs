@@ -2086,6 +2086,13 @@ internal sealed partial class WebShellController
     private void ApplyNodeMute(string id, bool muted, bool publish)
     {
         if (!_nodes.TryGetValue(id, out var entry)) return;
+        bool current = entry.Source?.Muted ?? entry.Output?.Muted ?? false;
+        if (current == muted)
+        {
+            if (publish) PublishNodeState(id);
+            return;
+        }
+
         if (entry.Source != null)
         {
             entry.Source.Muted = muted;
@@ -3517,7 +3524,7 @@ internal sealed partial class WebShellController
     private void WarnIfWindows10LowLatencySampleRate()
     {
         if (!_settings.LowLatencyWasapi ||
-            !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240) ||
+            !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) ||
             OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             _lastWindows10SampleRateWarning = "";
@@ -3528,7 +3535,7 @@ internal sealed partial class WebShellController
             .Where(output => output.IsRunning &&
                 !output.IsExclusiveActive &&
                 output.EndpointMixSampleRate > 0 &&
-                output.EndpointMixSampleRate != 48000)
+                output.EndpointMixSampleRate != AudioEngineConfig.SampleRate)
             .GroupBy(output => output.DeviceId, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToList();

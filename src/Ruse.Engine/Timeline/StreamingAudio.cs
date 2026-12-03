@@ -30,7 +30,7 @@ internal static class StreamingAudioCache
 
     public static bool TryPrepare(
         string path, out float[]? audio, out StreamedClipInfo? streamed,
-        out float[] peaks, out string error)
+        out float[] peaks, out string error, long maxDecodedBytes = long.MaxValue)
     {
         audio = null;
         streamed = null;
@@ -54,6 +54,12 @@ internal static class StreamingAudioCache
 
             if (estimatedFrames <= StreamingThresholdFrames)
             {
+                if (estimatedFrames * 2 * sizeof(float) > maxDecodedBytes)
+                {
+                    error = "The clip would exceed the safe memory budget for decoded audio.";
+                    return false;
+                }
+
                 audio = TimelineService.LoadClip(path);
                 peaks = TimelineService.ComputePeaks(audio);
                 return true;
@@ -78,7 +84,14 @@ internal static class StreamingAudioCache
             }
 
             // A cache write can fail on a full or read-only temp drive. Keep
-            // the audio usable by falling back to the in-memory path.
+            // the audio usable by falling back to the in-memory path, but only
+            // when the decoded clip still fits the remaining budget.
+            if (estimatedFrames * 2 * sizeof(float) > maxDecodedBytes)
+            {
+                error = "The clip would exceed the safe memory budget for decoded audio.";
+                return false;
+            }
+
             audio = TimelineService.LoadClip(path);
             peaks = TimelineService.ComputePeaks(audio);
             streamed = null;
@@ -286,6 +299,7 @@ internal sealed class StreamingAudioStore : IDisposable
     private const int MaxCachedBlocks = 1024;
 
     private readonly object _gate = new();
+    private readonly object _fileGate = new();
     private readonly Dictionary<(string Path, int Block), float[]> _blocks = new();
     private readonly Queue<(string Path, int Block)> _blockOrder = new();
     private readonly Dictionary<string, int> _frames = new(StringComparer.OrdinalIgnoreCase);
@@ -295,6 +309,7 @@ internal sealed class StreamingAudioStore : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private readonly Thread _worker;
     private volatile bool _stop;
+    private int _disposeRequested;
 
     public StreamingAudioStore()
     {
@@ -406,6 +421,38 @@ internal sealed class StreamingAudioStore : IDisposable
         _queue.Enqueue(key);
     }
 
+    public void Reset()
+    {
+        if (_stop) return;
+
+        lock (_gate)
+        {
+            _blocks.Clear();
+            _blockOrder.Clear();
+            _queue.Clear();
+            _pending.Clear();
+            _frames.Clear();
+        }
+
+        FileStream[] files;
+        lock (_fileGate)
+        {
+            files = _files.Values.ToArray();
+            _files.Clear();
+        }
+
+        for (int i = 0; i < files.Length; i++)
+        {
+            try
+            {
+                files[i].Dispose();
+            }
+            catch
+            {
+            }
+        }
+    }
+
     private void WorkerLoop()
     {
         while (!_stop)
@@ -423,7 +470,15 @@ internal sealed class StreamingAudioStore : IDisposable
 
             if (!hasWork)
             {
-                _wake.WaitOne(100);
+                try
+                {
+                    _wake.WaitOne(100);
+                }
+                catch (ObjectDisposedException)
+                {
+                    break;
+                }
+
                 continue;
             }
 
@@ -477,12 +532,18 @@ internal sealed class StreamingAudioStore : IDisposable
         int count = (int)Math.Min(StreamingAudioCache.BlockFrames, frames - startFrame);
         int byteCount = count * 2 * sizeof(float);
         long offset = StreamingAudioCache.HeaderBytes + startFrame * 2 * sizeof(float);
-        if (!_files.TryGetValue(cachePath, out var stream))
+        FileStream stream;
+        lock (_fileGate)
         {
-            stream = new FileStream(
-                cachePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                1 << 16, FileOptions.RandomAccess);
-            _files[cachePath] = stream;
+            if (!_files.TryGetValue(cachePath, out var existing))
+            {
+                existing = new FileStream(
+                    cachePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    1 << 16, FileOptions.RandomAccess);
+                _files[cachePath] = existing;
+            }
+
+            stream = existing;
         }
 
         var bytes = new byte[byteCount];
@@ -506,33 +567,61 @@ internal sealed class StreamingAudioStore : IDisposable
 
     public void Dispose()
     {
-        if (_stop)
+        if (Interlocked.Exchange(ref _disposeRequested, 1) != 0)
         {
             return;
         }
 
         _stop = true;
-        _wake.Set();
         try
         {
-            _worker.Join(1000);
+            _wake.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        bool joined;
+        try
+        {
+            joined = _worker.Join(4000);
         }
         catch
         {
+            joined = false;
+        }
+
+        // A stalled disk can outlive the join timeout. Leave the worker's
+        // handles and wake event alone in that case; disposing them from this
+        // thread would race the worker and can abort the process on exit.
+        if (!joined)
+        {
+            return;
+        }
+
+        lock (_fileGate)
+        {
+            foreach (var stream in _files.Values)
+            {
+                try
+                {
+                    stream.Dispose();
+                }
+                catch
+                {
+                }
+            }
+
+            _files.Clear();
         }
 
         lock (_gate)
         {
-            foreach (var stream in _files.Values)
-            {
-                stream.Dispose();
-            }
-
-            _files.Clear();
             _blocks.Clear();
             _blockOrder.Clear();
             _queue.Clear();
             _pending.Clear();
+            _frames.Clear();
         }
 
         _wake.Dispose();

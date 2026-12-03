@@ -12,7 +12,10 @@ import type { CanvasMenu, FrameRemoval, RecorderRemoval, RenamePrompt } from './
 import { chainLayout, nearestFreePosition } from './layout';
 import { handleGraphDrop } from './graphDrop';
 import { catalogKey } from './library';
-import { SHORTCUTS, hasOpenDialog, isSpaceOwnedByControl, shouldIgnoreShortcut } from './shortcuts';
+import {
+  SHORTCUTS, hasOpenDialog, isInteractiveTarget, isSpaceOwnedByControl,
+  isTimelineTransportTarget, shouldIgnoreShortcut,
+} from './shortcuts';
 import { ensureThemeStyles } from './themeStyles';
 import { getNodeTelemetry, publishTelemetry, setNodeTitles, useUiTelemetry } from './telemetry';
 import { setMotionMode, useReducedMotion } from './useReducedMotion';
@@ -668,7 +671,11 @@ export default function App() {
         }
         break;
       }
-      case 'graph': if (isGraphSnapshot(payload)) setGraph(payload as GraphSnapshot); break;
+      case 'graph':
+        // A full snapshot supersedes any parameter deltas queued behind a drag.
+        flushPendingParameterUpdates();
+        if (isGraphSnapshot(payload)) setGraph(payload as GraphSnapshot);
+        break;
       case 'node-state': {
         const update = payload as NodeStateUpdate;
         setGraph(current => applyNodeStateToGraph(current, update));
@@ -1150,10 +1157,11 @@ export default function App() {
       }
       if (editing) return;
 
-      // Space is the timeline transport even when a toolbar button has focus.
-      // Text fields keep their space, and checkboxes/switches keep their toggle.
+      // Space is the timeline transport for the canvas and the transport
+      // buttons. Other controls keep their native Space activation.
       if (event.key === ' ' && !event.ctrlKey && !event.metaKey && !event.altKey &&
-          !isSpaceOwnedByControl(target)) {
+          !isSpaceOwnedByControl(target) &&
+          (!isInteractiveTarget(target) || isTimelineTransportTarget(target))) {
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat) return;

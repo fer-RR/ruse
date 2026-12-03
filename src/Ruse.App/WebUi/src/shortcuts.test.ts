@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isInteractiveTarget, isSpaceOwnedByControl, shouldIgnoreShortcut } from './shortcuts';
+import {
+  isInteractiveTarget, isSpaceOwnedByControl, isTimelineTransportTarget, shouldIgnoreShortcut,
+} from './shortcuts';
 
 describe('shortcut guards', () => {
   it('treats form controls and menu items as interactive', () => {
@@ -24,11 +26,32 @@ describe('shortcut guards', () => {
     expect(shouldIgnoreShortcut({ defaultPrevented: true, target: { tagName: 'DIV' } }, false)).toBe(true);
   });
 
-  it('keeps Space on toggles but gives it to the timeline from buttons', () => {
+  it('keeps Space on toggles but gives it to the timeline from transport controls', () => {
     expect(isSpaceOwnedByControl({ tagName: 'BUTTON' })).toBe(false);
     expect(isSpaceOwnedByControl({ tagName: 'DIV' })).toBe(false);
-    expect(isSpaceOwnedByControl({ tagName: 'INPUT', closest: () => ({}) })).toBe(true);
+    expect(isSpaceOwnedByControl({
+      tagName: 'INPUT',
+      closest: (selector: string) => selector.includes('checkbox') ? {} : null,
+    })).toBe(true);
     expect(isSpaceOwnedByControl({ tagName: 'BUTTON', closest: () => null })).toBe(false);
     expect(isSpaceOwnedByControl(null)).toBe(false);
+
+    expect(isTimelineTransportTarget({
+      tagName: 'BUTTON',
+      closest: (selector: string) => selector.includes('timeline-transport') ? {} : null,
+    })).toBe(true);
+    expect(isTimelineTransportTarget({ tagName: 'BUTTON', closest: () => null })).toBe(false);
+    expect(isTimelineTransportTarget(null)).toBe(false);
+  });
+
+  it('treats pattern owners and links as interactive', () => {
+    expect(isInteractiveTarget({
+      tagName: 'SUMMARY',
+      closest: (selector: string) => selector.includes('summary') ? {} : null,
+    })).toBe(true);
+    expect(isInteractiveTarget({
+      tagName: 'A',
+      closest: (selector: string) => selector.includes('a[href]') ? {} : null,
+    })).toBe(true);
   });
 });
