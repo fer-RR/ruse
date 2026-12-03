@@ -120,6 +120,9 @@ VST3 nem arquivos de modelos de voz ou tradução.
 ## Requisitos
 
 - **Sistema:** Windows 10 ou 11, 64 bits.
+- **CPU e memória:** 2 núcleos e 4 GB de RAM bastam para roteamento simples com
+  efeitos nativos. O recomendado é 4 núcleos e 8 GB. Instrumentos VST3, modelos
+  de voz e linhas do tempo longas se beneficiam de 8 núcleos, 16 GB e um SSD.
 - **Captura por aplicativo:** Windows 11 ou Windows Server 2022.
 - **Runtime:** Microsoft Edge WebView2. O Windows 11 já inclui; a maioria dos
   Windows 10 também tem, e o Ruse leva ao instalador se estiver faltando.

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -347,19 +348,19 @@ internal sealed class StreamingAudioStore : IDisposable
     private const int PrefetchBlocks = 24;
     private const int MaxCachedBlocks = 1024;
 
-    private readonly object _gate = new();
     private readonly object _fileGate = new();
-    private readonly Dictionary<(string Path, int Block), float[]> _blocks = new();
-    private readonly Queue<(string Path, int Block)> _blockOrder = new();
-    private readonly Dictionary<string, int> _frames = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, int> _refCounts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<(string Path, int Block), float[]> _blocks = new();
+    private readonly ConcurrentQueue<(string Path, int Block)> _blockOrder = new();
+    private readonly ConcurrentDictionary<string, int> _frames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, int> _refCounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, FileStream> _files = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Queue<(string Path, int Block)> _queue = new();
-    private readonly HashSet<(string Path, int Block)> _pending = new();
+    private readonly ConcurrentQueue<(string Path, int Block)> _queue = new();
+    private readonly ConcurrentDictionary<(string Path, int Block), byte> _pending = new();
     private readonly AutoResetEvent _wake = new(false);
     private readonly Thread _worker;
     private volatile bool _stop;
     private int _disposeRequested;
+    private int _blockCount;
 
     public StreamingAudioStore()
     {
@@ -373,13 +374,8 @@ internal sealed class StreamingAudioStore : IDisposable
 
     public void Register(string cachePath, int frameCount)
     {
-        lock (_gate)
-        {
-            _refCounts[cachePath] = _refCounts.TryGetValue(cachePath, out int count)
-                ? count + 1
-                : 1;
-            _frames[cachePath] = frameCount;
-        }
+        _frames[cachePath] = frameCount;
+        _refCounts.AddOrUpdate(cachePath, 1, (_, count) => count + 1);
     }
 
     /// <summary>
@@ -390,56 +386,33 @@ internal sealed class StreamingAudioStore : IDisposable
     public void RetainOnly(IReadOnlyCollection<string> cachePaths)
     {
         var keep = new HashSet<string>(cachePaths, StringComparer.OrdinalIgnoreCase);
-        var released = new List<string>();
-        lock (_gate)
+        foreach (string path in _refCounts.Keys.ToArray())
         {
-            foreach (string path in _refCounts.Keys.ToArray())
+            if (keep.Contains(path))
             {
-                if (keep.Contains(path))
-                {
-                    _refCounts[path] = 1;
-                    continue;
-                }
-
-                _refCounts.Remove(path);
-                _frames.Remove(path);
-                released.Add(path);
-                RemovePathStateLocked(path);
+                _refCounts[path] = 1;
+                continue;
             }
-        }
 
-        for (int i = 0; i < released.Count; i++)
-        {
-            CloseFile(released[i]);
-        }
-    }
+            _refCounts.TryRemove(path, out _);
+            _frames.TryRemove(path, out _);
+            foreach (var key in _blocks.Keys.Where(key =>
+                string.Equals(key.Path, path, StringComparison.OrdinalIgnoreCase)).ToArray())
+            {
+                if (_blocks.TryRemove(key, out _))
+                {
+                    Interlocked.Decrement(ref _blockCount);
+                }
+            }
 
-    private void RemovePathStateLocked(string cachePath)
-    {
-        foreach (var key in _blocks.Keys.Where(key =>
-            string.Equals(key.Path, cachePath, StringComparison.OrdinalIgnoreCase)).ToArray())
-        {
-            _blocks.Remove(key);
-        }
+            foreach (var key in _pending.Keys.Where(key =>
+                string.Equals(key.Path, path, StringComparison.OrdinalIgnoreCase)).ToArray())
+            {
+                _pending.TryRemove(key, out _);
+            }
 
-        if (_blockOrder.Count > 0)
-        {
-            var order = _blockOrder.Where(key =>
-                !string.Equals(key.Path, cachePath, StringComparison.OrdinalIgnoreCase)).ToArray();
-            _blockOrder.Clear();
-            for (int i = 0; i < order.Length; i++) _blockOrder.Enqueue(order[i]);
+            CloseFile(path);
         }
-
-        if (_queue.Count > 0)
-        {
-            var queued = _queue.Where(key =>
-                !string.Equals(key.Path, cachePath, StringComparison.OrdinalIgnoreCase)).ToArray();
-            _queue.Clear();
-            for (int i = 0; i < queued.Length; i++) _queue.Enqueue(queued[i]);
-        }
-
-        _pending.RemoveWhere(key =>
-            string.Equals(key.Path, cachePath, StringComparison.OrdinalIgnoreCase));
     }
 
     private void CloseFile(string cachePath)
@@ -469,15 +442,12 @@ internal sealed class StreamingAudioStore : IDisposable
             return;
         }
 
-        lock (_gate)
+        int frames = _frames.TryGetValue(cachePath, out var known) ? known : 0;
+        for (int i = 0; i < count; i++)
         {
-            int frames = _frames.TryGetValue(cachePath, out var known) ? known : 0;
-            for (int i = 0; i < count; i++)
+            if (block + i >= 0 && (long)(block + i) * StreamingAudioCache.BlockFrames < frames)
             {
-                if (block + i >= 0 && (long)(block + i) * StreamingAudioCache.BlockFrames < frames)
-                {
-                    RequestLocked(cachePath, block + i);
-                }
+                Request(cachePath, block + i);
             }
         }
 
@@ -493,21 +463,18 @@ internal sealed class StreamingAudioStore : IDisposable
         }
 
         var key = (cachePath, block);
-        lock (_gate)
+        if (_blocks.TryGetValue(key, out data))
         {
-            if (_blocks.TryGetValue(key, out data))
-            {
-                return true;
-            }
+            return true;
+        }
 
-            RequestLocked(cachePath, block);
-            int frames = _frames.TryGetValue(cachePath, out var known) ? known : 0;
-            for (int i = 1; i < PrefetchBlocks; i++)
+        Request(cachePath, block);
+        int frames = _frames.TryGetValue(cachePath, out var known) ? known : 0;
+        for (int i = 1; i < PrefetchBlocks; i++)
+        {
+            if ((long)(block + i) * StreamingAudioCache.BlockFrames < frames)
             {
-                if ((long)(block + i) * StreamingAudioCache.BlockFrames < frames)
-                {
-                    RequestLocked(cachePath, block + i);
-                }
+                Request(cachePath, block + i);
             }
         }
 
@@ -543,10 +510,15 @@ internal sealed class StreamingAudioStore : IDisposable
         }
     }
 
-    private void RequestLocked(string cachePath, int block)
+    private void Request(string cachePath, int block)
     {
+        if (!_frames.ContainsKey(cachePath))
+        {
+            return;
+        }
+
         var key = (cachePath, block);
-        if (_blocks.ContainsKey(key) || !_pending.Add(key))
+        if (_blocks.ContainsKey(key) || !_pending.TryAdd(key, 0))
         {
             return;
         }
@@ -558,15 +530,13 @@ internal sealed class StreamingAudioStore : IDisposable
     {
         if (_stop) return;
 
-        lock (_gate)
-        {
-            _blocks.Clear();
-            _blockOrder.Clear();
-            _queue.Clear();
-            _pending.Clear();
-            _frames.Clear();
-            _refCounts.Clear();
-        }
+        _blocks.Clear();
+        _frames.Clear();
+        _pending.Clear();
+        _refCounts.Clear();
+        while (_blockOrder.TryDequeue(out _)) { }
+        while (_queue.TryDequeue(out _)) { }
+        Interlocked.Exchange(ref _blockCount, 0);
 
         FileStream[] files;
         lock (_fileGate)
@@ -591,18 +561,7 @@ internal sealed class StreamingAudioStore : IDisposable
     {
         while (!_stop)
         {
-            (string Path, int Block) key = default;
-            bool hasWork = false;
-            lock (_gate)
-            {
-                if (_queue.Count > 0)
-                {
-                    key = _queue.Dequeue();
-                    hasWork = true;
-                }
-            }
-
-            if (!hasWork)
+            if (!_queue.TryDequeue(out var key))
             {
                 try
                 {
@@ -618,6 +577,7 @@ internal sealed class StreamingAudioStore : IDisposable
 
             if (string.IsNullOrWhiteSpace(key.Path))
             {
+                _pending.TryRemove(key, out _);
                 continue;
             }
 
@@ -630,31 +590,37 @@ internal sealed class StreamingAudioStore : IDisposable
             {
             }
 
-            lock (_gate)
+            if (data != null && _refCounts.ContainsKey(key.Path))
             {
-                _pending.Remove(key);
-                if (data != null)
+                if (_blocks.TryAdd(key, data))
+                {
+                    Interlocked.Increment(ref _blockCount);
+                }
+                else
                 {
                     _blocks[key] = data;
-                    _blockOrder.Enqueue(key);
-                    while (_blocks.Count > MaxCachedBlocks && _blockOrder.Count > 0)
+                }
+
+                _blockOrder.Enqueue(key);
+                while (Volatile.Read(ref _blockCount) > MaxCachedBlocks &&
+                       _blockOrder.TryDequeue(out var oldest))
+                {
+                    if (_blocks.TryRemove(oldest, out _))
                     {
-                        _blocks.Remove(_blockOrder.Dequeue());
+                        Interlocked.Decrement(ref _blockCount);
                     }
                 }
             }
+
+            _pending.TryRemove(key, out _);
         }
     }
 
     private float[]? ReadBlock(string cachePath, int block)
     {
-        int frames;
-        lock (_gate)
+        if (!_frames.TryGetValue(cachePath, out int frames))
         {
-            if (!_frames.TryGetValue(cachePath, out frames))
-            {
-                return null;
-            }
+            return null;
         }
 
         long startFrame = (long)block * StreamingAudioCache.BlockFrames;
@@ -749,15 +715,13 @@ internal sealed class StreamingAudioStore : IDisposable
             _files.Clear();
         }
 
-        lock (_gate)
-        {
-            _blocks.Clear();
-            _blockOrder.Clear();
-            _queue.Clear();
-            _pending.Clear();
-            _frames.Clear();
-            _refCounts.Clear();
-        }
+        _blocks.Clear();
+        _frames.Clear();
+        _pending.Clear();
+        _refCounts.Clear();
+        while (_blockOrder.TryDequeue(out _)) { }
+        while (_queue.TryDequeue(out _)) { }
+        Interlocked.Exchange(ref _blockCount, 0);
 
         _wake.Dispose();
     }

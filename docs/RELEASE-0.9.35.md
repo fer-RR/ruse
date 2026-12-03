@@ -1,4 +1,4 @@
-# Ruse 0.9.35
+# Ruse 0.9.35-rc.1
 
 Ruse 0.9.35 implements the first five audio-engine cache/CPU findings, smooths
 high-polling drags with animation-frame coalescing, removes the remaining

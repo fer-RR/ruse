@@ -117,6 +117,9 @@ VST3 plugins or speech/translation model files.
 ## Requirements
 
 - **System:** Windows 10 or 11, 64-bit.
+- **CPU and memory:** 2 cores and 4 GB RAM are enough for simple routing with
+  native effects. 4 cores and 8 GB are recommended. VST3 instruments, speech
+  models and long timelines benefit from 8 cores, 16 GB and an SSD.
 - **Per-app capture:** Windows 11 or Windows Server 2022.
 - **Runtime:** Microsoft Edge WebView2 Runtime. Windows 11 includes it; most
   Windows 10 devices have it, and Ruse links to the installer if it is missing.
