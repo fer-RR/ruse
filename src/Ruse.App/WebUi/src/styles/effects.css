@@ -1300,48 +1300,54 @@
 .support-report-option strong { color: var(--text); font-size: 10.5px; }
 .support-report-option small { color: var(--text-3); font-size: 9px; line-height: 1.45; }
 .support-report-note > small { color: var(--danger); font-size: 9px; }
-.midi-editor-dialog .modal-frame { max-height: 90vh; }
+.modal.midi-editor-dialog { width: min(1440px, calc(100vw - 40px)); }
+.midi-editor-dialog .modal-frame { height: min(900px, calc(100vh - 40px)); display: flex; flex-direction: column; overflow: hidden; }
+.midi-editor-toolbar, .midi-editor-dialog .modal-header { flex: 0 0 auto; }
 .midi-editor-dialog h2 { display: flex; align-items: center; gap: 8px; }
 .midi-editor-sub { color: var(--text-3); font-size: 11px; font-weight: 400; }
-.midi-editor-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--text-3); font-size: 9px; }
+.midi-editor-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--text-3); font-size: 9px; }
 .midi-editor-spacer { flex: 1; }
+.midi-transport, .midi-tool-group, .midi-zoom { display: inline-flex; align-items: center; gap: 3px; }
 .midi-velocity { display: inline-flex; align-items: center; gap: 6px; }
-.midi-velocity input { width: 110px; accent-color: var(--cyan); }
+.midi-velocity input { width: 96px; accent-color: var(--cyan); }
 .midi-editor-toolbar .tool-button.primary { color: var(--cyan); border-color: var(--cyan); }
-.midi-editor-body { display: flex; max-height: 64vh; overflow: auto; background: var(--inset); }
-.midi-keyboard { position: sticky; left: 0; z-index: 2; flex: 0 0 46px; border-right: 1px solid var(--line); background: var(--surface-1); }
+.midi-editor-toolbar .tool-button.active { color: var(--cyan); border-color: var(--cyan); }
+.midi-editor-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--inset); position: relative; }
+.midi-ruler-row { position: sticky; top: 0; z-index: 7; display: flex; flex: 0 0 auto; height: 18px; background: var(--surface-1); border-bottom: 1px solid var(--line); }
+.midi-ruler-corner { position: sticky; left: 0; z-index: 8; flex: 0 0 46px; display: flex; align-items: center; justify-content: flex-end; padding-right: 5px; border-right: 1px solid var(--line); background: var(--surface-1); color: var(--text-3); font: 8px Consolas, monospace; }
+.midi-ruler { position: relative; flex: 0 0 auto; height: 18px; background: var(--surface-1); }
+.midi-ruler-label { position: absolute; top: 3px; transform: translateX(3px); color: var(--text-3); font: 8px Consolas, monospace; white-space: nowrap; }
+.midi-editor-notes { display: flex; flex: 0 0 auto; }
+.midi-keyboard { position: sticky; left: 0; z-index: 3; flex: 0 0 46px; border-right: 1px solid var(--line); background: var(--surface-1); }
 .midi-key { position: relative; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; padding-right: 4px; border-bottom: 1px solid rgba(0, 0, 0, 0.12); background: #e9edf2; }
 .midi-key.black { background: #1b2129; }
 .midi-key span { color: #2c3440; font: 8px Consolas, monospace; }
 .midi-key.black span { color: #93a1b3; }
-.midi-grid { position: relative; flex: 0 0 auto; background-color: var(--surface-0); cursor: crosshair; }
+.midi-grid { position: relative; flex: 0 0 auto; background-color: var(--surface-0); cursor: crosshair; outline: none; }
 .midi-note { position: absolute; box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.45); border-radius: 3px; background: var(--cyan); cursor: grab; }
 .midi-note.selected { z-index: 3; outline: 2px solid #fff; }
 .midi-note-resize { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: ew-resize; }
-
-.timeline-midi-count { align-self: center; padding: 0 4px; color: var(--text-3); font: 9px Consolas, monospace; }
-
-.midi-snap { display: inline-flex; align-items: center; gap: 6px; }
-.midi-snap select { min-height: 22px; padding: 0 4px; font: 9px Consolas, monospace; }
-
-.midi-editor-dialog .modal-frame { position: relative; }
-.midi-unsaved-dot { display: inline-block; width: 7px; height: 7px; margin-left: 3px; border-radius: 50%; background: var(--amber); }
-.midi-discard { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(8, 11, 16, 0.72); backdrop-filter: blur(2px); }
-.midi-discard strong { font-size: 14px; }
-.midi-discard-actions { display: flex; gap: 8px; }
-.midi-discard .tool-button.danger { color: var(--danger); border-color: rgba(255, 107, 107, 0.35); }
-
-.timeline-count-in-on-record { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); font-size: 9px; cursor: pointer; }
-.timeline-count-in-on-record input { accent-color: var(--cyan); }
-
-.midi-editor-body { flex-direction: column; }
-.midi-editor-notes { display: flex; }
-.midi-editor-lane { position: sticky; bottom: 0; z-index: 4; display: flex; border-top: 1px solid var(--line); background: var(--surface-1); }
-.midi-lane-label { position: sticky; left: 0; z-index: 5; flex: 0 0 46px; display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--line); background: var(--surface-1); color: var(--text-3); font: 9px Consolas, monospace; }
+.midi-playhead { position: absolute; top: 0; bottom: 0; z-index: 4; width: 1px; background: var(--amber); pointer-events: none; }
+.midi-marquee { position: absolute; z-index: 5; border: 1px solid var(--cyan); background: rgba(101, 214, 208, 0.12); pointer-events: none; }
+.midi-velocity-lane, .midi-editor-lane { position: sticky; z-index: 5; display: flex; flex: 0 0 auto; border-top: 1px solid var(--line); background: var(--surface-1); }
+.midi-velocity-lane { bottom: 76px; }
+.midi-editor-lane { bottom: 0; }
+.midi-lane-label { position: sticky; left: 0; z-index: 6; flex: 0 0 46px; display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--line); background: var(--surface-1); color: var(--text-3); font: 9px Consolas, monospace; }
+.midi-velocity-track { position: relative; flex: 0 0 auto; background-color: var(--surface-0); cursor: ns-resize; }
+.midi-velocity-bar { position: absolute; bottom: 4px; width: 5px; padding: 0; border: 1px solid rgba(0,0,0,0.35); border-radius: 2px 2px 0 0; background: var(--cyan); transform: translateX(-50%); opacity: 0.7; cursor: ns-resize; }
+.midi-velocity-bar.selected { opacity: 1; outline: 1px solid #fff; }
 .midi-lane-track { position: relative; flex: 0 0 auto; cursor: crosshair; background-color: var(--surface-0); background-image: repeating-linear-gradient(to bottom, rgba(255,255,255,0.07) 0 1px, transparent 1px 21px); }
 .midi-lane-svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .midi-lane-point { position: absolute; width: 7px; height: 7px; border: 1px solid rgba(0,0,0,0.45); border-radius: 50%; background: var(--cyan); transform: translate(-50%, -50%); cursor: grab; }
 .midi-lane-point:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.midi-lane-select { display: inline-flex; align-items: center; gap: 6px; }
-.midi-lane-select select { min-height: 22px; padding: 0 4px; font: 9px Consolas, monospace; }
-
+.midi-lane-select, .midi-snap, .midi-quantize-strength, .midi-check { display: inline-flex; align-items: center; gap: 5px; }
+.midi-snap select, .midi-lane-select select { min-height: 22px; padding: 0 4px; font: 9px Consolas, monospace; }
+.midi-quantize-strength input { width: 64px; accent-color: var(--cyan); }
+.midi-check input { accent-color: var(--cyan); }
+.midi-cc-number { width: 42px; min-height: 22px; padding: 0 4px; font: 9px Consolas, monospace; }
+.midi-editor-dialog .modal-frame { position: relative; }
+.midi-unsaved-dot { display: inline-block; width: 7px; height: 7px; margin-left: 3px; border-radius: 50%; background: var(--amber); }
+.midi-discard { position: absolute; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(8, 11, 16, 0.72); backdrop-filter: blur(2px); }
+.midi-discard strong { font-size: 14px; }
+.midi-discard-actions { display: flex; gap: 8px; }
+.midi-discard .tool-button.danger { color: var(--danger); border-color: rgba(255, 107, 107, 0.35); }

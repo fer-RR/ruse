@@ -1948,6 +1948,14 @@ function TimelinePanel({
               clip={clip}
               sampleRate={sampleRate}
               tempo={state.project.tempo}
+              timeSignatureNumerator={state.project.timeSignatureNumerator}
+              timeSignatureDenominator={state.project.timeSignatureDenominator}
+              playing={state.playing}
+              playheadSample={state.playheadSample}
+              onPlay={onPlay}
+              onPause={onPause}
+              onStop={onStop}
+              onSeek={onSeek}
               onSave={(notes, controllers, bends) => onSetMidiNotes(track.id, clip.id, notes, controllers, bends)}
               onBake={() => { onBakeMidi(track.id, clip.id); setMidiEditor(null); }}
               onPreview={(note, velocity) => {

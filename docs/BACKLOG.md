@@ -2,6 +2,28 @@
 
 Keep this short. Nothing is started unless noted.
 
+## MIDI editor usability — 2026-12-03
+
+- [x] Add horizontal time zoom, vertical pitch zoom, Fit and Ctrl/Alt wheel
+  zoom.
+- [x] Add an in-editor transport, live playhead and follow mode. Play
+  auto-saves the current notes before starting so edits are auditioned.
+- [x] Add bar/beat ruler labels, time-signature-aware bar lines, triplet/dotted
+  snap values, quantize strength and selected-only quantization.
+- [x] Extend the editor to the full MIDI note range instead of hiding notes
+  outside A0–C8.
+- [x] Add a velocity lane, marquee selection, draw/select tools, drag-create,
+  copy/cut/paste, transpose and arbitrary CC lanes.
+- [x] Virtualize notes and controller points by visible time/pitch, memoize note
+  rows, use a selection `Set`, track dirty state with a flag, shallow-copy undo
+  snapshots and coalesce drag updates to animation frames.
+- [ ] Add multi-clip/ghost-note editing and a note-properties panel for exact
+  channel/length values.
+- [ ] Add scale highlighting, chord tools, humanize, split/join/legato and
+  mid-note mute.
+- [ ] Add automated component tests for pointer interactions; the math helpers
+  and dense-grid policy now have unit coverage.
+
 ## Application capture recovery — 2026-12-03
 
 - [x] Subscribe to `AudioSessionManager.OnSessionCreated` on every active
@@ -68,8 +90,10 @@ Keep this short. Nothing is started unless noted.
   `Communications`, etc.); raw output is now available as an advanced option.
   The API options and Windows 10 caveats are recorded in
   `docs/WASAPI-WINDOWS10-2026-12-02.md`.
-- [ ] Virtualize the MIDI editor note grid; a long, dense clip renders one DOM
-  element per note.
+- [x] Virtualize the MIDI editor note grid; a long, dense clip renders one DOM
+  element per note. The editor now culls by visible time and pitch, renders
+  memoized note rows, uses a selection Set, coalesces drags to animation frames
+  and stores shallow undo snapshots.
 - [ ] Consider disk-backed undo snapshots. Metadata could be spilled to
   `%TEMP%\Ruse` and audio rehydrated from `SourcePath`, but undo latency and
   cleanup must be designed first; RAM-aware step trimming is the current
