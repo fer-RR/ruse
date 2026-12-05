@@ -4,7 +4,7 @@ import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
 import type { NodeProps } from '@xyflow/react';
 import {
   AppWindow, Activity, AudioLines, Check, ChevronDown, ChevronUp, Circle, ClipboardPaste, Combine, Copy, FileAudio, FileText, FolderOpen, GripVertical, Languages, Layers3, Mic, MonitorSpeaker, Music,
-  Play, Power, Puzzle, Radio, Save, Settings, SkipForward, SlidersHorizontal, Square, Timer, Volume2, VolumeX, X,
+  Play, Power, Puzzle, Radio, Save, Settings, SkipForward, SlidersHorizontal, Sparkles, Square, Timer, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { send } from '../bridge';
 import { formatGainDb, nextVolumeValue } from '../gain';
@@ -16,6 +16,7 @@ import { TRANSLATION_TARGETS, translationTarget } from '../languages';
 import { useNodeActive, useNodeTelemetry } from '../telemetry';
 import type { NodeTelemetry } from '../types';
 import DiagnosticsNode from './DiagnosticsNode';
+import FileStemPanel from './FileStemPanel';
 import IrControls from './IrControls';
 import NoiseProfileControls from './NoiseProfileControls';
 import NumberField from './NumberField';
@@ -41,6 +42,8 @@ const RECORD_FORMATS = [
   ['Wav32Float', 'WAV \u00B7 32-bit float'],
   ['Mp3', 'MP3 \u00B7 192 kbps'],
   ['Flac', 'FLAC \u00B7 lossless'],
+  ['Aac', 'M4A \u00B7 AAC 192 kbps'],
+  ['Wma', 'WMA \u00B7 192 kbps'],
 ] as const;
 const RECORD_RATES = [44100, 48000, 96000] as const;
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
@@ -160,6 +163,12 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
   const [seekValue, setSeekValue] = useState<number | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisDismissed, setAnalysisDismissed] = useState(false);
+  const [stemsOpen, setStemsOpen] = useState(false);
+  const stemPhase = node.stemPhase ?? 'idle';
+  const stemBusy = stemPhase === 'downloading' || stemPhase === 'separating' || stemPhase === 'preparing';
+  const stemPercent = Math.max(0, Math.min(100, node.stemProgress ?? 0));
+  const stemError = node.stemError;
+  const showStemPanel = stemsOpen || stemBusy;
   const controlsRef = useRef<HTMLDivElement>(null);
   const previousFilePath = useRef(node.filePath);
   const fileName = node.filePath ? node.filePath.split(/[\\/]/).pop() : t('No file selected');
@@ -272,6 +281,22 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
           }}
         >
           <Activity size={11} /> {analyzing ? t('Analyzing...') : t('Analyze')}
+        </button>
+        <button
+          className="small-button"
+          disabled={!hasFile}
+          title={t('Separate stems')}
+          onClick={() => setStemsOpen(true)}
+        >
+          <Sparkles size={11} /> {t('Stems')}
+        </button>
+        <button
+          className="icon-button compact"
+          title={t('Stem settings')}
+          aria-label={t('Stem settings')}
+          onClick={() => window.dispatchEvent(new CustomEvent('ruse-open-settings', { detail: { tab: 'stems' } }))}
+        >
+          <Settings size={12} />
         </button>
         <label className="file-player-speed">
           <span>{t('Speed')}</span>
@@ -391,6 +416,16 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
             </div>
           ) : null}
         </div>
+      )}
+      {showStemPanel && (
+        <FileStemPanel
+          node={node}
+          phase={stemPhase}
+          busy={stemBusy}
+          percent={stemPercent}
+          error={stemError}
+          onClose={() => setStemsOpen(false)}
+        />
       )}
     </div>
   );
@@ -796,13 +831,25 @@ function TtsControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
           ))}
         </select>
       </label>
-      {voices.length > 0 && (
+      {voices.length > 0 && !(node.ttsCanClone && node.ttsReferencePath) && (
         <label className="tts-row">
           <span>{t('Voice')}</span>
           <select value={node.ttsVoice ?? 0} onChange={event => send('tts-voice', { id: node.id, value: Number(event.target.value) })}>
             {voices.map((voice, index) => <option key={voice} value={index}>{voice}</option>)}
           </select>
         </label>
+      )}
+      {node.ttsCanClone && (
+        <div className="tts-row">
+          <span>{t('Reference voice')}</span>
+          <span className="tts-reference-name" title={node.ttsReferenceName ?? ''}>
+            {node.ttsReferenceName || (node.ttsReferencePath ? '—' : t('Default'))}
+          </span>
+          <button className="small-button" onClick={() => send('tts-reference', { id: node.id })}>{t('Choose WAV')}</button>
+          {node.ttsReferencePath && (
+            <button className="small-button" onClick={() => send('tts-reference-clear', { id: node.id })}>{t('Clear')}</button>
+          )}
+        </div>
       )}
       <label className="tts-row">
         <span>{t('Language')}</span>
@@ -867,6 +914,16 @@ function Vst3ControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
           <span className="midi-toggle-dot" />
           <span>MIDI {node.vst3MidiEnabled ? t('On') : t('Off')}</span>
         </button>
+        {!node.isVst3Instrument && (
+          <button
+            className="small-button"
+            disabled={status !== 'Ready'}
+            title={t('Use as instrument')}
+            onClick={() => send('vst3-use-as-instrument', { id: node.id })}
+          >
+            <Music size={12} /> {t('Use as instrument')}
+          </button>
+        )}
         <button
           className="icon-button compact"
           disabled={status !== 'Ready'}
@@ -1011,7 +1068,9 @@ function RecorderControls({ node, telemetry }: { node: RuseFlowNode['data']; tel
   const silenceMilliseconds = Math.round((node.recorderSilenceStopSeconds ?? 0) * 1000);
   const silenceEnabled = silenceMilliseconds > 0;
   const startThresholdDb = node.recorderStartThresholdDb ?? -40;
-  const recordRates: number[] = node.recordingFormat === 'Mp3' ? [44100, 48000] : [...RECORD_RATES];
+  const recordRates: number[] = ['Mp3', 'Aac', 'Wma'].includes(node.recordingFormat)
+    ? [44100, 48000]
+    : [...RECORD_RATES];
   const recordRate = recordRates.includes(node.recorderSampleRate ?? 48000)
     ? node.recorderSampleRate ?? 48000
     : 48000;

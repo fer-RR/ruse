@@ -52,6 +52,8 @@ internal static class SpeechLanguage
             "kokoro-sharp" => KokoroSharp.Contains(code),
             "piper" => code == "en",
             "kokoro" => code is "en" or "zh",
+            "pocket" => code == "en",
+            "kitten" => code == "en",
             _ => false,
         };
     }

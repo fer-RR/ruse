@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { Activity, AudioLines, Cable, Check, Copy, Download, Eye, EyeOff, Upload, FileText, FolderCog, FolderOpen, Headphones, Keyboard, LayoutGrid, MonitorDown, RefreshCw, SlidersHorizontal, Volume2, X } from 'lucide-react';
+import { Activity, AudioLines, Cable, Check, Copy, Download, Eye, EyeOff, Upload, FileText, FolderCog, FolderOpen, Headphones, Keyboard, LayoutGrid, MonitorDown, Music, RefreshCw, SlidersHorizontal, Volume2, X } from 'lucide-react';
 import { send, subscribe } from '../bridge';
 import { LANGUAGES, normalizeLanguage, useI18n } from '../i18n';
 import { TRANSLATION_TARGETS } from '../languages';
@@ -12,6 +12,7 @@ import NumberField from './NumberField';
 import TranslationModelCatalog from './TranslationModelCatalog';
 import OpusModelCatalog from './OpusModelCatalog';
 import TtsModelCatalog from './TtsModelCatalog';
+import StemModelCatalog from './StemModelCatalog';
 import { formatBytes, useUpdates } from '../updates';
 import { nextTabId } from '../tabs';
 import AudioEngineSettings from './AudioEngineSettings';
@@ -60,18 +61,35 @@ export function Modal({ title, onClose, children, className = '', movable = fals
     const startX = event.clientX;
     const startY = event.clientY;
     const origin = offset;
-    const move = (moveEvent: PointerEvent) => {
+    let frame = 0;
+    let pending: PointerEvent | null = null;
+    const apply = () => {
+      frame = 0;
+      const moveEvent = pending;
+      pending = null;
+      if (!moveEvent) return;
       setOffset({
         x: Math.min(maxX, Math.max(-maxX, origin.x + moveEvent.clientX - startX)),
         y: Math.min(maxY, Math.max(-maxY, origin.y + moveEvent.clientY - startY)),
       });
     };
+    const move = (moveEvent: PointerEvent) => {
+      pending = moveEvent;
+      if (frame === 0) frame = requestAnimationFrame(apply);
+    };
     const up = () => {
+      if (frame !== 0) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      apply();
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
 
   return (
@@ -281,13 +299,14 @@ const SETTINGS_TABS = [
   { id: 'shortcuts', label: 'Shortcuts', Icon: Keyboard },
   { id: 'audio', label: 'Audio', Icon: Headphones },
   { id: 'speech', label: 'Speech & translation', Icon: AudioLines },
+  { id: 'stems', label: 'Stems', Icon: Music },
   { id: 'diagnostics', label: 'Info', Icon: Activity },
 ] as const;
 
 export type SettingsTab = typeof SETTINGS_TABS[number]['id'];
 const SETTINGS_TAB_IDS = SETTINGS_TABS.map(({ id }) => id);
 
-export function SettingsDialog({ settings, onChange, onClose, initialTab = 'behavior', outputs, graphOutputs = [], virtualInputs = [], virtualOutputs = [], vstPlugins = [], onFirstRoute, onSendSupportReport }: {
+export const SettingsDialog = memo(function SettingsDialog({ settings, onChange, onClose, initialTab = 'behavior', outputs, graphOutputs = [], virtualInputs = [], virtualOutputs = [], vstPlugins = [], onFirstRoute, onSendSupportReport }: {
   settings: SettingsModel;
   onChange: (settings: SettingsModel) => void;
   onClose: () => void;
@@ -549,6 +568,58 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
                   {settings.deepFilterNetDownload.phase} {settings.deepFilterNetDownload.percent}% {settings.deepFilterNetDownload.message}
                 </p>
               )}
+            </SettingsSection>
+          </>
+        )}
+
+        {tab === 'stems' && (
+          <>
+            <SettingsSection
+              title="Stem separation"
+              summary={(settings.stemModels ?? []).find(model => model.id === settings.stemModel)?.name ?? t('Not installed')}
+            >
+              <StemModelCatalog
+                models={settings.stemModels ?? []}
+                selectedModel={settings.stemModel}
+                download={settings.stemDownload}
+                onSelectDefault={id => onChange({ ...settings, stemModel: id })}
+              />
+            </SettingsSection>
+            <SettingsSection
+              title="Stem output"
+              summary={`${settings.stemSampleRate ?? 48000} Hz / ${(settings.stemOutputFormat ?? 'wav').toUpperCase()}`}
+            >
+              <ToggleSetting
+                label={t('Also create karaoke')}
+                description={t('Adds a Karaoke stem by summing the non-vocal stems.')}
+                checked={settings.stemKaraoke === true}
+                onChange={value => onChange({ ...settings, stemKaraoke: value })}
+              />
+              <label className="setting-row">
+                <span><strong>{t('Sample rate')}</strong><small>{t('The player resamples to 48 kHz when needed; exporting at 48 kHz avoids that step.')}</small></span>
+                <select value={settings.stemSampleRate ?? 48000} onChange={event => onChange({ ...settings, stemSampleRate: Number(event.target.value) })}>
+                  <option value={44100}>44.1 kHz</option>
+                  <option value={48000}>48 kHz</option>
+                </select>
+              </label>
+              <label className="setting-row">
+                <span><strong>{t('Output format')}</strong><small>{t('FLAC is lossless and usually smaller than float WAV.')}</small></span>
+                <select value={settings.stemOutputFormat ?? 'wav'} onChange={event => onChange({ ...settings, stemOutputFormat: event.target.value })}>
+                  <option value="wav">{t('WAV (32-bit float)')}</option>
+                  <option value="flac">{t('FLAC (24-bit)')}</option>
+                </select>
+              </label>
+              <div className="setting-row">
+                <span><strong>{t('Stem output folder')}</strong><small>{settings.stemOutputFolder}</small></span>
+                <span className="settings-actions">
+                  <button className="tool-button" onClick={() => send('stem-choose-folder')}><FolderCog size={12} /> {t('Change folder')}</button>
+                  <button className="tool-button" onClick={() => send('stem-open-folder')}><FolderOpen size={12} /> {t('Open folder')}</button>
+                  {settings.stemOutputDirectory && (
+                    <button className="tool-button" onClick={() => onChange({ ...settings, stemOutputDirectory: '' })}>{t('Use default')}</button>
+                  )}
+                </span>
+              </div>
+              <p className="settings-note">{t('The default stem folder is Documents/Ruse/Stems.')}</p>
             </SettingsSection>
           </>
         )}
@@ -1000,4 +1071,4 @@ export function SettingsDialog({ settings, onChange, onClose, initialTab = 'beha
       <div className="modal-actions"><button className="primary-button" onClick={onClose}>{t('Done')}</button></div>
     </Modal>
   );
-}
+});

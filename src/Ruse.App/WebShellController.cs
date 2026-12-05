@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
@@ -537,6 +537,14 @@ internal sealed partial class WebShellController : IDisposable
             case "file-player-resume": ResumeFilePlayer(String(message, "id")); break;
             case "file-player-seek": SeekFilePlayer(String(message, "id"), Number(message, "seconds")); break;
             case "file-player-restart": RestartFilePlayer(String(message, "id")); break;
+            case "stem-download-model": DownloadStemModel(String(message, "id"), String(message, "model")); break;
+            case "stem-download": DownloadStemModel("", String(message, "model")); break;
+            case "stem-delete": DeleteStemModel(String(message, "model")); break;
+            case "stem-karaoke": SetStemKaraoke(Bool(message, "value")); break;
+            case "stem-open-folder": OpenStemFolder(); break;
+            case "stem-choose-folder": ChooseStemFolder(); break;
+            case "stem-separate": SeparateStems(String(message, "id")); break;
+            case "stem-cancel": CancelStemJob(); break;
             case "first-route": CreateFirstRoute(message); break;
             case "onboarding-complete": CompleteOnboarding(); break;
             case "show-splash": Post("splash", new { manual = true }); break;
@@ -628,6 +636,8 @@ internal sealed partial class WebShellController : IDisposable
             case "tts-speed": SetTtsSpeed(String(message, "id"), (float)Number(message, "value", 1)); break;
             case "tts-voice": SetTtsVoice(String(message, "id"), (int)Number(message, "value", 0)); break;
             case "tts-language": SetTtsLanguage(String(message, "id"), String(message, "language")); break;
+            case "tts-reference": ChooseTtsReference(String(message, "id")); break;
+            case "tts-reference-clear": ClearTtsReference(String(message, "id")); break;
             case "tts-speak": SpeakTts(String(message, "id")); break;
             case "tts-stop": StopTts(String(message, "id")); break;
             case "tts-jump-latest": JumpTtsToLatest(String(message, "id")); break;
@@ -644,6 +654,7 @@ internal sealed partial class WebShellController : IDisposable
             case "vst3-midi": SetVst3Midi(String(message, "id"), Bool(message, "enabled")); break;
             case "vst3-record-take": ToggleInstrumentTake(String(message, "id")); break;
             case "vst3-record-midi": ToggleMidiRecord(String(message, "id")); break;
+            case "vst3-use-as-instrument": SetVst3InstrumentMode(String(message, "id")); break;
             case "vst3-preview-note": PreviewInstrumentNote(
                 String(message, "id"),
                 (int)Number(message, "note", 60),
@@ -1178,6 +1189,22 @@ internal sealed partial class WebShellController : IDisposable
                 InstalledSize = installed ? TtsModels.FormatSize(bytes / 1024.0 / 1024.0) : "",
             };
         }).ToList();
+        var stemModels = StemSeparationService.Models.Select(model =>
+        {
+            bool installed = StemSeparationService.IsInstalled(model);
+            long bytes = installed ? StemSeparationService.InstalledSize(model) : 0;
+            return new StemModelDto
+            {
+                Id = model.Id,
+                Name = model.Name,
+                StemCount = model.StemKeys.Count,
+                SizeMb = (int)Math.Round(model.Bytes / 1024.0 / 1024.0),
+                Installed = installed,
+                InstalledSize = installed ? StemSeparationService.FormatSize(bytes) : "",
+                License = model.License,
+                Note = model.Note,
+            };
+        }).ToList();
         Post("settings", new SettingsDto
         {
             AutoLoadSession = _settings.AutoLoadSession,
@@ -1272,6 +1299,23 @@ internal sealed partial class WebShellController : IDisposable
                     Percent = (int)Math.Round(_ttsDownload.Progress * 100),
                     Message = _ttsDownload.Error ?? "",
                 },
+            StemModel = _settings.StemModel,
+            StemModels = stemModels,
+            StemDownload = _stemDownloadProgress == null
+                ? null
+                : new StemDownloadDto
+                {
+                    Id = _stemDownloadModelId ?? "",
+                    Phase = _stemDownloadProgress.Phase,
+                    Percent = Math.Clamp(_stemDownloadProgress.Percent, 0, 100),
+                    Message = _stemDownloadProgress.Message ?? "",
+                },
+            StemOutputDirectory = _settings.StemOutputDirectory ?? "",
+            StemOutputFolder = StemSeparationService.ResolveOutputRoot(_settings.StemOutputDirectory),
+            StemSampleRate = StemSeparationService.NormalizeSampleRate(_settings.StemSampleRate),
+            StemOutputFormat = StemSeparationService.FormatId(
+                StemSeparationService.ParseFormat(_settings.StemOutputFormat)),
+            StemKaraoke = _settings.StemKaraoke,
             StreamingAsrEnabled = _settings.StreamingAsrEnabled,
             SpeechLatencyMode = _settings.SpeechLatencyMode,
             VoskInstalled = VoskModels.IsInstalled,
@@ -1564,6 +1608,8 @@ internal sealed partial class WebShellController : IDisposable
         _voskDownloadCancel?.Dispose();
         _deepFilterNetDownloadCancel?.Cancel();
         _deepFilterNetDownloadCancel?.Dispose();
+        _stemCancel?.Cancel();
+        _stemCancel?.Dispose();
         TranscriptionRegistry.StopAll();
         TranslationRegistry.StopAll();
         SpeechModelCache.DropAll();
@@ -1615,7 +1661,12 @@ internal sealed partial class WebShellController : IDisposable
         public float TtsSpeed { get; set; } = 1f;
         public int TtsVoice { get; set; }
         public string? TtsLanguage { get; set; } = SpeechLanguage.Auto;
+        public string? TtsReferencePath { get; set; }
+        public string? TtsReferenceName { get; set; }
         public string? TtsStatus { get; set; }
+        public string StemPhase { get; set; } = "idle";
+        public int StemProgress { get; set; }
+        public string? StemError { get; set; }
         public string? TtsAudioPath { get; set; }
         public int TtsSpokenLength { get; set; }
         public bool TtsGenerating { get; set; }

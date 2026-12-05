@@ -194,7 +194,12 @@ $requiredLicenses = @(
     'WebView2-NOTICE.txt',
     'ONNX-Runtime-LICENSE.txt',
     'ONNX-Runtime-ThirdPartyNotices.txt',
-    'GCC-Runtime-Library-Exception.txt'
+    'GCC-Runtime-Library-Exception.txt',
+    'MPL-2.0.txt',
+    'demucs.cpp-LICENSE.txt',
+    'libnyquist-LICENSE.txt',
+    'libnyquist-third-party.txt',
+    'EIGEN-SOURCE-OFFER.txt'
 )
 foreach ($file in $requiredLicenses) {
     $exists = Test-Path -LiteralPath (Join-Path $repoRoot "LICENSES\$file")

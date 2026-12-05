@@ -665,7 +665,7 @@ internal sealed class TranslationSession : IDisposable
         text = text.Trim();
         if (text.Length == 0) return text;
 
-        foreach (string prefix in new[] { "Translation:", "Translation :", "TraduÃ§Ã£o:", "Traduccion:" })
+        foreach (string prefix in new[] { "Translation:", "Translation :", "Tradução:", "Traduccion:" })
         {
             if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {

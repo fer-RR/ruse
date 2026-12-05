@@ -4,8 +4,10 @@
 
 Windows release binaries are Authenticode-signed through SignPath Foundation.
 The signed artifacts are `Ruse.exe` and `Ruse.TtsHost.exe`. Upstream third-party
-DLLs are not signed by this policy. If Ruse later ships an installer, the
-installer is signed by the same policy.
+DLLs are not signed by this policy. The bundled stem separator
+(`Assets/StemHost/demucs_mt.exe`) is an upstream third-party build and is
+likewise not signed unless SignPath adds it to the file list. If Ruse later
+ships an installer, the installer is signed by the same policy.
 
 ## Release process
 

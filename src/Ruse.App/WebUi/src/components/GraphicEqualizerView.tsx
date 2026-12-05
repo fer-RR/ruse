@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
+import { useCoalescedCallback } from '../useCoalescedCallback';
 import type { ParameterModel } from '../types';
 
 const MIN_DB = -12;
@@ -47,11 +48,14 @@ export default function GraphicEqualizerView({
   const [values, setValues] = useState<Record<number, number>>({});
   const dragging = useRef(false);
   const frequencies = useMemo(() => parameters.map(parameter => parseFrequency(parameter.name)), [parameters]);
+  const { queue: queueBand, flush: flushBands } = useCoalescedCallback(
+    (next: { processor: number; parameter: number; value: number }) => {
+      send('param', { id: nodeId, ...next });
+    });
 
   const setBand = (parameter: ParameterModel, value: number) => {
     setValues(current => ({ ...current, [parameter.parameterIndex]: value }));
-    send('param', {
-      id: nodeId,
+    queueBand({
       processor: parameter.processorIndex,
       parameter: parameter.parameterIndex,
       value,
@@ -194,9 +198,10 @@ export default function GraphicEqualizerView({
         }}
         onPointerUp={event => {
           dragging.current = false;
+          flushBands();
           event.currentTarget.releasePointerCapture(event.pointerId);
         }}
-        onPointerCancel={() => { dragging.current = false; }}
+        onPointerCancel={() => { dragging.current = false; flushBands(); }}
       />
       <div className="graphic-eq-bands">
         {parameters.map((parameter, index) => {
@@ -214,6 +219,8 @@ export default function GraphicEqualizerView({
                 aria-label={`${shortLabel(frequency)} Hz`}
                 aria-valuetext={`${value > 0 ? '+' : ''}${value} dB`}
                 onChange={event => setBand(parameter, Number(event.target.value))}
+                onPointerUp={flushBands}
+                onBlur={flushBands}
               />
             </label>
           );

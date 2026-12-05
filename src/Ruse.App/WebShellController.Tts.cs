@@ -264,6 +264,71 @@ internal sealed partial class WebShellController
         PublishGraph();
     }
 
+    private void ChooseTtsReference(string id)
+    {
+        if (!TryGetTts(id, out var entry))
+        {
+            return;
+        }
+
+        string modelId = string.IsNullOrWhiteSpace(entry.TtsModel) ? _settings.TtsModel : entry.TtsModel;
+        if (TtsModels.Find(modelId)?.Family != "pocket")
+        {
+            SetStatus("Voice references are available for Pocket TTS.", isError: true);
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose a voice reference",
+            Filter = "WAV audio (*.wav)|*.wav",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog(_window) != true)
+        {
+            return;
+        }
+
+        var consent = System.Windows.MessageBox.Show(
+            _window,
+            "Only clone a voice you own or have explicit permission to use. " +
+            "The clip is copied to the Ruse Voices folder and stays on this PC.\n\n" +
+            "Do you have permission to use this voice?",
+            "Voice consent",
+            System.Windows.MessageBoxButton.YesNo,
+            System.Windows.MessageBoxImage.Warning);
+        if (consent != System.Windows.MessageBoxResult.Yes)
+        {
+            SetStatus("Voice reference was not imported because consent was not confirmed.");
+            return;
+        }
+
+        try
+        {
+            string imported = VoiceLibrary.Import(dialog.FileName);
+            entry.TtsReferencePath = imported;
+            entry.TtsReferenceName = VoiceLibrary.NameFor(imported);
+            PublishGraph();
+            SetStatus($"Voice reference \"{entry.TtsReferenceName}\" imported.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Could not import the voice reference: " + ex.Message, isError: true);
+        }
+    }
+
+    private void ClearTtsReference(string id)
+    {
+        if (!TryGetTts(id, out var entry))
+        {
+            return;
+        }
+
+        entry.TtsReferencePath = null;
+        entry.TtsReferenceName = null;
+        PublishGraph();
+    }
+
     private void SyncTtsVoice(NodeEntry entry)
     {
         string modelId = entry.TtsModel ?? _settings.TtsModel;
@@ -554,7 +619,7 @@ internal sealed partial class WebShellController
         string language = ResolveTtsLanguage(entry, text);
         if (model != null && !SpeechLanguage.IsSupported(model.Family, language))
         {
-            string message = $"{model.Name} cannot speak {language}. Choose Supertonic 3 or a matching Kokoro voice.";
+            string message = $"{model.Name} cannot speak {language}. Choose Supertonic 3, Kokoro, Pocket TTS or KittenTTS.";
             entry.TtsStatus = "Language not supported";
             SetStatus(message, isError: true);
             PublishGraph();
@@ -593,8 +658,9 @@ internal sealed partial class WebShellController
         try
         {
             bool started = false;
+            string? referenceAudio = model?.Family == "pocket" ? entry.TtsReferencePath : null;
             await foreach (string path in TtsSynthesis.SynthesizeClausesAsync(
-                modelId, clauses, speed, voice, language, cancel.Token))
+                modelId, clauses, speed, voice, language, cancel.Token, referenceAudio))
             {
                 if (cancel.IsCancellationRequested ||
                     _disposed ||

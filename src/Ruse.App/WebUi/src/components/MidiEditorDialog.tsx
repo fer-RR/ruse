@@ -230,7 +230,11 @@ export default function MidiEditorDialog({
   const marqueeRef = useRef<MarqueeState | null>(null);
   const scrollFrameRef = useRef(0);
   const dragFrameRef = useRef(0);
+  const laneFrameRef = useRef(0);
+  const velocityFrameRef = useRef(0);
   const pendingDragPoint = useRef<{ x: number; y: number } | null>(null);
+  const pendingLanePoint = useRef<{ x: number; y: number } | null>(null);
+  const pendingVelocityY = useRef<number | null>(null);
   const historyRef = useRef<EditorSnapshot[]>([]);
   const futureRef = useRef<EditorSnapshot[]>([]);
   const clipboardRef = useRef<ClipboardState | null>(null);
@@ -394,6 +398,8 @@ export default function MidiEditorDialog({
   useEffect(() => () => {
     if (scrollFrameRef.current) cancelAnimationFrame(scrollFrameRef.current);
     if (dragFrameRef.current) cancelAnimationFrame(dragFrameRef.current);
+    if (laneFrameRef.current) cancelAnimationFrame(laneFrameRef.current);
+    if (velocityFrameRef.current) cancelAnimationFrame(velocityFrameRef.current);
   }, []);
 
   const gridStyle = useMemo(() => {
@@ -888,7 +894,29 @@ export default function MidiEditorDialog({
     markDirty();
   }, [clip.lengthSamples, laneMax, laneSource, markDirty, pixelsPerSecond, remember, sampleRate, snapSamples]);
 
+  const flushLaneDragFrame = useCallback(() => {
+    if (laneFrameRef.current) {
+      cancelAnimationFrame(laneFrameRef.current);
+      laneFrameRef.current = 0;
+    }
+    const point = pendingLanePoint.current;
+    pendingLanePoint.current = null;
+    if (point) updateLaneDragAt(point.x, point.y);
+  }, [updateLaneDragAt]);
+
+  const queueLaneDrag = useCallback((clientX: number, clientY: number) => {
+    pendingLanePoint.current = { x: clientX, y: clientY };
+    if (laneFrameRef.current) return;
+    laneFrameRef.current = requestAnimationFrame(() => {
+      laneFrameRef.current = 0;
+      const point = pendingLanePoint.current;
+      pendingLanePoint.current = null;
+      if (point) updateLaneDragAt(point.x, point.y);
+    });
+  }, [updateLaneDragAt]);
+
   const endLaneDrag = () => {
+    flushLaneDragFrame();
     laneDragRef.current = null;
   };
 
@@ -945,7 +973,29 @@ export default function MidiEditorDialog({
     markDirty();
   }, [markDirty, remember]);
 
+  const flushVelocityDragFrame = useCallback(() => {
+    if (velocityFrameRef.current) {
+      cancelAnimationFrame(velocityFrameRef.current);
+      velocityFrameRef.current = 0;
+    }
+    const y = pendingVelocityY.current;
+    pendingVelocityY.current = null;
+    if (y !== null) updateVelocityDragAt(y);
+  }, [updateVelocityDragAt]);
+
+  const queueVelocityDrag = useCallback((clientY: number) => {
+    pendingVelocityY.current = clientY;
+    if (velocityFrameRef.current) return;
+    velocityFrameRef.current = requestAnimationFrame(() => {
+      velocityFrameRef.current = 0;
+      const y = pendingVelocityY.current;
+      pendingVelocityY.current = null;
+      if (y !== null) updateVelocityDragAt(y);
+    });
+  }, [updateVelocityDragAt]);
+
   const endVelocityDrag = () => {
+    flushVelocityDragFrame();
     velocityDragRef.current = null;
   };
 
@@ -1307,7 +1357,7 @@ export default function MidiEditorDialog({
               style={{ width: gridWidth, height: VELOCITY_HEIGHT }}
               role="group"
               aria-label={t('Velocity')}
-              onPointerMove={event => updateVelocityDragAt(event.clientY)}
+              onPointerMove={event => queueVelocityDrag(event.clientY)}
               onPointerUp={endVelocityDrag}
               onPointerCancel={endVelocityDrag}
             >
@@ -1339,7 +1389,7 @@ export default function MidiEditorDialog({
               onPointerDown={addLanePoint}
               onPointerMove={event => {
                 if (laneDragRef.current) {
-                  updateLaneDragAt(event.clientX, event.clientY);
+                  queueLaneDrag(event.clientX, event.clientY);
                 }
               }}
               onPointerUp={endLaneDrag}

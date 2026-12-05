@@ -151,14 +151,14 @@ public static partial class LatencySelfTest
     public sealed record ConverterTestResult(bool Passed, string Summary);
 
     /// <summary>
-    /// Verifies FormatConverter: monoâ†’stereo duplication, sample-rate length
-    /// (44100â†’48000) and continuity of a sine wave across block boundaries.
+    /// Verifies FormatConverter: mono→stereo duplication, sample-rate length
+    /// (44100→48000) and continuity of a sine wave across block boundaries.
     /// </summary>
     public static ConverterTestResult TestConverter()
     {
         var failures = new List<string>();
 
-        // --- mono 48k â†’ stereo 48k: each mono frame duplicated to L/R ---
+        // --- mono 48k → stereo 48k: each mono frame duplicated to L/R ---
         {
             var conv = new FormatConverter(1, 48000);
             var input = new float[] { 0.1f, 0.2f, 0.3f, 0.4f };
@@ -175,7 +175,7 @@ public static partial class LatencySelfTest
             }
         }
 
-        // --- stereo 44.1k â†’ 48k: output length â‰ˆ input * 48000/44100 ---
+        // --- stereo 44.1k → 48k: output length ≈ input * 48000/44100 ---
         {
             var conv = new FormatConverter(2, 44100);
             int srcFrames = 4410; // 0.1s
@@ -216,7 +216,7 @@ public static partial class LatencySelfTest
             }
         }
 
-        // --- 5.1 (6ch) â†’ stereo: first two channels kept ---
+        // --- 5.1 (6ch) → stereo: first two channels kept ---
         {
             var conv = new FormatConverter(6, 48000);
             var input = new float[6];
@@ -254,7 +254,7 @@ public static partial class LatencySelfTest
             }
         }
 
-        // --- stereo 96k â†’ 48k: half the frames, same pitch ---
+        // --- stereo 96k → 48k: half the frames, same pitch ---
         {
             var conv = new FormatConverter(2, 96000);
             int srcFrames = 9600; // 0.1s
@@ -428,7 +428,7 @@ public static partial class LatencySelfTest
 
         bool passed = failures.Count == 0;
         string summary = passed
-            ? "FormatConverter: all checks passed (monoâ†’stereo, 44.1/96â†’48 kHz, 5.1â†’stereo, block continuity, Â±1000 ppm drift)."
+            ? "FormatConverter: all checks passed (mono→stereo, 44.1/96→48 kHz, 5.1→stereo, block continuity, ±1000 ppm drift)."
             : "FormatConverter FAILED: " + string.Join("; ", failures);
         return new ConverterTestResult(passed, summary);
     }

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
@@ -188,10 +188,20 @@ internal sealed partial class WebShellController
     }
 
 
-    private void AddFilePlayer(double x = 80, double y = 120, string? path = null, string? connectTo = null)
+    private NodeEntry AddFilePlayer(
+        double x = 80,
+        double y = 120,
+        string? path = null,
+        string? connectTo = null,
+        bool detectNote = true,
+        bool recordHistory = true)
     {
         var source = new SourceNode("File player", SourceKind.File);
         var entry = RegisterSource(source, x, y);
+        // Match the CSS size used for file player nodes so graph placement and
+        // frame templates use the real footprint instead of a 204 px guess.
+        entry.Width = 340;
+        entry.Height = 343;
         if (!string.IsNullOrWhiteSpace(path))
         {
             try
@@ -200,7 +210,11 @@ internal sealed partial class WebShellController
                 source.SetFileNote(60, 60, 0);
                 entry.Title = Path.GetFileNameWithoutExtension(path);
                 source.Title = entry.Title;
-                _ = DetectFileRootNoteAfterLoad(entry.Id, path);
+                if (detectNote)
+                {
+                    _ = DetectFileRootNoteAfterLoad(entry.Id, path);
+                }
+
                 SetStatus($"File loaded: {Path.GetFileName(path)}. Press Start to play.");
             }
             catch (Exception ex)
@@ -210,7 +224,11 @@ internal sealed partial class WebShellController
             }
         }
 
-        PushAddNode(entry);
+        if (recordHistory)
+        {
+            PushAddNode(entry);
+        }
+
         if (!string.IsNullOrWhiteSpace(connectTo) && _nodes.TryGetValue(connectTo, out var target) && target.Output != null)
         {
             ConnectNodes(entry.Id, target.Id);
@@ -222,6 +240,8 @@ internal sealed partial class WebShellController
         {
             SetStatus("Added a file player. Choose a file to load audio.");
         }
+
+        return entry;
     }
 
     private void ChooseFilePlayerFile(string id)
@@ -248,6 +268,18 @@ internal sealed partial class WebShellController
         string path = dialog.FileName;
         source.SetFile(path, source.FileLoop);
         source.SetFileNote(60, 60, 0);
+        bool stemBusyHere = string.Equals(_stemNodeId, entry.Id, StringComparison.Ordinal);
+        if (stemBusyHere && !_stemIsDownload)
+        {
+            _stemCancel?.Cancel();
+        }
+
+        if (!stemBusyHere)
+        {
+            entry.StemPhase = "idle";
+            entry.StemProgress = 0;
+            entry.StemError = null;
+        }
         ReleaseFrozenProxyPath(previousPath);
         entry.Title = Path.GetFileNameWithoutExtension(path);
         source.Title = entry.Title;
@@ -1587,7 +1619,7 @@ internal sealed partial class WebShellController
             string kind = vst.IsInstrument ? "VST3 instrument" : "VST3 effect";
             entry.Subtitle = string.IsNullOrWhiteSpace(vst.Vendor)
                 ? kind
-                : $"{vst.Vendor} �� {kind}";
+                : $"{vst.Vendor} · {kind}";
         }
 
         if (vst.IsReady && vst.IsInstrument)
@@ -1834,6 +1866,14 @@ internal sealed partial class WebShellController
             dto.FileTargetNote = entry.Source.FileTargetNote;
             dto.FilePitchCents = entry.Source.FilePitchCents;
             dto.FileTapeMode = entry.Source.FileTapeMode;
+            var stemModel = StemSeparationService.FindModel(_settings.StemModel);
+            dto.StemModelInstalled = StemSeparationService.IsInstalled(stemModel);
+            dto.StemModelName = stemModel.Name;
+            dto.StemCount = stemModel.StemKeys.Count;
+            dto.StemKaraoke = _settings.StemKaraoke;
+            dto.StemPhase = entry.StemPhase;
+            dto.StemProgress = entry.StemProgress;
+            dto.StemError = entry.StemError;
             dto.IsMetronome = entry.Source.IsMetronome;
             dto.MetronomeBpm = entry.Source.MetronomeBpm;
             dto.MetronomeBeatsPerBar = entry.Source.MetronomeBeatsPerBar;
@@ -1871,9 +1911,12 @@ internal sealed partial class WebShellController
             dto.TtsSpeed = entry.TtsSpeed;
             dto.TtsVoice = entry.TtsVoice;
             dto.TtsLanguage = entry.TtsLanguage ?? SpeechLanguage.Auto;
+            dto.TtsReferencePath = entry.TtsReferencePath;
+            dto.TtsReferenceName = entry.TtsReferenceName;
             dto.TtsLanguages = SpeechLanguage.SupportedFor(TtsModels.Find(dto.TtsModel)?.Family);
             dto.TtsUsesGpu = false;
             dto.TtsVoices = TtsModels.Find(dto.TtsModel)?.Voices.ToList() ?? new();
+            dto.TtsCanClone = string.Equals(TtsModels.Find(dto.TtsModel)?.Family, "pocket", StringComparison.Ordinal);
             dto.TtsStatus = entry.TtsStatus;
             dto.TtsModelInstalled = TtsModels.IsInstalled(dto.TtsModel);
             dto.TtsSources = entry.Source.Kind == SourceKind.Tts ? BuildTtsSources(entry.Id) : new();
@@ -3652,7 +3695,7 @@ internal sealed partial class WebShellController
         int failed = recorders.Count - saved;
         SetStatus(recorders.Count == 0
             ? "Routing stopped."
-            : $"Routing stopped �� {saved} recording(s) saved{(failed > 0 ? $", {failed} failed" : string.Empty)}.");
+            : $"Routing stopped · {saved} recording(s) saved{(failed > 0 ? $", {failed} failed" : string.Empty)}.");
         PublishGraph();
         PublishTelemetry(force: true);
 

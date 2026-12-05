@@ -17,6 +17,8 @@ public enum AudioFileFormat
     Wav32Float,
     Mp3,
     Flac,
+    Aac,
+    Wma,
 }
 
 /// <summary>User-facing name, extension and file-dialog filter for a format.</summary>
@@ -69,6 +71,20 @@ public static class AudioFileFormats
             Extension = "flac",
             Filter = "FLAC audio (*.flac)|*.flac",
         },
+        new AudioFileFormatInfo
+        {
+            Format = AudioFileFormat.Aac,
+            DisplayName = "M4A - AAC 192 kbps",
+            Extension = "m4a",
+            Filter = "M4A audio (*.m4a)|*.m4a",
+        },
+        new AudioFileFormatInfo
+        {
+            Format = AudioFileFormat.Wma,
+            DisplayName = "WMA - 192 kbps",
+            Extension = "wma",
+            Filter = "WMA audio (*.wma)|*.wma",
+        },
     };
 
     public static AudioFileFormatInfo Get(AudioFileFormat format) =>
@@ -78,10 +94,11 @@ public static class AudioFileFormats
         Enum.TryParse<AudioFileFormat>(name, ignoreCase: true, out var format) ? format : AudioFileFormat.Wav24;
 
     /// <summary>Container/encoder rates exposed by the recorder UI.</summary>
-    public static IReadOnlyList<int> SupportedRates(AudioFileFormat format) =>
-        format == AudioFileFormat.Mp3
-            ? [44_100, 48_000]
-            : [44_100, 48_000, 96_000];
+    public static IReadOnlyList<int> SupportedRates(AudioFileFormat format) => format switch
+    {
+        AudioFileFormat.Mp3 or AudioFileFormat.Aac or AudioFileFormat.Wma => [44_100, 48_000],
+        _ => [44_100, 48_000, 96_000],
+    };
 
     public static bool SupportsSampleRate(AudioFileFormat format, int sampleRate) =>
         SupportedRates(format).Contains(sampleRate);
@@ -149,7 +166,7 @@ public sealed class AudioFileRecorder : IDisposable
     public long DroppedFrames => Interlocked.Read(ref _droppedFrames);
     public double Duration => Frames / (double)_sampleRate;
     public string? LastError => _lastError;
-    public bool IsCompressed => _format is AudioFileFormat.Mp3 or AudioFileFormat.Flac;
+    public bool IsCompressed => _format is AudioFileFormat.Mp3 or AudioFileFormat.Flac or AudioFileFormat.Aac or AudioFileFormat.Wma;
 
     /// <summary>Accepts one interleaved float block from the render thread.</summary>
     public void Write(float[] samples, int count) =>
@@ -240,13 +257,20 @@ public sealed class AudioFileRecorder : IDisposable
 
     private void EncodeLoop()
     {
-        if (_format == AudioFileFormat.Mp3)
+        switch (_format)
         {
-            MediaFoundationEncoder.EncodeToMp3(_provider!, _path, 192000);
-        }
-        else
-        {
-            MediaFoundationEncoder.EncodeToFlac(_provider!, _path);
+            case AudioFileFormat.Mp3:
+                MediaFoundationEncoder.EncodeToMp3(_provider!, _path, 192000);
+                break;
+            case AudioFileFormat.Aac:
+                MediaFoundationEncoder.EncodeToAac(_provider!, _path, 192000);
+                break;
+            case AudioFileFormat.Wma:
+                MediaFoundationEncoder.EncodeToWma(_provider!, _path, 192000);
+                break;
+            default:
+                MediaFoundationEncoder.EncodeToFlac(_provider!, _path);
+                break;
         }
     }
 

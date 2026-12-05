@@ -457,6 +457,20 @@ internal sealed partial class WebShellController
         run.Check("streaming tts catalog",
             TtsModels.All.Any(model => model.Family == "kokoro-sharp") &&
             TtsModels.All.Any(model => model.Family == "piper"));
+        run.Check("Pocket and Kitten TTS catalog",
+            TtsModels.Find("pocket-tts-en")?.Family == "pocket" &&
+            TtsModels.Find("pocket-tts-en")?.Voices.Any(voice => voice.StartsWith("Bria", StringComparison.Ordinal)) == true &&
+            TtsModels.Find("kitten-nano-en-v0_8")?.Family == "kitten" &&
+            TtsModels.Find("kitten-nano-en-v0_8")?.ExtraFiles?.Count == 1 &&
+            SpeechLanguage.IsSupported("pocket", "en") &&
+            SpeechLanguage.IsSupported("kitten", "en") &&
+            !SpeechLanguage.IsSupported("pocket", "pt"));
+        run.Check("compressed export formats",
+            AudioFileFormats.All.Any(format => format.Format == AudioFileFormat.Aac) &&
+            AudioFileFormats.All.Any(format => format.Format == AudioFileFormat.Wma) &&
+            AudioFileFormats.Get(AudioFileFormat.Aac).Extension == "m4a" &&
+            AudioFileFormats.SupportsSampleRate(AudioFileFormat.Wma, 48_000) &&
+            !AudioFileFormats.SupportsSampleRate(AudioFileFormat.Aac, 96_000));
     
         run.Check("effect catalog defers probes", _effectParameterCache == null);
         RefreshEffectsAndChains();

@@ -3379,7 +3379,7 @@ public sealed partial class TimelineService : IDisposable
             throw new InvalidOperationException("The clip path must be a local file.");
         }
 
-        using var reader = new AudioFileReader(path);
+        using var reader = new AudioFileDecoder(path);
         ISampleProvider sampleProvider = reader;
         var converter = new FormatConverter(reader.WaveFormat.Channels, reader.WaveFormat.SampleRate);
         var converted = new List<float>();

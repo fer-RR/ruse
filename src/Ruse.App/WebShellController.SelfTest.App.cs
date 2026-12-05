@@ -45,6 +45,7 @@ internal sealed partial class WebShellController
                 RuseFolders.Presets,
                 RuseFolders.Recordings,
                 RuseFolders.Samples,
+                RuseFolders.Stems,
                 RuseFolders.Exports,
                 RuseFolders.Notes,
             }.All(Directory.Exists));

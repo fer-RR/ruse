@@ -2,11 +2,8 @@ import { useState } from 'react';
 import { Check, FolderOpen, Trash2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { send } from '../bridge';
+import { formatModelSize } from '../modelSize';
 import type { TranslatorDownload, TranslatorModelInfo } from '../types';
-
-function formatModelSize(sizeMb: number): string {
-  return sizeMb >= 1000 ? `${(sizeMb / 1000).toFixed(1)} GB` : `${sizeMb} MB`;
-}
 
 function formatVram(vramMb: number): string {
   return vramMb % 1024 === 0 ? `${vramMb / 1024}` : `${(vramMb / 1024).toFixed(1)}`;

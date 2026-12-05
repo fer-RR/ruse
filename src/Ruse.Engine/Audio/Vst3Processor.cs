@@ -40,6 +40,7 @@ public sealed class Vst3Processor : IVst3Processor
     private int _latency;
     private bool _hasEditor;
     private bool _isInstrument;
+    private volatile bool _instrumentOverride;
     private volatile bool _ready;
     private bool _disposed;
     private int _started;
@@ -89,7 +90,18 @@ public sealed class Vst3Processor : IVst3Processor
     public string Status => _state;
     public string? Error => _error;
     public bool IsReady => _ready;
-    public bool IsInstrument => _ready ? _isInstrument : _allowInstrument;
+    public bool IsInstrument => _instrumentOverride || (_ready ? _isInstrument : _allowInstrument);
+
+    public void SetInstrumentOverride(bool value)
+    {
+        if (_instrumentOverride == value)
+        {
+            return;
+        }
+
+        _instrumentOverride = value;
+        RaiseChanged();
+    }
     public bool HasEditor => _hasEditor;
     public bool IsEditorOpen
     {

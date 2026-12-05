@@ -53,6 +53,7 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     private volatile Vst3HostInfo? _info;
     private volatile AudioParameter[] _parameters = Array.Empty<AudioParameter>();
     private volatile string? _error;
+    private volatile bool _instrumentOverride;
     private volatile bool _ready;
     private int _started;
     private long _audioCallStarted;
@@ -94,9 +95,21 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     public string Status => _info?.Status ?? (_error == null ? "Loading plugin" : "Error");
     public string? Error => _error ?? _info?.Error;
     public bool IsReady => _ready && _info?.IsReady == true;
-    public bool IsInstrument => _info is { } info
+    public bool IsInstrument => _instrumentOverride || (_info is { } info
         ? info.IsInstrument
-        : _allowInstrument;
+        : _allowInstrument);
+
+    public void SetInstrumentOverride(bool value)
+    {
+        if (_instrumentOverride == value)
+        {
+            return;
+        }
+
+        _instrumentOverride = value;
+        RaiseChanged();
+    }
+
     public bool HasEditor => _info?.HasEditor == true;
     public bool IsEditorOpen => _info?.IsEditorOpen == true;
     public int LatencySamples => IsReady
@@ -208,7 +221,10 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             startInfo.ArgumentList.Add(audioName);
             startInfo.ArgumentList.Add(controlName);
             startInfo.ArgumentList.Add(_identifier);
-            startInfo.ArgumentList.Add(_lastState ?? _initialState ?? "");
+            // The plugin state can be hundreds of kilobytes (OB-Xd), which is
+            // past the Windows command-line limit. It is restored over the
+            // control pipe once the host is ready.
+            startInfo.ArgumentList.Add("");
             string handshakeToken = Guid.NewGuid().ToString("N");
             startInfo.ArgumentList.Add(handshakeToken);
             startInfo.ArgumentList.Add(_allowInstrument ? "1" : "0");
@@ -264,6 +280,37 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             {
                 Fail(_info.Error);
                 return;
+            }
+
+            string? restoreState = _lastState ?? _initialState;
+            if (!string.IsNullOrEmpty(restoreState))
+            {
+                var loaded = SendControl(new Vst3HostRequest
+                {
+                    Command = "load-state",
+                    State = restoreState,
+                }, timeoutMs: 30000);
+                if (loaded is not { Ok: true })
+                {
+                    Fail("The VST3 plugin did not accept its saved state.");
+                    ScheduleRestart();
+                    return;
+                }
+
+                var refreshed = await WaitForInfoAsync(TimeSpan.FromSeconds(60));
+                if (refreshed == null)
+                {
+                    Fail("The isolated VST3 host did not report ready after restoring its state.");
+                    ScheduleRestart();
+                    return;
+                }
+
+                _info = refreshed;
+                if (_info.Error != null)
+                {
+                    Fail(_info.Error);
+                    return;
+                }
             }
 
             BuildParameters(_info);
@@ -408,7 +455,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         }
     }
 
-    private Vst3HostResponse? SendControl(Vst3HostRequest request)
+    private Vst3HostResponse? SendControl(
+        Vst3HostRequest request, int timeoutMs = ControlTimeoutMs)
     {
         lock (_controlLock)
         {
@@ -422,10 +470,10 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             try
             {
                 Task<Vst3HostResponse?> task = SendControlAsync(pipe, request);
-                if (!task.Wait(ControlTimeoutMs))
+                if (!task.Wait(timeoutMs))
                 {
                     ObserveFault(task);
-                    KillHost("control call exceeded 1.5 s");
+                    KillHost($"control call exceeded {timeoutMs} ms");
                     return null;
                 }
 
@@ -686,7 +734,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
 
     public string? CaptureStateBase64()
     {
-        var response = SendControl(new Vst3HostRequest { Command = "state" });
+        var response = SendControl(
+            new Vst3HostRequest { Command = "state" }, timeoutMs: 30000);
         if (response is { Ok: true, State.Length: > 0 })
         {
             lock (_stateLock)
@@ -714,7 +763,7 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         {
             Command = "load-state",
             State = stateBase64,
-        });
+        }, timeoutMs: 30000);
         if (response is not { Ok: true })
         {
             return false;

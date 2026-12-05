@@ -10,7 +10,7 @@ public static class AudioFilePeaks
     {
         count = Math.Max(1, count);
         int targetFrames = Math.Max(1, (int)(Math.Max(0.1, seconds) * FormatConverter.TargetSampleRate));
-        using var reader = new AudioFileReader(path);
+        using var reader = new AudioFileDecoder(path);
         int channels = Math.Max(1, reader.WaveFormat.Channels);
         int sampleRate = Math.Max(1, reader.WaveFormat.SampleRate);
         var converter = new FormatConverter(channels, sampleRate, FormatConverter.TargetSampleRate);

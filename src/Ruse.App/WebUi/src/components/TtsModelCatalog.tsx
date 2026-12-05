@@ -2,11 +2,8 @@ import { useState } from 'react';
 import { Check, FolderOpen, Trash2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { send } from '../bridge';
+import { formatModelSize } from '../modelSize';
 import type { TtsDownload, TtsModelInfo } from '../types';
-
-function formatSize(sizeMb: number): string {
-  return sizeMb >= 1000 ? `${(sizeMb / 1000).toFixed(1)} GB` : `${sizeMb} MB`;
-}
 
 function TtsTier({
   model, selected, download, activeDownload, pendingDelete, setPendingDelete, onSelectDefault,
@@ -31,7 +28,7 @@ function TtsTier({
     <article className={`model-tier tier-tts ${model.installed ? 'installed' : ''} ${selected ? 'selected' : ''} ${isDownloading ? 'downloading' : ''}`} aria-busy={isDownloading || undefined}>
       <div className="model-tier-head">
         <strong>{model.name}</strong>
-        <span className="model-tier-size">{formatSize(model.sizeMb)}</span>
+        <span className="model-tier-size">{formatModelSize(model.sizeMb)}</span>
         {model.installed && <span className="model-tier-installed" title={t('Installed')}><Check size={11} /></span>}
       </div>
       <small className="model-tier-note">{model.languages}</small>

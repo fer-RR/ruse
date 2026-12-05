@@ -69,40 +69,73 @@ internal static class Vst3SelfTest
 
     public static string RunIsolated(string identifier, int timeoutSeconds = 60)
     {
-        using var processor = new IsolatedVst3Processor(identifier, allowInstrument: true);
-        DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
-        while (!processor.IsReady && processor.Error == null && DateTime.UtcNow < deadline)
+        string summary;
+        string? state;
+        int parameterCount;
+        using (var processor = new IsolatedVst3Processor(identifier, allowInstrument: true))
         {
-            Thread.Sleep(50);
-        }
-
-        if (!processor.IsReady)
-        {
-            return $"FAILED: {processor.Error ?? "timed out waiting for the isolated plugin"}";
-        }
-
-        var block = new float[480 * 2];
-        double rms = 0;
-        for (int pass = 0; pass < 10; pass++)
-        {
-            for (int frame = 0; frame < 480; frame++)
+            DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+            while (!processor.IsReady && processor.Error == null && DateTime.UtcNow < deadline)
             {
-                float sample = 0.2f * MathF.Sin(2f * MathF.PI * 440f * (pass * 480 + frame) / 48000f);
-                block[frame * 2] = sample;
-                block[frame * 2 + 1] = sample;
+                Thread.Sleep(50);
             }
 
-            processor.Process(block, 480);
-            if (pass == 9)
+            if (!processor.IsReady)
             {
-                for (int i = 0; i < block.Length; i++) rms += block[i] * block[i];
-                rms = Math.Sqrt(rms / block.Length);
+                return $"FAILED: {processor.Error ?? "timed out waiting for the isolated plugin"}";
             }
+
+            var block = new float[480 * 2];
+            double rms = 0;
+            for (int pass = 0; pass < 10; pass++)
+            {
+                for (int frame = 0; frame < 480; frame++)
+                {
+                    float sample = 0.2f * MathF.Sin(
+                        2f * MathF.PI * 440f * (pass * 480 + frame) / 48000f);
+                    block[frame * 2] = sample;
+                    block[frame * 2 + 1] = sample;
+                }
+
+                processor.Process(block, 480);
+                if (pass == 9)
+                {
+                    for (int i = 0; i < block.Length; i++) rms += block[i] * block[i];
+                    rms = Math.Sqrt(rms / block.Length);
+                }
+            }
+
+            state = processor.CaptureStateBase64();
+            parameterCount = processor.Parameters.Count;
+            summary = $"name={processor.PluginName}; vendor={processor.Vendor}; " +
+                      $"version={processor.Version}; parameters={parameterCount}; " +
+                      $"latency={processor.LatencySamples} frames; editor={processor.HasEditor}; " +
+                      $"rms={rms:0.0000}; state={(state?.Length ?? 0)} chars";
         }
-        string state = processor.CaptureStateBase64() is { Length: > 0 } saved ? $"{saved.Length} chars" : "none";
-        return $"name={processor.PluginName}; vendor={processor.Vendor}; version={processor.Version}; " +
-               $"parameters={processor.Parameters.Count}; latency={processor.LatencySamples} frames; " +
-               $"editor={processor.HasEditor}; rms={rms:0.0000}; state={state}";
+
+        if (string.IsNullOrEmpty(state))
+        {
+            return summary + "; restored=no-state";
+        }
+
+        using (var restored = new IsolatedVst3Processor(identifier, state, allowInstrument: true))
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+            while (!restored.IsReady && restored.Error == null && DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(50);
+            }
+
+            if (!restored.IsReady)
+            {
+                return summary + $"; restored=FAILED: {restored.Error ?? "timeout"}";
+            }
+
+            string? restoredState = restored.CaptureStateBase64();
+            bool same = string.Equals(restoredState, state, StringComparison.Ordinal);
+            return summary + $"; restored={(same ? "ok" : "FAILED: state mismatch")}; " +
+                   $"restoredState={(restoredState?.Length ?? 0)} chars";
+        }
     }
 
     public static string RunInstrument(
@@ -124,6 +157,10 @@ internal static class Vst3SelfTest
             {
                 return $"FAILED: {processor.Error ?? "timed out waiting for the instrument"}";
             }
+
+            bool reportedInstrument = processor.IsInstrument;
+            processor.SetInstrumentOverride(true);
+            bool overrideInstrument = processor.IsInstrument;
 
             string? directory = Path.GetDirectoryName(outputPath);
             if (!string.IsNullOrEmpty(directory))
@@ -183,9 +220,10 @@ internal static class Vst3SelfTest
             processor.SetTransportState(false);
             double rms = measured > 0 ? Math.Sqrt(sum / measured) : 0;
             return $"name={processor.PluginName}; vendor={processor.Vendor}; " +
-                   $"instrument={processor.IsInstrument}; parameters={processor.Parameters.Count}; " +
-                   $"latency={processor.LatencySamples} frames; editor={processor.HasEditor}; " +
-                   $"peak={peak:0.0000}; rms={rms:0.0000}; file={outputPath}";
+                   $"instrument={reportedInstrument}; override={overrideInstrument}; " +
+                   $"parameters={processor.Parameters.Count}; latency={processor.LatencySamples} frames; " +
+                   $"editor={processor.HasEditor}; peak={peak:0.0000}; rms={rms:0.0000}; " +
+                   $"file={outputPath}";
         }
         catch (Exception ex)
         {

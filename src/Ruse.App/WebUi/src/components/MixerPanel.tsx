@@ -5,6 +5,7 @@ import { send } from '../bridge';
 import { formatGainDb, nextVolumeValue } from '../gain';
 import { useI18n } from '../i18n';
 import { useGlobalTelemetry, useNodeTelemetry, useUiTelemetry } from '../telemetry';
+import { useCoalescedCallback } from '../useCoalescedCallback';
 import type { LinkModel, NodeModel } from '../types';
 
 const MIN_DB = -60;
@@ -236,6 +237,8 @@ function MixerStrip({ node, outputs, links, inserts, vertical, groupColors, grou
   const [volume, setVolume] = useState(node.volume);
   const [dropTarget, setDropTarget] = useState(false);
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
+  const { queue: queueGain, flush: flushGain } = useCoalescedCallback(
+    (next: number) => send('gain', { id: node.id, value: next }));
   const groupButtonRef = useRef<HTMLButtonElement>(null);
   const groupMenuRef = useRef<HTMLSpanElement>(null);
   useEffect(() => setVolume(node.volume), [node.volume]);
@@ -435,20 +438,24 @@ function MixerStrip({ node, outputs, links, inserts, vertical, groupColors, grou
           onChange={event => {
             const next = Number(event.target.value);
             setVolume(next);
-            send('gain', { id: node.id, value: next });
+            queueGain(next);
           }}
+          onPointerUp={flushGain}
+          onBlur={flushGain}
           onDoubleClick={() => {
             setVolume(1);
-            send('gain', { id: node.id, value: 1 });
+            queueGain(1);
+            flushGain();
           }}
           onKeyDown={event => {
             const next = nextVolumeValue(event, volume);
             if (next !== null) {
               event.preventDefault();
               setVolume(next);
-              send('gain', { id: node.id, value: next });
+              queueGain(next);
             }
           }}
+          onKeyUp={flushGain}
         />
       </div>
       <div className="fader-scale" aria-hidden="true">
@@ -519,6 +526,8 @@ function MasterStrip({ outputs, vertical }: { outputs: NodeModel[]; vertical: bo
   const ui = useUiTelemetry();
   const [volume, setVolume] = useState(ui.masterGain);
   useEffect(() => setVolume(ui.masterGain), [ui.masterGain]);
+  const { queue: queueMaster, flush: flushMaster } = useCoalescedCallback(
+    (next: number) => send('master-gain', { value: next }));
 
   return (
     <div className={`mixer-strip mixer-output mixer-master ${vertical ? 'vertical' : ''} ${ui.masterMuted ? 'muted' : ''}`}>
@@ -547,20 +556,24 @@ function MasterStrip({ outputs, vertical }: { outputs: NodeModel[]; vertical: bo
           onChange={event => {
             const next = Number(event.target.value);
             setVolume(next);
-            send('master-gain', { value: next });
+            queueMaster(next);
           }}
+          onPointerUp={flushMaster}
+          onBlur={flushMaster}
           onDoubleClick={() => {
             setVolume(1);
-            send('master-gain', { value: 1 });
+            queueMaster(1);
+            flushMaster();
           }}
           onKeyDown={event => {
             const next = nextVolumeValue(event, volume);
             if (next !== null) {
               event.preventDefault();
               setVolume(next);
-              send('master-gain', { value: next });
+              queueMaster(next);
             }
           }}
+          onKeyUp={flushMaster}
         />
       </div>
       <div className="fader-scale" aria-hidden="true">

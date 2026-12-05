@@ -34,11 +34,11 @@ public sealed class AudioFileAnalysis
     public static AudioFileAnalysis Analyze(string path, CancellationToken cancellationToken)
     {
         var file = new FileInfo(path);
-        using var reader = new AudioFileReader(path);
+        using var reader = new AudioFileDecoder(path);
         WaveFormat format = reader.WaveFormat;
         int channels = Math.Max(1, format.Channels);
         int sampleRate = Math.Max(1, format.SampleRate);
-        double duration = reader.TotalTime.TotalSeconds;
+        double duration = reader.TotalSeconds;
 
         var converter = new FormatConverter(channels, sampleRate, FormatConverter.TargetSampleRate);
         var loudness = new LoudnessTap();

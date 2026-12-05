@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
   Activity, Clock3, FolderOpen, LayoutGrid, MicOff, Minus, RefreshCw, SlidersHorizontal,
@@ -9,6 +9,7 @@ import { formatGainDb, nextVolumeValue } from '../gain';
 import { useI18n } from '../i18n';
 import { withShortcut } from '../shortcuts';
 import { useGlobalTelemetry, useRecordingSummary } from '../telemetry';
+import { useCoalescedCallback } from '../useCoalescedCallback';
 import type { StatusMessage } from '../types';
 
 function WindowButton({ action, label, children, danger = false }: { action: string; label: string; children: ReactNode; danger?: boolean }) {
@@ -81,7 +82,7 @@ function ToolButton({ icon, children, title, onClick, danger = false, active = f
   return <button className={`tool-button ${danger ? 'danger' : ''} ${active ? 'active' : ''} ${accent && active ? 'accent' : ''}`} title={title} aria-pressed={active || undefined} onClick={onClick}>{icon}<span>{children}</span></button>;
 }
 
-export function Toolbar({ running, audioPlaying, micMuted, canUndo, canRedo, undoLabel, redoLabel, onTransport, onRefresh, onSave, onLoad, onClear, onUndo, onRedo, onTidy, onMicMute, onSettings, mixerOpen, onMixer, diagnosticsOpen, onDiagnostics, timelineOpen, onTimeline, onCheckRoute }: {
+export const Toolbar = memo(function Toolbar({ running, audioPlaying, micMuted, canUndo, canRedo, undoLabel, redoLabel, onTransport, onRefresh, onSave, onLoad, onClear, onUndo, onRedo, onTidy, onMicMute, onSettings, mixerOpen, onMixer, diagnosticsOpen, onDiagnostics, timelineOpen, onTimeline, onCheckRoute }: {
   running: boolean;
   audioPlaying: boolean;
   micMuted: boolean;
@@ -137,18 +138,19 @@ export function Toolbar({ running, audioPlaying, micMuted, canUndo, canRedo, und
       </div>
     </div>
   );
-}
+});
 
 function MasterVolume({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   const { t } = useI18n();
   const [local, setLocal] = useState(value);
   useEffect(() => setLocal(value), [value]);
+  const { queue, flush } = useCoalescedCallback(onChange);
   const commit = (next: number) => {
     setLocal(next);
-    onChange(next);
+    queue(next);
   };
   return (
-    <label className="master-volume"><span>{t('Master')}</span><span className="volume-slider"><input type="range" min={0} max={1.5} step={0.01} value={local} aria-valuetext={formatGainDb(local)} onChange={event => commit(Number(event.target.value))} onDoubleClick={() => commit(1)} onKeyDown={event => { const next = nextVolumeValue(event, local); if (next !== null) { event.preventDefault(); commit(next); } }} /><small className="volume-db">{formatGainDb(local)}</small></span><strong>{Math.round(local * 100)}%</strong></label>
+    <label className="master-volume"><span>{t('Master')}</span><span className="volume-slider"><input type="range" min={0} max={1.5} step={0.01} value={local} aria-valuetext={formatGainDb(local)} onChange={event => commit(Number(event.target.value))} onPointerUp={flush} onBlur={flush} onDoubleClick={() => { setLocal(1); queue(1); flush(); }} onKeyDown={event => { const next = nextVolumeValue(event, local); if (next !== null) { event.preventDefault(); commit(next); } }} onKeyUp={flush} /><small className="volume-db">{formatGainDb(local)}</small></span><strong>{Math.round(local * 100)}%</strong></label>
   );
 }
 

@@ -14,8 +14,8 @@ public static class SampleNoteDetector
         confidence = 0;
         try
         {
-            using var reader = new AudioFileReader(path);
-            ISampleProvider sampleProvider = reader.ToSampleProvider();
+            using var reader = new AudioFileDecoder(path);
+            ISampleProvider sampleProvider = reader;
             int channels = Math.Max(1, reader.WaveFormat.Channels);
             int sourceRate = Math.Max(8000, reader.WaveFormat.SampleRate);
             int maxFrames = sourceRate * MaxSeconds;

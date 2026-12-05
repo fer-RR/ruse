@@ -532,30 +532,43 @@ internal sealed partial class WebShellController
                     return;
                 }
 
-                if (_timeline != null)
+                try
                 {
-                    if (kind == MidiTransportKind.Start)
+                    if (_timeline != null)
                     {
-                        _timeline.Seek(0);
+                        if (kind == MidiTransportKind.Start)
+                        {
+                            _timeline.Seek(0);
+                        }
+
+                        if (playing)
+                        {
+                            TimelinePlay();
+                        }
+                        else
+                        {
+                            TimelinePause();
+                        }
                     }
 
                     if (playing)
                     {
-                        TimelinePlay();
+                        StartRouting();
                     }
                     else
                     {
-                        TimelinePause();
+                        StopRouting();
                     }
                 }
-
-                if (playing)
+                catch (Exception ex)
                 {
-                    StartRouting();
-                }
-                else
-                {
-                    StopRouting();
+                    // A MIDI transport message must not take down the app when
+                    // the output device is busy or unavailable.
+                    AppLog.Warning(
+                        "Could not follow the MIDI transport: " + ex.GetBaseException().Message);
+                    SetStatus(
+                        $"Could not follow the MIDI transport: {ex.GetBaseException().Message}",
+                        isError: true);
                 }
             }));
         }
@@ -629,6 +642,32 @@ internal sealed partial class WebShellController
         RefreshVst3MidiTargets();
         SetStatus(enabled ? $"{entry.Title}: receiving MIDI input." : $"{entry.Title}: MIDI input disabled.");
         PublishGraph();
+    }
+
+    private void SetVst3InstrumentMode(string id)
+    {
+        if (!_nodes.TryGetValue(id, out var entry) || entry.Modifier == null)
+        {
+            return;
+        }
+
+        var processors = entry.Modifier.Processors.OfType<IVst3Processor>().ToArray();
+        if (processors.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var processor in processors)
+        {
+            processor.SetInstrumentOverride(true);
+            MarkVst3Instrument(processor.Identifier);
+        }
+
+        entry.Vst3MidiEnabled = true;
+        entry.Vst3MidiConfigured = true;
+        RefreshVst3MidiTargets();
+        PublishGraph();
+        SetStatus($"{entry.Title}: treated as an instrument. Record MIDI is now available.");
     }
 
     private void SetVst3MidiChannel(string id, int channel)

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Ruse.App;
@@ -155,6 +155,13 @@ internal sealed class NodeDto
     public int FileTargetNote { get; set; } = 60;
     public float FilePitchCents { get; set; }
     public bool FileTapeMode { get; set; }
+    public bool StemModelInstalled { get; set; }
+    public string? StemModelName { get; set; }
+    public int StemCount { get; set; } = 4;
+    public bool StemKaraoke { get; set; }
+    public string? StemPhase { get; set; }
+    public int StemProgress { get; set; }
+    public string? StemError { get; set; }
     public bool IsMetronome { get; set; }
     public float MetronomeBpm { get; set; } = 120f;
     public int MetronomeBeatsPerBar { get; set; } = 4;
@@ -189,8 +196,11 @@ internal sealed class NodeDto
     public float TtsSpeed { get; set; } = 1f;
     public int TtsVoice { get; set; }
     public string? TtsLanguage { get; set; } = "auto";
+    public string? TtsReferencePath { get; set; }
+    public string? TtsReferenceName { get; set; }
     public List<string> TtsLanguages { get; set; } = new();
     public List<string> TtsVoices { get; set; } = new();
+    public bool TtsCanClone { get; set; }
     public bool TtsUsesGpu { get; set; }
     public string? TtsStatus { get; set; }
     public bool TtsModelInstalled { get; set; }
@@ -707,6 +717,14 @@ internal sealed class SettingsDto
     public float TtsSpeed { get; set; } = 1f;
     public List<TtsModelDto> TtsModels { get; set; } = new();
     public TtsDownloadDto? TtsDownload { get; set; }
+    public string StemModel { get; set; } = "htdemucs";
+    public List<StemModelDto> StemModels { get; set; } = new();
+    public StemDownloadDto? StemDownload { get; set; }
+    public string StemOutputDirectory { get; set; } = "";
+    public string StemOutputFolder { get; set; } = "";
+    public int StemSampleRate { get; set; } = 48000;
+    public string StemOutputFormat { get; set; } = "wav";
+    public bool StemKaraoke { get; set; }
     public bool StreamingAsrEnabled { get; set; }
     public string SpeechLatencyMode { get; set; } = "balanced";
     public bool VoskInstalled { get; set; }
@@ -817,6 +835,26 @@ internal sealed class TtsModelDto
 }
 
 internal sealed class TtsDownloadDto
+{
+    public string Id { get; set; } = "";
+    public string Phase { get; set; } = "";
+    public int Percent { get; set; }
+    public string Message { get; set; } = "";
+}
+
+internal sealed class StemModelDto
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int StemCount { get; set; }
+    public int SizeMb { get; set; }
+    public bool Installed { get; set; }
+    public string InstalledSize { get; set; } = "";
+    public string License { get; set; } = "";
+    public string Note { get; set; } = "";
+}
+
+internal sealed class StemDownloadDto
 {
     public string Id { get; set; } = "";
     public string Phase { get; set; } = "";

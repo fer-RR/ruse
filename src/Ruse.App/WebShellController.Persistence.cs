@@ -159,6 +159,8 @@ internal sealed partial class WebShellController
                     TtsSpeed = entry.TtsSpeed,
                     TtsVoice = entry.TtsVoice,
                     TtsLanguage = entry.TtsLanguage,
+                    TtsReferencePath = entry.TtsReferencePath,
+                    TtsReferenceName = entry.TtsReferenceName,
                     NetworkPort = entry.Source.NetworkPort,
                     X = entry.X + offsetX,
                     Y = entry.Y + offsetY,
@@ -657,6 +659,8 @@ internal sealed partial class WebShellController
                     sourceEntry.TtsLanguage = string.IsNullOrWhiteSpace(saved.TtsLanguage)
                         ? SpeechLanguage.Auto
                         : SpeechLanguage.Normalize(saved.TtsLanguage);
+                    sourceEntry.TtsReferencePath = saved.TtsReferencePath;
+                    sourceEntry.TtsReferenceName = saved.TtsReferenceName;
                     sourceEntry.TtsStatus = TtsModels.IsInstalled(sourceEntry.TtsModel) ? "Ready" : "No model installed";
                 }
                 sourceEntry.Width = saved.Width;
@@ -1346,6 +1350,8 @@ internal sealed partial class WebShellController
         string oldTranslatorTarget = _settings.TranslatorTarget;
         string oldTranslationProvider = _settings.TranslationProvider;
         string oldTtsModel = _settings.TtsModel;
+        string oldStemModel = _settings.StemModel;
+        bool oldStemKaraoke = _settings.StemKaraoke;
         _settings.AutoLoadSession = settings.AutoLoadSession;
         _settings.FollowPlayingApps = settings.FollowPlayingApps;
         _settings.RestoreAppRoutes = settings.RestoreAppRoutes;
@@ -1475,6 +1481,12 @@ internal sealed partial class WebShellController
             ? "opus" : "qwen";
         _settings.TtsModel = TtsModels.Find(settings.TtsModel)?.Id ?? TtsModels.DefaultId;
         _settings.TtsSpeed = Math.Clamp(settings.TtsSpeed <= 0 ? 1f : settings.TtsSpeed, 0.5f, 2f);
+        _settings.StemModel = StemSeparationService.FindModel(settings.StemModel).Id;
+        _settings.StemSampleRate = StemSeparationService.NormalizeSampleRate(settings.StemSampleRate);
+        _settings.StemOutputFormat = StemSeparationService.FormatId(
+            StemSeparationService.ParseFormat(settings.StemOutputFormat));
+        _settings.StemKaraoke = settings.StemKaraoke;
+        _settings.StemOutputDirectory = NormalizeStemOutputDirectory(settings.StemOutputDirectory);
         _settings.StreamingAsrEnabled = settings.StreamingAsrEnabled;
         StreamingAsrOptions.Enabled = _settings.StreamingAsrEnabled;
         _settings.SpeechLatencyMode = string.Equals(settings.SpeechLatencyMode, "dubbing", StringComparison.OrdinalIgnoreCase)
@@ -1563,7 +1575,9 @@ internal sealed partial class WebShellController
             !string.Equals(oldTranslatorModel, newTranslatorModel, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(oldTranslatorTarget, newTranslatorTarget, StringComparison.OrdinalIgnoreCase) ||
             providerChanged ||
-            !string.Equals(oldTtsModel, newTtsModel, StringComparison.OrdinalIgnoreCase);
+            !string.Equals(oldTtsModel, newTtsModel, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(oldStemModel, _settings.StemModel, StringComparison.OrdinalIgnoreCase) ||
+            oldStemKaraoke != _settings.StemKaraoke;
 
         PublishSettings();
         if (graphSettingsChanged)
@@ -2456,9 +2470,9 @@ internal sealed partial class WebShellController
             long frames;
             try
             {
-                using var reader = new AudioFileReader(path);
+                using var reader = new AudioFileDecoder(path);
                 frames = (long)Math.Round(
-                    reader.TotalTime.TotalSeconds * AudioEngineConfig.SampleRate);
+                    reader.TotalSeconds * AudioEngineConfig.SampleRate);
             }
             catch
             {

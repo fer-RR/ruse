@@ -6,7 +6,7 @@ namespace Ruse.App.Audio;
 /// <summary>Plays an audio file into the mixer at real time, like a capture source.</summary>
 public sealed class AudioFileCapture : IDisposable
 {
-    private readonly AudioFileReader _reader;
+    private readonly AudioFileDecoder _reader;
     private readonly int _channels;
     private readonly int _sampleRate;
     private readonly int _framesPerBlock;
@@ -35,7 +35,7 @@ public sealed class AudioFileCapture : IDisposable
         FilePath = path;
         Loop = loop;
         Speed = speed;
-        _reader = new AudioFileReader(path);
+        _reader = new AudioFileDecoder(path);
         _channels = Math.Max(1, _reader.WaveFormat.Channels);
         _sampleRate = _reader.WaveFormat.SampleRate;
         _framesPerBlock = Math.Max(1, _sampleRate * 5 / 1000);
@@ -50,7 +50,7 @@ public sealed class AudioFileCapture : IDisposable
         };
         _pitchShift.Configure(WaveFormat.CreateIeeeFloatWaveFormat(_sampleRate, _channels));
         _bytes = new byte[_samples.Length * sizeof(float)];
-        DurationSeconds = _reader.TotalTime.TotalSeconds;
+        DurationSeconds = _reader.TotalSeconds;
     }
 
     public string FilePath { get; }
@@ -80,8 +80,8 @@ public sealed class AudioFileCapture : IDisposable
     {
         try
         {
-            using var reader = new AudioFileReader(path);
-            return reader.TotalTime.TotalSeconds;
+            using var reader = new AudioFileDecoder(path);
+            return reader.TotalSeconds;
         }
         catch
         {

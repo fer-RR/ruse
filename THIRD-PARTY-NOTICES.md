@@ -35,6 +35,10 @@ the Ruse installer or portable ZIP.
   https://github.com/snakers4/silero-vad
 - **NAudio, NAudio.Core, NAudio.Midi, NAudio.Wasapi, NAudio.WinMM** —
   Copyright (c) Mark Heath. https://github.com/naudio/NAudio
+- **NAudio.Vorbis** — Copyright (c) Mark Heath and contributors. MIT wrapper
+  around NVorbis for Ogg Vorbis decoding. https://github.com/naudio/Vorbis
+- **NVorbis** — Copyright (c) Andrew Ward and contributors. MIT.
+  https://github.com/NVorbis/NVorbis
 - **YellowDogMan.RRNoise.NET** — Copyright (c) Yellow Dog Man Studios S.r.o.
   MIT wrapper for RNNoise. https://github.com/Yellow-Dog-Man/RNNoise.Net
 - **FftFlat** — Copyright (c) sinshu. MIT. Real/ complex FFT used by the
@@ -144,6 +148,9 @@ See `LICENSES/0BSD.txt`.
   Xiaomi Corporation. https://github.com/k2-fsa/sherpa-onnx
 - **Kokoro-82M model** — Copyright (c) hexgrad. Downloaded separately; not
   bundled. https://huggingface.co/hexgrad/Kokoro-82M
+- **KittenTTS Nano 0.8 model** — Copyright (c) KittenML. Apache-2.0.
+  Downloaded separately; not bundled.
+  https://huggingface.co/KittenML/kitten-tts-nano-0.8-fp32
 - **Qwen2.5 Instruct GGUF models** — Copyright (c) Alibaba Cloud. Downloaded
   separately; not bundled. https://huggingface.co/Qwen
 - **TypeScript**, **baseline-browser-mapping** and other Apache-licensed build
@@ -157,6 +164,14 @@ See `LICENSES/Apache-2.0.txt`.
   the user installs a pair; not bundled. Converted ONNX files are provided by
   the Xenova Hugging Face repositories.
   https://huggingface.co/Helsinki-NLP
+- **Pocket TTS model** — Copyright (c) Kyutai and the pocket-tts-onnx
+  contributors. Model weights are CC-BY-4.0; the code is Apache-2.0. The
+  sherpa-onnx conversion is downloaded separately and is not bundled.
+  https://huggingface.co/kyutai/pocket-tts,
+  https://huggingface.co/KevinAHM/pocket-tts-onnx
+  Built-in reference clips come from the sherpa-onnx model archive and are
+  covered by the same attribution terms. Only clone voices you own or have
+  permission to use.
 
 See `LICENSES/CC-BY-4.0.txt`.
 
@@ -194,6 +209,39 @@ release.
 - **Supertonic 3 model** — Copyright (c) Supertone. Downloaded separately when
   the user installs the TTS model; not bundled. Review its use restrictions
   before redistribution. https://huggingface.co/Supertone/supertonic-3
+
+## Stem separation host
+
+- **demucs.cpp** -- Copyright (c) 2023 Sevag H. MIT. The bundled
+  `Assets/StemHost/demucs_mt.exe` is an MSVC build of the pinned source.
+  Full notice: `LICENSES/demucs.cpp-LICENSE.txt`.
+  https://github.com/sevagh/demucs.cpp
+- **libnyquist** -- Copyright (c) 2019 Dimitri Diakopoulos. BSD-2-Clause.
+  Full notice: `LICENSES/libnyquist-LICENSE.txt`.
+  https://github.com/ddiakopoulos/libnyquist
+- **libnyquist bundled code** -- FLAC, libogg, libvorbis, Opus, WavPack and
+  Musepack (BSD-3-Clause); minimp3 (CC0); RtAudio (MIT-compatible); libcinder
+  (BSD-2-Clause); libmodplug (public domain). The exact copyright and licence
+  texts are in `LICENSES/libnyquist-third-party.txt`.
+- **Eigen 3.4.90** (git `dd8c71e`) -- MPL-2.0, used unmodified as header-only
+  linear algebra. Full licence: `LICENSES/MPL-2.0.txt`. The MPL source is
+  available at https://gitlab.com/libeigen/eigen/-/tree/dd8c71e and from the
+  pinned demucs.cpp source tree. See `LICENSES/EIGEN-SOURCE-OFFER.txt`; include
+  the source or that written offer with binary distributions.
+
+The MSVC static C/C++ runtime is redistributed under the Visual Studio licence
+terms as part of the application. The Demucs model weights are separate; see
+below.
+
+## Research-use model — downloaded separately
+
+- **HTDemucs 4-source and 6-source ggml weights** — Copyright (c) Meta Platforms, Inc. and
+  affiliates / Alexandre Défossez. The Demucs code is MIT, but the author
+  states that the pretrained weights are provided for scientific purposes only
+  and are not covered by the MIT licence
+  (facebookresearch/demucs issue #327). Ruse does not bundle the weights: the
+  user downloads them on demand from the demucs.cpp conversion dataset.
+  https://huggingface.co/datasets/Retrobear/demucs.cpp
 
 ## Build-time only
 

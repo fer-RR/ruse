@@ -392,6 +392,14 @@ select { min-height: 28px; padding: 3px 6px; font-size: 10px; }
 .file-analysis-grid > div { min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .file-analysis-grid span { overflow: hidden; color: var(--text-3); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .file-analysis-grid b { overflow: hidden; color: var(--text-2); font: 9px Consolas, monospace; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.stem-panel { display: grid; gap: 6px; }
+.stem-note { margin: 0; color: var(--text-3); font-size: 9px; line-height: 1.35; }
+.stem-actions { display: flex; justify-content: flex-end; gap: 5px; }
+.stem-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-2); font: 9px Consolas, monospace; }
+.stem-head-actions { display: flex; align-items: center; gap: 4px; }
+.stem-model-line { display: block; color: var(--text-3); font: 9px Consolas, monospace; }
+.stem-option { display: flex; align-items: center; gap: 5px; color: var(--text-2); font-size: 9px; }
+.stem-option input { width: 11px; height: 11px; margin: 0; accent-color: var(--cyan); }
 .network-controls { display: grid; gap: 5px; padding: 0 9px 8px; }
 .network-row { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 9px; }
 .network-row span { min-width: 64px; }
@@ -414,6 +422,7 @@ select { min-height: 28px; padding: 3px 6px; font-size: 10px; }
 .tts-row { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 9px; }
 .tts-row select { flex: 1; min-width: 0; }
 .tts-row input[type="range"] { flex: 1; min-width: 0; }
+.tts-reference-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .tts-row span:last-child { min-width: 36px; color: var(--text-3); font: 8.5px Consolas, monospace; text-align: right; }
 .tts-status { color: var(--cyan); font: 8.5px Consolas, monospace; }
 .tts-model-empty { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 7px; border: 1px solid rgba(229, 173, 81, 0.25); border-radius: 6px; background: rgba(229, 173, 81, 0.06); color: var(--amber); font-size: 9px; }

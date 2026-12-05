@@ -132,6 +132,21 @@ public sealed class AppSettings
     /// <summary>Speaking rate for new text-to-speech nodes (1.0 = normal).</summary>
     public float TtsSpeed { get; set; } = 1f;
 
+    /// <summary>Selected Demucs stem model id.</summary>
+    public string StemModel { get; set; } = "htdemucs";
+
+    /// <summary>Exported stem sample rate: 44100 or 48000.</summary>
+    public int StemSampleRate { get; set; } = 48000;
+
+    /// <summary>Exported stem format: "wav" (32-bit float) or "flac".</summary>
+    public string StemOutputFormat { get; set; } = "wav";
+
+    /// <summary>Also render a karaoke/instrumental stem by summing the non-vocal stems.</summary>
+    public bool StemKaraoke { get; set; }
+
+    /// <summary>Custom stem output folder; empty uses Documents\Ruse\Stems.</summary>
+    public string? StemOutputDirectory { get; set; }
+
     /// <summary>When the mini-map is shown (0 = always, 1 = never, 2 = when zoomed in).</summary>
     public int MinimapMode { get; set; } = 2;
 

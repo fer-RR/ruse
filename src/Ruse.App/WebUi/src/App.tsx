@@ -436,7 +436,13 @@ export default function App() {
       frameEditing.current = true;
       setFrameDraft(rect);
 
-      const move = (moveEvent: PointerEvent) => {
+      let frame = 0;
+      let pending: PointerEvent | null = null;
+      const apply = () => {
+        frame = 0;
+        const moveEvent = pending;
+        pending = null;
+        if (!moveEvent) return;
         const point = flow.screenToFlowPosition({ x: moveEvent.clientX, y: moveEvent.clientY });
         const left = snapFrameValue(Math.min(start.x, point.x));
         const top = snapFrameValue(Math.min(start.y, point.y));
@@ -449,8 +455,17 @@ export default function App() {
         };
         setFrameDraft(rect);
       };
+      const move = (moveEvent: PointerEvent) => {
+        pending = moveEvent;
+        if (frame === 0) frame = requestAnimationFrame(apply);
+      };
 
       const finish = () => {
+        if (frame !== 0) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+        apply();
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', finish);
         window.removeEventListener('pointercancel', finish);
@@ -470,6 +485,10 @@ export default function App() {
       window.addEventListener('pointerup', finish);
       window.addEventListener('pointercancel', finish);
       cleanup = () => {
+        if (frame !== 0) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', finish);
         window.removeEventListener('pointercancel', finish);
@@ -492,8 +511,14 @@ export default function App() {
     const origin = { ...frame };
     frameEditing.current = true;
     let next = { ...frame };
+    let frameRequest = 0;
+    let pending: PointerEvent | null = null;
 
-    const move = (moveEvent: PointerEvent) => {
+    const apply = () => {
+      frameRequest = 0;
+      const moveEvent = pending;
+      pending = null;
+      if (!moveEvent) return;
       const point = flow.screenToFlowPosition({ x: moveEvent.clientX, y: moveEvent.clientY });
       let left = origin.x;
       let top = origin.y;
@@ -512,7 +537,17 @@ export default function App() {
       setFrames(framesRef.current);
     };
 
+    const move = (moveEvent: PointerEvent) => {
+      pending = moveEvent;
+      if (frameRequest === 0) frameRequest = requestAnimationFrame(apply);
+    };
+
     const finish = () => {
+      if (frameRequest !== 0) {
+        cancelAnimationFrame(frameRequest);
+        frameRequest = 0;
+      }
+      apply();
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', finish);
@@ -549,8 +584,14 @@ export default function App() {
     const origins = new Map(movingNodes.map(node => [node.id, { ...node.position }]));
     let next = origin;
     let moved = false;
+    let frameRequest = 0;
+    let pending: PointerEvent | null = null;
 
-    const move = (moveEvent: PointerEvent) => {
+    const apply = () => {
+      frameRequest = 0;
+      const moveEvent = pending;
+      pending = null;
+      if (!moveEvent) return;
       const point = flow.screenToFlowPosition({ x: moveEvent.clientX, y: moveEvent.clientY });
       const x = snapFrameValue(origin.x + point.x - start.x);
       const y = snapFrameValue(origin.y + point.y - start.y);
@@ -569,7 +610,17 @@ export default function App() {
       }
     };
 
+    const move = (moveEvent: PointerEvent) => {
+      pending = moveEvent;
+      if (frameRequest === 0) frameRequest = requestAnimationFrame(apply);
+    };
+
     const finish = () => {
+      if (frameRequest !== 0) {
+        cancelAnimationFrame(frameRequest);
+        frameRequest = 0;
+      }
+      apply();
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', finish);
@@ -600,6 +651,10 @@ export default function App() {
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
     frameMoveCleanup.current = () => {
+      if (frameRequest !== 0) {
+        cancelAnimationFrame(frameRequest);
+        frameRequest = 0;
+      }
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', finish);
@@ -610,7 +665,7 @@ export default function App() {
     saveFrames(framesRef.current.filter(item => item.id !== frame.id));
   };
 
-  const confirmRecorderRemoval = (ids: string[]): Promise<boolean> => {
+  const confirmRecorderRemoval = useCallback((ids: string[]): Promise<boolean> => {
     const active = getGraphNodes().filter(node =>
       ids.includes(node.id) &&
       node.data.isRecorder &&
@@ -623,14 +678,14 @@ export default function App() {
         resolve,
       });
     });
-  };
+  }, []);
 
-  const requestClear = async () => {
+  const requestClear = useCallback(async () => {
     const recorderIds = getGraphNodes()
       .filter(node => !node.data.diagnostics && node.data.isRecorder)
       .map(node => node.id);
     if (await confirmRecorderRemoval(recorderIds)) setShowClear(true);
-  };
+  }, [confirmRecorderRemoval]);
 
   const requestRemoveInvalid = () => {
     const ids = getGraphNodes()
@@ -766,6 +821,28 @@ export default function App() {
                 ...node.data,
                 fileAnalysis: update.analysis ?? null,
                 fileAnalysisError: update.error,
+              },
+            }
+          : node));
+        break;
+      }
+      case 'stem-progress': {
+        const update = payload as {
+          id: string;
+          phase?: string;
+          percent?: number;
+          message?: string;
+          modelInstalled?: boolean;
+        };
+        updateGraphNodes(current => current.map(node => node.id === update.id
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                stemModelInstalled: update.modelInstalled ?? node.data.stemModelInstalled,
+                stemPhase: update.phase ?? 'idle',
+                stemProgress: update.percent ?? 0,
+                stemError: update.phase === 'error' ? update.message : undefined,
               },
             }
           : node));
@@ -1038,7 +1115,7 @@ export default function App() {
     });
   }, []);
 
-  const tidyGraph = () => {
+  const tidyGraph = useCallback(() => {
     const layoutNodes = getGraphNodes()
       .filter(node => !node.data.diagnostics)
       .map(node => ({
@@ -1059,7 +1136,7 @@ export default function App() {
     }));
     send('move-many', { positions });
     setCanvasMenu(null);
-  };
+  }, []);
 
 
   const openTimeline = useCallback(() => {
@@ -1495,6 +1572,38 @@ export default function App() {
   const menuLeft = canvasMenu ? Math.min(canvasMenu.x, window.innerWidth - 230) : 0;
   const menuTop = canvasMenu ? Math.min(canvasMenu.y, window.innerHeight - 300) : 0;
 
+  const toolbarTransport = useCallback((value: boolean) => send('transport', { running: value }), []);
+  const toolbarRefresh = useCallback(() => send('refresh'), []);
+  const toolbarSave = useCallback(() => send('save-preset'), []);
+  const toolbarLoad = useCallback(() => send('load-preset'), []);
+  const toolbarUndo = useCallback(() => send('undo'), []);
+  const toolbarRedo = useCallback(() => send('redo'), []);
+  const toolbarMicMute = useCallback(
+    () => send('mic-mute', { value: !ui.micMuted }), [ui.micMuted]);
+  const toolbarSettings = useCallback(() => {
+    setSettingsTab('behavior');
+    setShowSettings(true);
+  }, []);
+  const toolbarMixer = useCallback(() => setMixerOpen(value => !value), []);
+  const toolbarCheckRoute = useCallback(() => setShowRouteCheck(true), []);
+  const settingsOutputs = useMemo(
+    () => [...catalog.outputs, ...catalog.virtuals],
+    [catalog.outputs, catalog.virtuals],
+  );
+  const settingsVirtualInputs = useMemo(
+    () => catalog.inputs.filter(item => item.virtual),
+    [catalog.inputs],
+  );
+  const settingsChange = useCallback((next: SettingsModel) => {
+    setSettings(next);
+    sendSettings(next);
+  }, []);
+  const closeSettings = useCallback(() => setShowSettings(false), []);
+  const openSupportReport = useCallback(() => {
+    setShowSettings(false);
+    setShowSupportReport(true);
+  }, []);
+
   return (
     <I18nProvider language={activeLanguage }>
     <div
@@ -1520,23 +1629,23 @@ export default function App() {
         canRedo={history.canRedo}
         undoLabel={history.undoLabel}
         redoLabel={history.redoLabel}
-        onTransport={value => send('transport', { running: value })}
-        onRefresh={() => send('refresh')}
-        onSave={() => send('save-preset')}
-        onLoad={() => send('load-preset')}
+        onTransport={toolbarTransport}
+        onRefresh={toolbarRefresh}
+        onSave={toolbarSave}
+        onLoad={toolbarLoad}
         onClear={requestClear}
-        onUndo={() => send('undo')}
-        onRedo={() => send('redo')}
+        onUndo={toolbarUndo}
+        onRedo={toolbarRedo}
         onTidy={tidyGraph}
-        onMicMute={() => send('mic-mute', { value: !ui.micMuted })}
-        onSettings={() => { setSettingsTab('behavior'); setShowSettings(true); }}
+        onMicMute={toolbarMicMute}
+        onSettings={toolbarSettings}
         mixerOpen={mixerOpen}
-        onMixer={() => setMixerOpen(value => !value)}
+        onMixer={toolbarMixer}
         diagnosticsOpen={settings.showDiagnostics}
         onDiagnostics={toggleDiagnostics}
         timelineOpen={timelineOpen}
         onTimeline={toggleTimeline}
-        onCheckRoute={() => setShowRouteCheck(true)}
+        onCheckRoute={toolbarCheckRoute}
       />
       {alert && <div className={`alert-bar ${alert.isError ? 'error' : ''}`} role="alert" aria-live="assertive"><span>{alert.text}</span><div className="alert-actions">{alert.action && alert.actionLabel && <button onClick={() => { send(alert.action!); setAlert(null); }}>{t(alert.actionLabel)}</button>}<button onClick={() => send('open-log') }>{t('Open log')}</button><button onClick={() => setAlert(null) }>{t('Dismiss')}</button></div></div>}
       {toast && <div className={`toast ${toast.isError ? 'error' : ''}`} role="status" aria-live="polite"><span>{toast.text}</span><button aria-label={t('Dismiss')} onClick={() => setToast(null)}>×</button></div>}
@@ -1748,7 +1857,7 @@ export default function App() {
         )}
       </div>
       <StatusBar status={status} showDiagnostics={settings.showDiagnostics} />
-      {showSettings && <SettingsDialog settings={settings} initialTab={settingsTab} outputs={[...catalog.outputs, ...catalog.virtuals]} graphOutputs={graphOutputs} virtualInputs={catalog.inputs.filter(item => item.virtual)} virtualOutputs={catalog.virtuals} vstPlugins={catalog.vst3Plugins} onFirstRoute={openFirstRoute} onSendSupportReport={() => { setShowSettings(false); setShowSupportReport(true); }} onChange={next => { setSettings(next); sendSettings(next); }} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDialog settings={settings} initialTab={settingsTab} outputs={settingsOutputs} graphOutputs={graphOutputs} virtualInputs={settingsVirtualInputs} virtualOutputs={catalog.virtuals} vstPlugins={catalog.vst3Plugins} onFirstRoute={openFirstRoute} onSendSupportReport={openSupportReport} onChange={settingsChange} onClose={closeSettings} />}
       {trayPrompt && <TrayPromptDialog
         onKeep={() => { setTrayPrompt(false); send('close-to-tray-result', { keep: true }); }}
         onQuit={() => { setTrayPrompt(false); send('close-to-tray-result', { keep: false }); }}
@@ -1859,6 +1968,7 @@ export default function App() {
           {canvasMenu.kind === 'node' && menuNode && <>
             <button role="menuitem" tabIndex={-1} onClick={() => { setRenamePrompt({ id: menuNode.id, title: menuNode.title }); setCanvasMenu(null); } }><Pencil size={14} /> <span className="menu-label">{t('Rename')}</span></button>
             <button role="menuitem" tabIndex={-1} onClick={() => { send('duplicate', { id: menuNode.id }); setCanvasMenu(null); } }><Copy size={14} /> <span className="menu-label">{t('Duplicate')}</span> <kbd>{SHORTCUTS.duplicate}</kbd></button>
+            {menuNode.isVst3 && !menuNode.isVst3Instrument && <button role="menuitem" tabIndex={-1} onClick={() => { send('vst3-use-as-instrument', { id: menuNode.id }); setCanvasMenu(null); } }><AudioLines size={14} /> <span className="menu-label">{t('Use as instrument')}</span></button>}
             {menuNode.isVst3Instrument && <button role="menuitem" tabIndex={-1} onClick={() => { send('timeline-add-midi-clip', { id: menuNode.id }); setCanvasMenu(null); } }><Plus size={14} /> <span className="menu-label">{t('New MIDI clip')}</span></button>}
             {menuNode.faulted && <button role="menuitem" tabIndex={-1} onClick={() => { send('retry-effects', { id: menuNode.id }); setCanvasMenu(null); } }><RefreshCw size={14} /> <span className="menu-label">{t('Retry effects')}</span></button>}
             {menuNode.canFreezeEffects && <button role="menuitem" tabIndex={-1} onClick={() => { send('freeze-effects', { id: menuNode.id }); setCanvasMenu(null); } }><Snowflake size={14} /> <span className="menu-label">{t('Freeze effects')}</span></button>}

@@ -74,6 +74,7 @@ internal sealed class GuardedVst3Processor : IVst3Processor
     public string? Error => Volatile.Read(ref _faulted) != 0 ? _stallError : _inner.Error;
     public bool IsReady => Volatile.Read(ref _faulted) == 0 && _inner.IsReady;
     public bool IsInstrument => _inner.IsInstrument;
+    public void SetInstrumentOverride(bool value) => _inner.SetInstrumentOverride(value);
     public bool HasEditor => _inner.HasEditor;
     public bool IsEditorOpen => _inner.IsEditorOpen;
     public IReadOnlyList<AudioParameter> Parameters => _inner.Parameters;

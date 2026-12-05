@@ -2,6 +2,57 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Voice cloning and audio formats — 2026-12-05
+
+- [x] Add **Pocket TTS** (CC-BY-4.0 weights, CPU, English) through the existing
+  sherpa-onnx host. The node exposes the built-in Bria/Loona references and a
+  **Reference voice** picker for a custom PCM WAV.
+- [x] Voice imports require explicit consent, are copied to
+  `Documents\Ruse\Voices`, and round-trip through presets, undo/redo and the
+  graph DTO.
+- [x] Add **KittenTTS Nano 0.8** (Apache-2.0, English, eight voices) as an
+  ultra-light fallback. The download also fetches the pinned English lexicon
+  its sherpa-onnx tokenizer needs.
+- [x] Add M4A/AAC and WMA export through Media Foundation; `--record-test`
+  verifies every recorder format.
+- [x] Add Ogg Vorbis import through NAudio.Vorbis/NVorbis in the shared
+  `AudioFileDecoder`; Opus remains unsupported and now fails with a clear
+  message instead of an obscure decoder error.
+- [ ] Evaluate ZipVoice once its checkpoint licence is clarified.
+- [ ] Add MOSS-TTS-Nano or Qwen3-TTS VoiceDesign as an optional heavier host.
+- [ ] Remove KokoroSharp/PiperSharp after Pocket/Kokoro/VITS latency parity;
+  move Piper voices to sherpa-onnx VITS.
+- [ ] Strip the demucs host to WAV/raw PCM and remove the unused libnyquist
+  codecs.
+
+## VST3 instrument classification — 2026-12-04
+
+- [x] Add a **Use as instrument** override for VST3 plugins that report an audio
+  input. OB-Xd 2.20 ("OB-Xd Legacy") has 2-in/2-out, so `OwnAudioVst` classifies
+  it as an effect even though it is a synth. The override enables MIDI input,
+  Record MIDI/take and timeline generator use, and round-trips through presets.
+- [ ] Consider automatic synth detection (behavioral MIDI/audio probe) or a class
+  metadata fallback; keep the explicit override as the escape hatch.
+
+## Neural stem separation — 2026-12-04
+
+- [x] File-player **Stems** panel with an on-demand, SHA-256-pinned HTDemucs
+  4-source model download, a lazy native demucs.cpp host and offline separation.
+- [x] Import vocals/drums/bass/other as file players in a frame; cancel
+  kills the process and removes temporary files.
+- [x] Cap workers by duration so the upstream driver cannot overrun its 1.5 s
+  overlap on short files.
+- [x] Add a stem-model manager with 4-source and 6-source models, delete,
+  re-download, karaoke, 44.1/48 kHz export, WAV/FLAC and a persistent output
+  folder.
+- [x] Auto-connect stems to the original destinations, mute the original and
+  keep the whole operation in one undo step.
+- [ ] Consider GPU/ONNX inference or a fixed upstream driver; CPU separation is
+  several minutes for a full track.
+- [ ] Component-test the stem panel. Backend self-tests cover worker capping,
+  output naming, model definitions, safe folder names, auto-connect settings,
+  frame containment and undo/redo.
+
 ## MIDI editor usability — 2026-12-03
 
 - [x] Add horizontal time zoom, vertical pitch zoom, Fit and Ctrl/Alt wheel

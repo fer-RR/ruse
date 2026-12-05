@@ -19,6 +19,7 @@
   <ItemGroup>
     <Resource Include="Assets\ruse.ico" />
     <Content Include="Assets\silero_vad.onnx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\StemHost\demucs_mt.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('Assets\StemHost\demucs_mt.exe')" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1411,7 +1411,7 @@ public static partial class LatencySelfTest
 
                     if (string.IsNullOrEmpty(detail) && System.IO.File.Exists(path))
                     {
-                        using WaveStream reader = info.Format is AudioFileFormat.Mp3 or AudioFileFormat.Flac
+                        using WaveStream reader = info.Format is AudioFileFormat.Mp3 or AudioFileFormat.Flac or AudioFileFormat.Aac or AudioFileFormat.Wma
                             ? new MediaFoundationReader(path)
                             : new WaveFileReader(path);
 

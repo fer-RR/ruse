@@ -1,4 +1,4 @@
-import type { ThemeId } from './themes';
+﻿import type { ThemeId } from './themes';
 
 export type NodeKind = 'source' | 'output' | 'modifier' | 'network' | 'text';
 export type LinkKind = 'direct' | 'source-modifier' | 'modifier-modifier' | 'modifier-output' | 'sidechain' | 'barge-key';
@@ -186,6 +186,13 @@ export interface NodeModel {
   fileTapeMode?: boolean;
   fileAnalysis?: FileAnalysis | null;
   fileAnalysisError?: string;
+  stemModelInstalled?: boolean;
+  stemModelName?: string;
+  stemCount?: number;
+  stemKaraoke?: boolean;
+  stemPhase?: string;
+  stemProgress?: number;
+  stemError?: string;
   isMetronome?: boolean;
   metronomeBpm?: number;
   metronomeBeatsPerBar?: number;
@@ -224,6 +231,9 @@ export interface NodeModel {
   ttsLanguage?: string;
   ttsLanguages?: string[];
   ttsVoices?: string[];
+  ttsReferencePath?: string;
+  ttsReferenceName?: string;
+  ttsCanClone?: boolean;
   ttsUsesGpu?: boolean;
   ttsStatus?: string;
   ttsModelInstalled?: boolean;
@@ -583,6 +593,24 @@ export interface TranslatorDownload {
   message: string;
 }
 
+export interface StemModelInfo {
+  id: string;
+  name: string;
+  stemCount: number;
+  sizeMb: number;
+  installed: boolean;
+  installedSize?: string;
+  license?: string;
+  note?: string;
+}
+
+export interface StemDownload {
+  id: string;
+  phase: string;
+  percent: number;
+  message: string;
+}
+
 export interface SettingsModel {
   autoLoadSession: boolean;
   followPlayingApps: boolean;
@@ -659,6 +687,14 @@ export interface SettingsModel {
   ttsSpeed?: number;
   ttsModels: TtsModelInfo[];
   ttsDownload?: TtsDownload | null;
+  stemModel: string;
+  stemModels: StemModelInfo[];
+  stemDownload?: StemDownload | null;
+  stemOutputDirectory?: string;
+  stemOutputFolder?: string;
+  stemSampleRate?: number;
+  stemOutputFormat?: string;
+  stemKaraoke?: boolean;
   streamingAsrEnabled?: boolean;
   speechLatencyMode?: string;
   voskInstalled?: boolean;

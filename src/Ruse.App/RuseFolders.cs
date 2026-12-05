@@ -34,6 +34,8 @@ internal static class RuseFolders
     public static string Presets => Path.Combine(UserRoot, "Presets");
     public static string Recordings => Path.Combine(UserRoot, "Recordings");
     public static string Samples => Path.Combine(UserRoot, "Samples");
+    public static string Stems => Path.Combine(UserRoot, "Stems");
+    public static string Voices => Path.Combine(UserRoot, "Voices");
     public static string Exports => Path.Combine(UserRoot, "Exports");
     public static string Notes => Path.Combine(UserRoot, "Notes");
     public static string Support => Path.Combine(UserRoot, "Support");
@@ -46,7 +48,7 @@ internal static class RuseFolders
 
     public static void EnsureAll()
     {
-        foreach (string directory in new[] { UserRoot, Presets, Recordings, Samples, Exports, Notes, Support })
+        foreach (string directory in new[] { UserRoot, Presets, Recordings, Samples, Stems, Voices, Exports, Notes, Support })
         {
             try
             {

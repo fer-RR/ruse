@@ -16,6 +16,8 @@ internal sealed class TtsRequest
     public int Threads { get; set; }
     public bool Warmup { get; set; }
     public string OutputPath { get; set; } = "";
+    public string ReferenceAudio { get; set; } = "";
+    public string ReferenceText { get; set; } = "";
     public List<string> Texts { get; set; } = new();
     public List<string> OutputPaths { get; set; } = new();
 }
@@ -33,7 +35,8 @@ internal static class TtsSynthesis
         float speed,
         int voice,
         string language,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? referenceAudio = null)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -52,6 +55,7 @@ internal static class TtsSynthesis
             Voice = Math.Max(0, voice),
             Threads = SpeechLatencySettings.SpeechThreads,
             Language = NormalizeLanguage(language),
+            ReferenceAudio = referenceAudio ?? "",
             Texts = new List<string> { text.Trim() },
             OutputPaths = new List<string> { outputPath },
         };
@@ -97,7 +101,8 @@ internal static class TtsSynthesis
         float speed,
         int voice,
         string language,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken = default,
+        string? referenceAudio = null)
     {
         var cleaned = texts
             .Where(text => !string.IsNullOrWhiteSpace(text))
@@ -122,6 +127,7 @@ internal static class TtsSynthesis
             Voice = Math.Max(0, voice),
             Threads = SpeechLatencySettings.SpeechThreads,
             Language = NormalizeLanguage(language),
+            ReferenceAudio = referenceAudio ?? "",
             Texts = cleaned,
             OutputPaths = outputPaths,
         };

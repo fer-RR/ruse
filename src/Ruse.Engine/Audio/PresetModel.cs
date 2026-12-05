@@ -103,6 +103,8 @@ public sealed class PresetSource
     public float TtsSpeed { get; set; } = 1f;
     public int TtsVoice { get; set; }
     public string? TtsLanguage { get; set; } = "auto";
+    public string? TtsReferencePath { get; set; }
+    public string? TtsReferenceName { get; set; }
     public int NetworkPort { get; set; } = NetworkPcm.DefaultPort;
     public bool IsCombinedNetwork { get; set; }
     public string? NetworkHost { get; set; }
@@ -423,11 +425,19 @@ public static class PresetSerializer
                 return null;
             }
 
-            return Vst3ProcessorFactory.Create(
+            var processor = Vst3ProcessorFactory.Create(
                 entry.PluginPath,
                 entry.PluginState,
                 entry.Parameters,
                 allowInstrument: entry.Vst3Instrument);
+            if (entry.Vst3Instrument && processor is IVst3Processor vst)
+            {
+                // Preserve the "use as instrument" override for plugins whose
+                // metadata reports an audio effect (legacy OB-Xd builds).
+                vst.SetInstrumentOverride(true);
+            }
+
+            return processor;
         }
 
         if (entry.TypeId == "chain")

@@ -51,10 +51,10 @@ internal static class StreamingAudioCache
         try
         {
             long estimatedFrames;
-            using (var probe = new AudioFileReader(path))
+            using (var probe = new AudioFileDecoder(path))
             {
                 estimatedFrames = (long)Math.Round(
-                    probe.TotalTime.TotalSeconds * AudioEngineConfig.SampleRate);
+                    probe.TotalSeconds * AudioEngineConfig.SampleRate);
             }
 
             if (estimatedFrames <= StreamingThresholdFrames)
@@ -121,13 +121,13 @@ internal static class StreamingAudioCache
         try
         {
             Directory.CreateDirectory(Root);
-            using var reader = new AudioFileReader(sourcePath);
+            using var reader = new AudioFileDecoder(sourcePath);
             var converter = new FormatConverter(
                 reader.WaveFormat.Channels, reader.WaveFormat.SampleRate);
             var source = new float[8192 * Math.Max(1, reader.WaveFormat.Channels)];
             var converted = new List<float>(16384);
             long expectedFrames = Math.Max(1, (long)Math.Round(
-                reader.TotalTime.TotalSeconds * AudioEngineConfig.SampleRate));
+                reader.TotalSeconds * AudioEngineConfig.SampleRate));
             long expectedBytes = HeaderBytes + expectedFrames * 2 * sizeof(float);
             try
             {

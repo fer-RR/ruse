@@ -48,6 +48,11 @@ internal sealed partial class WebShellController
             EngineCushionMode = "manual",
             EngineCushionManualMs = 20,
             ElasticRing = true,
+            StemModel = "htdemucs_6s",
+            StemSampleRate = 44100,
+            StemOutputFormat = "flac",
+            StemKaraoke = true,
+            StemOutputDirectory = @"C:\Temp\Ruse Stems",
         };
         var appSettingsJson = JsonSerializer.Serialize(appSettings);
         var appSettingsBack = JsonSerializer.Deserialize<AppSettings>(appSettingsJson) ?? new AppSettings();
@@ -224,7 +229,12 @@ internal sealed partial class WebShellController
             appSettingsBack.CrossfadeMs == 8 &&
             appSettingsBack.EngineCushionMode == "manual" &&
             appSettingsBack.EngineCushionManualMs == 20 &&
-            appSettingsBack.ElasticRing);
+            appSettingsBack.ElasticRing &&
+            appSettingsBack.StemModel == "htdemucs_6s" &&
+            appSettingsBack.StemSampleRate == 44100 &&
+            appSettingsBack.StemOutputFormat == "flac" &&
+            appSettingsBack.StemKaraoke &&
+            appSettingsBack.StemOutputDirectory == @"C:\Temp\Ruse Stems");
     
         var settingsDto = new SettingsDto
         {
@@ -258,6 +268,11 @@ internal sealed partial class WebShellController
             EngineCushionMode = "manual",
             EngineCushionManualMs = 20,
             ElasticRing = true,
+            StemModel = "htdemucs_6s",
+            StemSampleRate = 44100,
+            StemOutputFormat = "flac",
+            StemKaraoke = true,
+            StemOutputDirectory = @"C:\Temp\Ruse Stems",
         };
         var settingsJson = JsonSerializer.Serialize(settingsDto, _json);
         var settingsBack = JsonSerializer.Deserialize<SettingsDto>(settingsJson, _json) ?? new SettingsDto();
@@ -291,7 +306,12 @@ internal sealed partial class WebShellController
             settingsBack.CrossfadeMs == 8 &&
             settingsBack.EngineCushionMode == "manual" &&
             settingsBack.EngineCushionManualMs == 20 &&
-            settingsBack.ElasticRing);
+            settingsBack.ElasticRing &&
+            settingsBack.StemModel == "htdemucs_6s" &&
+            settingsBack.StemSampleRate == 44100 &&
+            settingsBack.StemOutputFormat == "flac" &&
+            settingsBack.StemKaraoke &&
+            settingsBack.StemOutputDirectory == @"C:\Temp\Ruse Stems");
     
         run.Check("storage folder migration", TestStorageFolderMigration());
     

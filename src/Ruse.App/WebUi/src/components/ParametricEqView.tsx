@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import { send } from '../bridge';
 import type { RuseFlowNode } from '../flow';
 import { useI18n } from '../i18n';
+import { useCoalescedCallback } from '../useCoalescedCallback';
 import type { ParameterModel } from '../types';
 import ParameterControl from './ParameterControl';
 
@@ -186,15 +187,25 @@ function ParametricEqView({ node }: { node: RuseFlowNode['data'] }) {
     });
   };
 
+  const { queue: queueParameters, flush: flushParameters } = useCoalescedCallback(
+    (payload: Array<[ParameterModel | undefined, number]>) => {
+      for (const [parameter, value] of payload) {
+        sendParameter(parameter, value);
+      }
+    });
+
   const updateBand = (index: number, frequency: number, gain: number) => {
     setBands(current => current.map(band => band.index === index ? { ...band, frequency, gain } : band));
     const band = bands[index];
-    sendParameter(band.frequencyParameter, frequency);
-    sendParameter(band.gainParameter, gain);
+    queueParameters([
+      [band.frequencyParameter, frequency],
+      [band.gainParameter, gain],
+    ]);
   };
 
   const endDrag = () => {
     draggingRef.current = null;
+    flushParameters();
   };
 
   const handlePointer = (event: ReactPointerEvent<SVGSVGElement>) => {
@@ -228,7 +239,7 @@ function ParametricEqView({ node }: { node: RuseFlowNode['data'] }) {
     const parameter = key === 'frequency' ? band.frequencyParameter
       : key === 'gain' ? band.gainParameter
         : band.qParameter;
-    sendParameter(parameter, value);
+    queueParameters([[parameter, value]]);
   };
 
   return (
@@ -309,6 +320,8 @@ function ParametricEqView({ node }: { node: RuseFlowNode['data'] }) {
             step={0.01}
             value={selectedBand.q}
             onChange={event => setBandValue(selectedBand, 'q', Number(event.target.value))}
+            onPointerUp={flushParameters}
+            onBlur={flushParameters}
           />
           <span>{selectedBand.q.toFixed(2)}</span>
         </label>

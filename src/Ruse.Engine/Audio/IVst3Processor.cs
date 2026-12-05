@@ -15,6 +15,12 @@ public interface IVst3Processor : IAudioProcessor, IParameterizedProcessor, ISha
     string? Error { get; }
     bool IsReady { get; }
     bool IsInstrument { get; }
+    /// <summary>
+    /// Overrides the plugin's own effect/instrument metadata. Some synths
+    /// (notably legacy OB-Xd builds) expose an audio input and are therefore
+    /// reported as effects even though they accept notes and generate audio.
+    /// </summary>
+    void SetInstrumentOverride(bool value);
     bool HasEditor { get; }
     bool IsEditorOpen { get; }
 

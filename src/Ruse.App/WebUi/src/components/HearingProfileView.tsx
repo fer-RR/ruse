@@ -3,6 +3,7 @@ import type { ChangeEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
+import { useCoalescedCallback } from '../useCoalescedCallback';
 import type { ParameterModel } from '../types';
 import { formatParameter } from './ParameterControl';
 import { Modal } from './Dialogs';
@@ -66,11 +67,24 @@ function EarCurve({ ear, nodeId, parameters, accent }: {
   );
   const gainParameter = parameters.find(parameter => parameter.name === `${ear} gain`);
   const [gain, setGain] = useState(gainParameter?.value ?? 0);
+  const { queue: queueParam, flush: flushParams } = useCoalescedCallback(
+    (next: { processor: number; parameter: number; value: number }) => {
+      send('param', { id: nodeId, ...next });
+    });
+  const { queue: queueGain, flush: flushGain } = useCoalescedCallback(
+    (value: number) => {
+      if (!gainParameter) return;
+      send('param', {
+        id: nodeId,
+        processor: gainParameter.processorIndex,
+        parameter: gainParameter.parameterIndex,
+        value,
+      });
+    });
 
   const setBand = (parameter: ParameterModel, value: number) => {
     setValues(current => ({ ...current, [parameter.parameterIndex]: value }));
-    send('param', {
-      id: nodeId,
+    queueParam({
       processor: parameter.processorIndex,
       parameter: parameter.parameterIndex,
       value,
@@ -197,12 +211,7 @@ function EarCurve({ ear, nodeId, parameters, accent }: {
   const updateGain = (value: number) => {
     setGain(value);
     if (!gainParameter) return;
-    send('param', {
-      id: nodeId,
-      processor: gainParameter.processorIndex,
-      parameter: gainParameter.parameterIndex,
-      value,
-    });
+    queueGain(value);
   };
 
   return (
@@ -217,6 +226,8 @@ function EarCurve({ ear, nodeId, parameters, accent }: {
           value={gain}
           aria-label={`${ear} ear gain`}
           onChange={event => updateGain(Number(event.target.value))}
+          onPointerUp={flushGain}
+          onBlur={flushGain}
         />
         <span>{gain > 0 ? '+' : ''}{Math.round(gain)} dB</span>
       </div>
@@ -235,9 +246,10 @@ function EarCurve({ ear, nodeId, parameters, accent }: {
         }}
         onPointerUp={event => {
           dragging.current = false;
+          flushParams();
           event.currentTarget.releasePointerCapture(event.pointerId);
         }}
-        onPointerCancel={() => { dragging.current = false; }}
+        onPointerCancel={() => { dragging.current = false; flushParams(); }}
       />
       <div className="hearing-bands">
         {FREQUENCIES.map((frequency, index) => {
@@ -256,6 +268,8 @@ function EarCurve({ ear, nodeId, parameters, accent }: {
                 aria-label={`${ear} ${formatFrequency(frequency)} Hz`}
                 aria-valuetext={`${value > 0 ? '+' : ''}${value} dB`}
                 onChange={event => setBand(parameter, Number(event.target.value))}
+                onPointerUp={flushParams}
+                onBlur={flushParams}
               />
             </label>
           );
@@ -273,6 +287,7 @@ function ProfileSlider({ label, parameter, onChange, disabled = false }: {
 }) {
   const [local, setLocal] = useState(parameter?.value ?? 0);
   useEffect(() => setLocal(parameter?.value ?? 0), [parameter?.value]);
+  const { queue, flush } = useCoalescedCallback(onChange);
   if (!parameter) return null;
 
   return (
@@ -288,8 +303,10 @@ function ProfileSlider({ label, parameter, onChange, disabled = false }: {
         onChange={event => {
           const value = Number(event.target.value);
           setLocal(value);
-          onChange(value);
+          queue(value);
         }}
+        onPointerUp={flush}
+        onBlur={flush}
       />
       <b>{formatParameter(parameter, local)}</b>
     </label>

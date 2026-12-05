@@ -114,7 +114,9 @@ internal sealed partial class WebShellController
         if (_modelDownloadCancel != null ||
             _translationDownloadCancel != null ||
             _ttsDownloadCancel != null ||
-            _voskDownloadCancel != null)
+            _voskDownloadCancel != null ||
+            _deepFilterNetDownloadCancel != null ||
+            _stemCancel != null)
         {
             return true;
         }

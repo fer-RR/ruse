@@ -20,7 +20,10 @@ internal sealed record TtsModel(
     string[] RequiredFiles,
     string[] Voices,
     string License,
-    string Note);
+    string Note,
+    IReadOnlyList<TtsExtraFile>? ExtraFiles = null);
+
+internal sealed record TtsExtraFile(string Name, string Url, string Sha256);
 
 internal sealed record TtsModelProgress(string Id, string Phase, double Progress, string? Error = null);
 
@@ -39,6 +42,16 @@ internal static class TtsModels
         "af_heart", "af_bella", "am_michael",
         "pf_dora", "pm_alex", "pm_santa",
         "ef_dora", "ff_siwis", "if_sara", "jf_alpha", "zf_xiaobei", "hf_alpha",
+    };
+
+    internal static readonly string[] PocketVoices =
+    {
+        "Bria (sample)", "Loona (sample)",
+    };
+
+    internal static readonly string[] KittenVoices =
+    {
+        "Bella", "Jasper", "Luna", "Bruno", "Rosie", "Hugo", "Kiki", "Leo",
     };
 
     public static IReadOnlyList<TtsModel> All { get; } = new[]
@@ -65,6 +78,56 @@ internal static class TtsModels
             new[] { "F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5" },
             "OpenRAIL",
             "Fast multilingual voice model. English, Portuguese, Spanish, French, German, Italian, Japanese, Korean, Chinese, and more."),
+        new TtsModel(
+            "pocket-tts-en",
+            "Pocket TTS",
+            "pocket",
+            "English",
+            94,
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2",
+            "f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293",
+            "sherpa-onnx-pocket-tts-int8-2026-01-26",
+            new[]
+            {
+                "lm_flow.int8.onnx",
+                "lm_main.int8.onnx",
+                "encoder.onnx",
+                "decoder.int8.onnx",
+                "text_conditioner.onnx",
+                "vocab.json",
+                "token_scores.json",
+                "test_wavs/bria.wav",
+                "test_wavs/loona.wav",
+            },
+            PocketVoices,
+            "CC-BY-4.0 weights",
+            "Small CPU voice-cloning model. Choose your own WAV reference or use the built-in Bria and Loona voices."),
+        new TtsModel(
+            "kitten-nano-en-v0_8",
+            "KittenTTS Nano 0.8",
+            "kitten",
+            "English",
+            30,
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kitten-nano-en-v0_8-int8.tar.bz2",
+            "6fa5be852612ce761094ba74ee6123b4fc4acfefa79bf64dc63acae4a83af2fd",
+            "kitten-nano-en-v0_8-int8",
+            new[]
+            {
+                "model.int8.onnx",
+                "voices.bin",
+                "tokens.txt",
+                "lexicon-en-us.txt",
+            },
+            KittenVoices,
+            "Apache-2.0",
+            "Ultra-light English model with eight voices. Fast CPU fallback without voice cloning.",
+            new[]
+            {
+                new TtsExtraFile(
+                    "lexicon-en-us.txt",
+                    "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt",
+                    "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a"),
+            }),
         new TtsModel(
             "kokoro-streaming",
             "Kokoro 82M (streaming)",
@@ -260,6 +323,16 @@ internal static class TtsModels
             }
 
             Directory.Move(source, finalPath);
+            if (model.ExtraFiles is { Count: > 0 } extras)
+            {
+                for (int index = 0; index < extras.Count; index++)
+                {
+                    progress?.Report(new TtsModelProgress(
+                        model.Id, "installing", 0.9 + 0.09 * index / extras.Count));
+                    await DownloadExtraFileAsync(finalPath, extras[index], cancellationToken).ConfigureAwait(false);
+                }
+            }
+
             if (!IsInstalled(model.Id))
             {
                 throw new InvalidDataException("The text-to-speech model archive is missing required files.");
@@ -319,6 +392,35 @@ internal static class TtsModels
         finally
         {
             Gate.Release();
+        }
+    }
+
+    private static async Task DownloadExtraFileAsync(
+        string directory, TtsExtraFile file, CancellationToken cancellationToken)
+    {
+        string destination = Path.Combine(directory, file.Name);
+        string temp = destination + ".part";
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        try
+        {
+            using var response = await Http.GetAsync(file.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
+            await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+            await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+            output.Dispose();
+
+            ModelIntegrity.Verify(
+                await ModelIntegrity.ComputeFileSha256Async(temp, cancellationToken).ConfigureAwait(false),
+                file.Sha256,
+                file.Name);
+            File.Move(temp, destination, overwrite: true);
+        }
+        finally
+        {
+            DeleteFile(temp);
         }
     }
 

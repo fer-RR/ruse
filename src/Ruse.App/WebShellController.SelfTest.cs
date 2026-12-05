@@ -20,6 +20,8 @@ internal sealed partial class WebShellController
         RunEngineSelfTests(run, tone, tapBytes);
         RunTimelineSelfTests(run);
         RunAppSelfTests(run);
+        RunStemSelfTests(run);
+        RunStemGraphSelfTests(run);
         ClearGraph();
         ClearHistory();
         return $"web parity: {string.Join(", ", run.Checks)} -> {(run.Pass ? "PASS" : "FAIL")}";

@@ -22,3 +22,7 @@ Desktop.ini
 # Local-only handoff notes
 docs/STATE.md
 docs/HANDOFF-*.md
+
+# Stem separator native build (scripts/build-demucs.ps1)
+third_party/demucs.cpp/
+third_party/demucs-build/

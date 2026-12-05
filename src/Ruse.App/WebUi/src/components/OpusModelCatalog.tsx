@@ -2,11 +2,8 @@ import { useState } from 'react';
 import { Check, FolderOpen, Trash2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { send } from '../bridge';
+import { formatModelSize } from '../modelSize';
 import type { OpusModelInfo, TranslatorDownload } from '../types';
-
-function formatSize(sizeMb: number): string {
-  return sizeMb >= 1000 ? `${(sizeMb / 1000).toFixed(1)} GB` : `${sizeMb} MB`;
-}
 
 function OpusTier({ model, download, pendingDelete, setPendingDelete }: {
   model: OpusModelInfo;
@@ -31,7 +28,7 @@ function OpusTier({ model, download, pendingDelete, setPendingDelete }: {
     <article className={`model-tier tier-opus ${model.installed ? 'installed' : ''} ${isDownloading ? 'downloading' : ''}`} aria-busy={isDownloading || undefined}>
       <div className="model-tier-head">
         <strong>{model.name}</strong>
-        <span className="model-tier-size">{formatSize(model.sizeMb)}</span>
+        <span className="model-tier-size">{formatModelSize(model.sizeMb)}</span>
         {model.installed && <span className="model-tier-installed" title={t('Installed')}><Check size={11} /></span>}
       </div>
       {model.license && <small className="model-tier-disk">{model.license}</small>}
@@ -82,7 +79,7 @@ export default function OpusModelCatalog({ models, download }: {
           <strong>{t('OPUS-MT models')}</strong>
           <span className="model-language-meta">
             {installed.length > 0
-              ? t('{count} installed', { count: installed.length }) + ` / ${formatSize(installedSize)}`
+              ? t('{count} installed', { count: installed.length }) + ` / ${formatModelSize(installedSize)}`
               : t('Not installed')}
           </span>
         </header>
