@@ -17,7 +17,7 @@ export interface AudiogramPoint {
 export interface AudiogramData {
   left: AudiogramPoint[];
   right: AudiogramPoint[];
-  format: 'csv' | 'json';
+  format: 'csv' | 'json' | 'image';
   fileName: string;
   subject?: string;
   source?: string;
@@ -486,6 +486,26 @@ export function parseAudiogram(text: string, fileName: string): AudiogramData {
 
   const looksLikeJson = trimmed.startsWith('{') || trimmed.startsWith('[') || fileName.toLowerCase().endsWith('.json');
   return looksLikeJson ? parseJson(trimmed, fileName) : parseCsv(trimmed, fileName);
+}
+
+/**
+ * Builds the same normalized audiogram model used by CSV/JSON imports after
+ * the user has marked thresholds on a photo.
+ */
+export function createAudiogramFromPoints(
+  left: AudiogramPoint[],
+  right: AudiogramPoint[],
+  fileName: string,
+  source?: string,
+): AudiogramData {
+  return normalizeAudiogram({
+    left,
+    right,
+    format: 'image',
+    fileName,
+    source,
+    warnings: [],
+  });
 }
 
 function interpolate(points: AudiogramPoint[], frequency: number): number {

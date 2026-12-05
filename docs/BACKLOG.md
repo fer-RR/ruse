@@ -2,6 +2,19 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Audiogram photo import — 2026-12-05
+
+- [x] Add a pure Web UI **Import audiogram photo** flow to the hearing
+  profile node: upright image preview, two reference lines per axis, manual
+  threshold marking, optional red/blue marker detection, editable point table,
+  and handoff to the existing CSV/JSON review and half-gain profile.
+- [x] Keep the flow local and dependency-free: HTML image preview, percentage
+  overlays, canvas-based colour detection, and the existing audiogram model.
+- [ ] Add zoom/rotate controls for phone photos and PDF/TIFF page import.
+- [ ] Add optional Windows OCR/grid auto-calibration.
+- [ ] Consider a permissively licensed ONNX symbol detector only after a
+  consented training-data strategy exists.
+
 ## Voice cloning and audio formats — 2026-12-05
 
 - [x] Add **Pocket TTS** (CC-BY-4.0 weights, CPU, English) through the existing

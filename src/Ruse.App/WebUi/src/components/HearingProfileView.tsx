@@ -7,6 +7,8 @@ import { useCoalescedCallback } from '../useCoalescedCallback';
 import type { ParameterModel } from '../types';
 import { formatParameter } from './ParameterControl';
 import { Modal } from './Dialogs';
+import AudiogramPhotoImport from './AudiogramPhotoImport';
+import { buildHearingProfile, parseAudiogram } from '../audiogram';
 import type { AudiogramData, HearingProfile } from '../audiogram';
 import { HEARING_BANDS } from '../hearingBands';
 
@@ -14,7 +16,7 @@ const FREQUENCIES = HEARING_BANDS;
 
 interface PendingImport {
   fileName: string;
-  format: 'csv' | 'json';
+  format: 'csv' | 'json' | 'image';
   audiogram: AudiogramData;
   profile: HearingProfile;
 }
@@ -375,10 +377,19 @@ export default function HearingProfileView({ nodeId, parameters, accent }: {
 }) {
   const { t } = useI18n();
   const fileInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
   const [importError, setImportError] = useState('');
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
+  const [photoImport, setPhotoImport] = useState<{ fileName: string; url: string } | null>(null);
   const [applyLeft, setApplyLeft] = useState(true);
   const [applyRight, setApplyRight] = useState(true);
+
+  const closePhotoImport = () => {
+    if (photoImport) {
+      URL.revokeObjectURL(photoImport.url);
+    }
+    setPhotoImport(null);
+  };
 
   const find = (name: string) => parameters.find(parameter => parameter.name === name);
   const sendValue = (name: string, value: number) => {
@@ -400,7 +411,6 @@ export default function HearingProfileView({ nodeId, parameters, accent }: {
     setImportError('');
     try {
       const text = await file.text();
-      const { parseAudiogram, buildHearingProfile } = await import('../audiogram');
       const audiogram = parseAudiogram(text, file.name);
       const profile = buildHearingProfile(audiogram);
       setPendingImport({ fileName: file.name, format: audiogram.format, audiogram, profile });
@@ -410,6 +420,32 @@ export default function HearingProfileView({ nodeId, parameters, accent }: {
       setPendingImport(null);
       setImportError(error instanceof Error ? error.message : 'Could not read that audiogram file.');
     }
+  };
+
+  const handlePhotoFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (photoImport) {
+      URL.revokeObjectURL(photoImport.url);
+    }
+    setImportError('');
+    setPhotoImport({ fileName: file.name, url: URL.createObjectURL(file) });
+  };
+
+  const handlePhotoReady = (audiogram: AudiogramData, profile: HearingProfile) => {
+    if (photoImport) {
+      URL.revokeObjectURL(photoImport.url);
+    }
+    setPendingImport({
+      fileName: photoImport?.fileName ?? audiogram.fileName,
+      format: 'image',
+      audiogram,
+      profile,
+    });
+    setApplyLeft(Boolean(profile.left));
+    setApplyRight(Boolean(profile.right));
+    setPhotoImport(null);
   };
 
   const applyImport = () => {
@@ -468,7 +504,15 @@ export default function HearingProfileView({ nodeId, parameters, accent }: {
           accept=".csv,.json,text/csv,application/json"
           onChange={handleFile}
         />
+        <input
+          ref={photoInput}
+          type="file"
+          hidden
+          accept="image/png,image/jpeg,image/webp,image/bmp"
+          onChange={handlePhotoFile}
+        />
         <button type="button" className="small-button" onClick={() => fileInput.current?.click()}>{t('Import audiogram')}</button>
+        <button type="button" className="small-button" onClick={() => photoInput.current?.click()}>{t('Import audiogram photo')}</button>
         <button type="button" className="small-button" onClick={resetProfile}>{t('Reset profile')}</button>
         <button type="button" className="small-button" onClick={() => copyEar('Left', 'Right')}>{t('Copy EQ L -> R')}</button>
         <button type="button" className="small-button" onClick={() => copyEar('Right', 'Left')}>{t('Copy EQ R -> L')}</button>
@@ -545,6 +589,17 @@ export default function HearingProfileView({ nodeId, parameters, accent }: {
             <button type="button" className="primary-button" disabled={!canApply} onClick={applyImport}>{t('Apply profile')}</button>
           </div>
         </Modal>,
+        document.body,
+      )}
+
+      {photoImport && createPortal(
+        <AudiogramPhotoImport
+          key={photoImport.url}
+          fileName={photoImport.fileName}
+          imageUrl={photoImport.url}
+          onClose={closePhotoImport}
+          onReady={handlePhotoReady}
+        />,
         document.body,
       )}
     </div>
