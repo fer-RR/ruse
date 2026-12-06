@@ -84,6 +84,8 @@ public sealed class MidiInputManager : IDisposable
 
     public void SetError(string message) => Volatile.Write(ref _openError, message);
 
+    public void ClearError() => Volatile.Write(ref _openError, null);
+
     /// <summary>
     /// Queues an open after any pending close. Returns immediately; await the
     /// task to know when the device is ready.

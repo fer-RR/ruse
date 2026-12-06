@@ -106,6 +106,27 @@ internal sealed partial class WebShellController : IDisposable
     {
         _window = window;
         _settings = AppSettings.Load();
+        _midiWatchdog = new MidiInputWatchdog(
+            _window.Dispatcher,
+            () => _settings.MidiInputDevice,
+            () => _settings.MidiEnabled,
+            PublishSettings,
+            SetStatus,
+            "MIDI input",
+            PanicMidiTargets);
+        _midi = _midiWatchdog.Input;
+        _midiTransportWatchdog = new MidiInputWatchdog(
+            _window.Dispatcher,
+            () => _settings.MidiTransportInputDevice,
+            () => _settings.MidiEnabled &&
+                !string.Equals(
+                    _settings.MidiInputDevice,
+                    _settings.MidiTransportInputDevice,
+                    StringComparison.OrdinalIgnoreCase),
+            PublishSettings,
+            status: null,
+            "MIDI transport input");
+        _midiTransport = _midiTransportWatchdog.Input;
         RuseFolders.EnsureAll();
         ModelStorage.Ensure();
         EnsureDefaultMediaFolders();
@@ -176,8 +197,8 @@ internal sealed partial class WebShellController : IDisposable
         _midiDeviceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _midiDeviceTimer.Tick += (_, _) =>
         {
-            MonitorMidiDevice();
-            MonitorMidiTransportDevice();
+            _midiWatchdog.Monitor();
+            _midiTransportWatchdog.Monitor();
         };
         _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
         _updateTimer.Tick += (_, _) => _ = _updates.MaybeAutoCheckAsync();
@@ -1275,9 +1296,14 @@ internal sealed partial class WebShellController : IDisposable
             MidiInputs = _midi.Devices.Select(device => new MidiInputDto { Name = device.Name }).ToList(),
             MidiTransportInputDevice = _settings.MidiTransportInputDevice,
             MidiTransportOpen = _midiTransport.IsOpen,
-            MidiTransportError = string.IsNullOrWhiteSpace(_settings.MidiTransportInputDevice)
-                ? null
-                : _midiTransport.LastError,
+            MidiTransportError =
+                string.IsNullOrWhiteSpace(_settings.MidiTransportInputDevice) ||
+                string.Equals(
+                    _settings.MidiTransportInputDevice,
+                    _settings.MidiInputDevice,
+                    StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : _midiTransport.LastError,
             MidiOutputDevice = _settings.MidiOutputDevice,
             MidiOutputOpen = _midiOut.IsOpen,
             MidiOutputError = _midiOut.LastError,
@@ -1648,8 +1674,8 @@ internal sealed partial class WebShellController : IDisposable
         _midiTransport.MessageReceived -= OnMidiTransportMessageReceived;
         _midiTransport.TransportReceived -= OnMidiTransportReceived;
         PanicMidiTargets();
-        _midi.Dispose();
-        _midiTransport.Dispose();
+        _midiWatchdog.Dispose();
+        _midiTransportWatchdog.Dispose();
         _midiOut.Dispose();
         AbortTimelineRecording();
         AbortInstrumentTake();

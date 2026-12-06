@@ -54,23 +54,16 @@ internal sealed partial class WebShellController
         float Min,
         float Max);
 
-    private readonly MidiInputManager _midi = new();
-    private readonly MidiInputManager _midiTransport = new();
+    private readonly MidiInputWatchdog _midiWatchdog;
+    private readonly MidiInputWatchdog _midiTransportWatchdog;
+    private readonly MidiInputManager _midi;
+    private readonly MidiInputManager _midiTransport;
     private readonly MidiOutputManager _midiOut = new();
     private readonly List<MidiBindingEntry> _midiBindings = new();
     private readonly ConcurrentQueue<MidiInputEvent> _midiUiQueue = new();
     private readonly ConcurrentQueue<MidiInputEvent> _midiTransportUiQueue = new();
     private int _midiUiScheduled;
     private int _midiTransportUiScheduled;
-    private bool _midiDeviceWasAvailable = true;
-    private bool _midiTransportDeviceWasAvailable = true;
-    private string _midiDeviceSignature = "";
-    private int _midiMonitorBusy;
-    private int _midiTransportMonitorBusy;
-    private int _midiOpenFailures;
-    private int _midiTransportOpenFailures;
-    private long _midiOpenRetryAtTicks;
-    private long _midiTransportOpenRetryAtTicks;
     private readonly long[] _midiClockTicks = new long[MidiClockWindow];
     private Vst3MidiTarget[] _vst3MidiTargets = Array.Empty<Vst3MidiTarget>();
     private int _midiClockIndex;
@@ -106,7 +99,8 @@ internal sealed partial class WebShellController
     {
         RefreshMidiActionBindings();
         _midiOut.RefreshDevices();
-        _midiTransport.RefreshDevices();
+        _midiWatchdog.RefreshDevices();
+        _midiTransportWatchdog.RefreshDevices();
         _midi.MessageReceived += OnMidiMessageReceived;
         _midi.ClockReceived += OnMidiClockReceived;
         _midi.TransportReceived += OnMidiTransportReceived;
@@ -129,41 +123,7 @@ internal sealed partial class WebShellController
             return;
         }
 
-        string deviceName = _settings.MidiTransportInputDevice;
-        if (!_settings.MidiEnabled ||
-            string.IsNullOrWhiteSpace(deviceName) ||
-            string.Equals(_settings.MidiInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
-        {
-            await _midiTransport.CloseAsync().ConfigureAwait(true);
-            PublishSettings();
-            return;
-        }
-
-        await Task.Run(_midiTransport.RefreshDevices).ConfigureAwait(true);
-        if (_disposed || !_settings.MidiEnabled ||
-            !string.Equals(_settings.MidiTransportInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        try
-        {
-            await _midiTransport.OpenAsync(deviceName).ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warning("Could not open the MIDI transport input: " + ex.Message);
-        }
-
-        if (_disposed)
-        {
-            return;
-        }
-
-        _midiTransportDeviceWasAvailable = _midiTransport.IsOpen;
-        _midiTransportOpenFailures = 0;
-        _midiTransportOpenRetryAtTicks = 0;
-        PublishSettings();
+        await _midiTransportWatchdog.ConfigureAsync().ConfigureAwait(true);
     }
 
     private async Task ConfigureMidiOutputAsync()
@@ -247,9 +207,6 @@ internal sealed partial class WebShellController
     {
         RefreshMidiActionBindings();
         PanicMidiTargets();
-        _midiDeviceWasAvailable = true;
-        _midiOpenFailures = 0;
-        _midiOpenRetryAtTicks = 0;
         if (!_settings.MidiEnabled)
         {
             Volatile.Write(ref _midiTransportLearnAction, null);
@@ -258,20 +215,19 @@ internal sealed partial class WebShellController
                 _midiLearnTarget = null;
             }
             _midiDeviceTimer.Stop();
-            await _midi.CloseAsync().ConfigureAwait(true);
+            await _midiWatchdog.ConfigureAsync().ConfigureAwait(true);
             return;
         }
 
         _midiDeviceTimer.Start();
-        await Task.Run(_midi.RefreshDevices).ConfigureAwait(true);
+        await Task.Run(_midiWatchdog.RefreshDevices).ConfigureAwait(true);
         if (_disposed || !_settings.MidiEnabled)
         {
             _midiDeviceTimer.Stop();
-            await _midi.CloseAsync().ConfigureAwait(true);
+            await _midiWatchdog.ConfigureAsync(refreshDevices: false).ConfigureAwait(true);
             return;
         }
 
-        _midiDeviceSignature = MidiDeviceSignature();
         if (string.IsNullOrWhiteSpace(_settings.MidiInputDevice))
         {
             _settings.MidiInputDevice = _midi.Devices
@@ -281,295 +237,19 @@ internal sealed partial class WebShellController
             _settings.Save();
         }
 
-        await TryOpenMidiAsync(_settings.MidiInputDevice).ConfigureAwait(true);
-        PublishSettings();
+        await _midiWatchdog.ConfigureAsync(refreshDevices: false).ConfigureAwait(true);
     }
-
-    private async Task TryOpenMidiAsync(string deviceName)
-    {
-        try
-        {
-            await _midi.OpenAsync(deviceName).ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warning("Could not open the MIDI input: " + ex.Message);
-        }
-    }
-
-    private void MonitorMidiDevice()
-    {
-        if (_disposed ||
-            !_settings.MidiEnabled ||
-            string.IsNullOrWhiteSpace(_settings.MidiInputDevice) ||
-            Interlocked.Exchange(ref _midiMonitorBusy, 1) != 0)
-        {
-            return;
-        }
-
-        string deviceName = _settings.MidiInputDevice;
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                _midi.RefreshDevices();
-                string signature = string.Join("|", _midi.Devices.Select(device => device.Name));
-                bool available = _midi.Devices.Any(device =>
-                    string.Equals(device.Name, deviceName, StringComparison.OrdinalIgnoreCase));
-                try
-                {
-                    _ = _window.Dispatcher.BeginInvoke(new Action(() =>
-                        ApplyMidiDeviceMonitor(deviceName, signature, available)));
-                }
-                catch
-                {
-                }
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warning("MIDI device monitor failed: " + ex.Message);
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _midiMonitorBusy, 0);
-            }
-        });
-    }
-
-    private void ApplyMidiDeviceMonitor(string deviceName, string signature, bool available)
-    {
-        if (_disposed ||
-            !_settings.MidiEnabled ||
-            !string.Equals(_settings.MidiInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        bool listChanged = !string.Equals(signature, _midiDeviceSignature, StringComparison.Ordinal);
-        if (listChanged)
-        {
-            _midiDeviceSignature = signature;
-            PublishSettings();
-        }
-
-        if (!available)
-        {
-            if (_midiDeviceWasAvailable)
-            {
-                PanicMidiTargets();
-                _midiDeviceWasAvailable = false;
-                _midiOpenFailures = 0;
-                _midiOpenRetryAtTicks = 0;
-                _ = CloseMidiDeviceAsync(deviceName);
-            }
-
-            return;
-        }
-
-        if (_midiDeviceWasAvailable || Environment.TickCount64 < _midiOpenRetryAtTicks)
-        {
-            return;
-        }
-
-        _midiDeviceWasAvailable = true;
-        _ = OpenMidiDeviceAsync(deviceName);
-    }
-
-    private async Task OpenMidiDeviceAsync(string deviceName)
-    {
-        await TryOpenMidiAsync(deviceName).ConfigureAwait(true);
-        if (_disposed ||
-            !_settings.MidiEnabled ||
-            !string.Equals(_settings.MidiInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        bool open = _midi.IsOpen;
-        if (open)
-        {
-            _midiOpenFailures = 0;
-            _midiOpenRetryAtTicks = 0;
-        }
-        else
-        {
-            // Let the monitor try again after a widening backoff instead of
-            // blocking forever on a transient open failure.
-            _midiDeviceWasAvailable = false;
-            _midiOpenFailures = Math.Min(_midiOpenFailures + 1, 6);
-            long backoffMs = Math.Min(60_000L, 5_000L << Math.Min(_midiOpenFailures - 1, 4));
-            _midiOpenRetryAtTicks = Environment.TickCount64 + backoffMs;
-        }
-
-        SetStatus(
-            open
-                ? $"MIDI input '{deviceName}' connected."
-                : $"Could not open MIDI input '{deviceName}'. Retrying.",
-            isError: !open);
-        PublishSettings();
-    }
-
-    private async Task CloseMidiDeviceAsync(string deviceName)
-    {
-        try
-        {
-            await _midi.CloseAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warning("Could not close the MIDI input: " + ex.Message);
-        }
-
-        if (_disposed)
-        {
-            return;
-        }
-
-        _midi.SetError($"MIDI input '{deviceName}' disconnected.");
-        SetStatus($"MIDI input '{deviceName}' disconnected.", isError: true);
-        PublishSettings();
-    }
-
-    private void MonitorMidiTransportDevice()
-    {
-        string deviceName = _settings.MidiTransportInputDevice;
-        if (_disposed ||
-            !_settings.MidiEnabled ||
-            string.IsNullOrWhiteSpace(deviceName) ||
-            string.Equals(_settings.MidiInputDevice, deviceName, StringComparison.OrdinalIgnoreCase) ||
-            Interlocked.Exchange(ref _midiTransportMonitorBusy, 1) != 0)
-        {
-            return;
-        }
-
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                _midiTransport.RefreshDevices();
-                bool available = _midiTransport.Devices.Any(device =>
-                    string.Equals(device.Name, deviceName, StringComparison.OrdinalIgnoreCase));
-                try
-                {
-                    _ = _window.Dispatcher.BeginInvoke(new Action(() =>
-                        ApplyMidiTransportDeviceMonitor(deviceName, available)));
-                }
-                catch
-                {
-                }
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warning("MIDI transport device monitor failed: " + ex.Message);
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _midiTransportMonitorBusy, 0);
-            }
-        });
-    }
-
-    private void ApplyMidiTransportDeviceMonitor(string deviceName, bool available)
-    {
-        if (_disposed ||
-            !_settings.MidiEnabled ||
-            !string.Equals(_settings.MidiTransportInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        if (!available)
-        {
-            if (_midiTransportDeviceWasAvailable)
-            {
-                _midiTransportDeviceWasAvailable = false;
-                _midiTransportOpenFailures = 0;
-                _midiTransportOpenRetryAtTicks = 0;
-                _ = CloseMidiTransportDeviceAsync(deviceName);
-            }
-
-            return;
-        }
-
-        if (_midiTransportDeviceWasAvailable || Environment.TickCount64 < _midiTransportOpenRetryAtTicks)
-        {
-            return;
-        }
-
-        _midiTransportDeviceWasAvailable = true;
-        _ = OpenMidiTransportDeviceAsync(deviceName);
-    }
-
-    private async Task OpenMidiTransportDeviceAsync(string deviceName)
-    {
-        try
-        {
-            await _midiTransport.OpenAsync(deviceName).ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warning("Could not open the MIDI transport input: " + ex.Message);
-        }
-
-        if (_disposed ||
-            !_settings.MidiEnabled ||
-            !string.Equals(_settings.MidiTransportInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        if (_midiTransport.IsOpen)
-        {
-            _midiTransportOpenFailures = 0;
-            _midiTransportOpenRetryAtTicks = 0;
-        }
-        else
-        {
-            // Let the monitor retry after the backoff instead of treating the
-            // device as connected just because it is present in the list.
-            _midiTransportDeviceWasAvailable = false;
-            _midiTransportOpenFailures = Math.Min(_midiTransportOpenFailures + 1, 6);
-            long backoffMs = Math.Min(60_000L, 5_000L << Math.Min(_midiTransportOpenFailures - 1, 4));
-            _midiTransportOpenRetryAtTicks = Environment.TickCount64 + backoffMs;
-        }
-
-        PublishSettings();
-    }
-
-    private async Task CloseMidiTransportDeviceAsync(string deviceName)
-    {
-        try
-        {
-            await _midiTransport.CloseAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warning("Could not close the MIDI transport input: " + ex.Message);
-        }
-
-        if (_disposed)
-        {
-            return;
-        }
-
-        _midiTransport.SetError($"MIDI transport input '{deviceName}' disconnected.");
-        PublishSettings();
-    }
-
-    private string MidiDeviceSignature() =>
-        string.Join("|", _midi.Devices.Select(device => device.Name));
 
     private async Task RefreshMidiDevicesAsync()
     {
         await Task.Run(() =>
         {
-            _midi.RefreshDevices();
-            _midiTransport.RefreshDevices();
+            _midiWatchdog.RefreshDevices();
+            _midiTransportWatchdog.RefreshDevices();
             _midiOut.RefreshDevices();
         }).ConfigureAwait(true);
         if (!_disposed)
         {
-            _midiDeviceSignature = MidiDeviceSignature();
             PublishSettings();
             if (!string.IsNullOrWhiteSpace(_settings.MidiTransportInputDevice))
             {
