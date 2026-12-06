@@ -886,7 +886,7 @@ button.recorder-path:hover { color: var(--cyan); text-decoration: underline; }
 .audiogram-photo-instruction { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--text-3); font-size: 9px; }
 .audiogram-photo-instruction strong { color: var(--text-2); font-size: 10px; font-weight: 600; }
 .audiogram-photo-instruction span { flex: 0 0 auto; font: 9px Consolas, monospace; }
-.audiogram-photo-frame-wrap { display: flex; justify-content: center; max-height: 56vh; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: #090c11; }
+.audiogram-photo-frame-wrap { display: block; max-height: 56vh; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: #090c11; text-align: center; }
 .audiogram-photo-frame { position: relative; display: inline-block; line-height: 0; cursor: crosshair; user-select: none; }
 .audiogram-photo-frame img { display: block; width: auto; max-width: 100%; max-height: 52vh; height: auto; }
 .audiogram-photo-overlay { position: absolute; inset: 0; pointer-events: none; }
@@ -907,3 +907,4 @@ button.recorder-path:hover { color: var(--cyan); text-decoration: underline; }
 .audiogram-photo-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 2px; }
 .audiogram-photo-body { max-height: calc(100vh - 120px); overflow: auto; }
 .audiogram-photo-ear .small-button.active { opacity: 1; border-color: rgba(67, 227, 154, 0.4); background: rgba(67, 227, 154, 0.12); color: var(--signal); }
+.audiogram-photo-zoom { display: flex; align-items: center; gap: 5px; color: var(--text-3); font-size: 9px; } .audiogram-photo-zoom span:nth-child(2) { min-width: 38px; color: var(--text-2); font: 9px Consolas, monospace; text-align: center; }

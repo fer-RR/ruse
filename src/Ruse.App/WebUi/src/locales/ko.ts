@@ -1482,4 +1482,5 @@ export const ko: Record<string, string> = {
   "Clear points": "지점 지우기",
   "Ear": "귀",
   "Use these thresholds": "이 역치 사용",
+  "Zoom": "확대/축소",
 };

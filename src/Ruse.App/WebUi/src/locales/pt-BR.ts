@@ -1482,4 +1482,5 @@ export const ptBR: Record<string, string> = {
   "Clear points": "Limpar pontos",
   "Ear": "Orelha",
   "Use these thresholds": "Usar estes limiares",
+  "Zoom": "Zoom",
 };

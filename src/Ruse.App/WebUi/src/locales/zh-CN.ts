@@ -1482,4 +1482,5 @@ export const zhCN: Record<string, string> = {
   "Clear points": "清除点",
   "Ear": "耳",
   "Use these thresholds": "使用这些阈值",
+  "Zoom": "缩放",
 };

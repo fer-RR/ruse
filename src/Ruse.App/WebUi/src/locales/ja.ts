@@ -1482,4 +1482,5 @@ export const ja: Record<string, string> = {
   "Clear points": "ポイントを消去",
   "Ear": "耳",
   "Use these thresholds": "このしきい値を使用",
+  "Zoom": "ズーム",
 };

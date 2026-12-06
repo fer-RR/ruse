@@ -1482,4 +1482,5 @@ export const es: Record<string, string> = {
   "Clear points": "Borrar puntos",
   "Ear": "Oído",
   "Use these thresholds": "Usar estos umbrales",
+  "Zoom": "Zoom",
 };

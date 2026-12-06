@@ -81,6 +81,7 @@ export default function AudiogramPhotoImport({
   const [points, setPoints] = useState<PhotoPoint[]>([]);
   const [message, setMessage] = useState('');
   const [detecting, setDetecting] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const [calibration, setCalibration] = useState<Calibration>({
     frequency1: 250,
     frequency2: 8000,
@@ -240,7 +241,12 @@ export default function AudiogramPhotoImport({
         }
         context.drawImage(image, 0, 0, width, height);
         const pixels = context.getImageData(0, 0, width, height).data;
-        const found = detectColoredAudiogramMarks(pixels, width, height);
+        const xMin = Math.min(calibration.x1!, calibration.x2!) - 0.08;
+        const xMax = Math.max(calibration.x1!, calibration.x2!) + 0.08;
+        const yMin = Math.min(calibration.y1!, calibration.y2!) - 0.05;
+        const yMax = Math.max(calibration.y1!, calibration.y2!) + 0.05;
+        const found = detectColoredAudiogramMarks(pixels, width, height)
+          .filter(mark => mark.x >= xMin && mark.x <= xMax && mark.y >= yMin && mark.y <= yMax);
 
         const selected: DetectedAudiogramMark[] = [];
         for (const mark of found) {
@@ -335,8 +341,15 @@ export default function AudiogramPhotoImport({
           <span>{mappedPoints.length > 0 ? t('{count} points placed', { count: mappedPoints.length }) : t('No points yet.')}</span>
         </div>
 
+        <div className="audiogram-photo-zoom">
+          <span>{t('Zoom')}</span>
+          <button type="button" className="small-button" disabled={zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - 0.5))}>−</button>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button type="button" className="small-button" disabled={zoom >= 3} onClick={() => setZoom(value => Math.min(3, value + 0.5))}>+</button>
+        </div>
+
         <div className="audiogram-photo-frame-wrap">
-          <div className="audiogram-photo-frame" onClick={handleImageClick}>
+          <div className="audiogram-photo-frame" style={{ zoom }} onClick={handleImageClick}>
             <img
               ref={imageRef}
               src={imageUrl}
