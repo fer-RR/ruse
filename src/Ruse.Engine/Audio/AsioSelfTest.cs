@@ -134,6 +134,7 @@ public static class AsioSelfTest
             var source = new SourceNode("ASIO test", SourceKind.Tone);
             source.SetTone(1000, ToneWaveform.Sine, -40);
             var output = OutputNode.CreateForAsio(usable.Name, usable.Name);
+            output.AsioAlignedBlockFrames = buffer;
             graph.AddSource(source);
             graph.AddOutputNode(output);
             graph.Connect(source, output);

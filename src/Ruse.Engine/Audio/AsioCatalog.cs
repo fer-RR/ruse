@@ -256,11 +256,20 @@ public static class AsioCatalog
         }
         catch (Exception ex)
         {
+            string message = ex.Message;
+            if (name.Contains("Realtek", StringComparison.OrdinalIgnoreCase) &&
+                message.Contains("Init() returned false", StringComparison.OrdinalIgnoreCase))
+            {
+                message +=
+                    " Realtek ASIO only initializes when the Realtek Speakers endpoint is " +
+                    "the Windows default playback device. Set it in Sound settings and retry.";
+            }
+
             return new AsioDriverDescriptor
             {
                 Name = name,
                 Supports48k = false,
-                Error = ex.Message,
+                Error = message,
             };
         }
     }

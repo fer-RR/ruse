@@ -3646,6 +3646,7 @@ internal sealed partial class WebShellController
                 buffer,
                 AudioEngineConfig.OutputBufferPeriods,
                 AudioEngineConfig.OutputBufferManualMs);
+            asio.AsioAlignedBlockFrames = buffer;
             AppLog.Info(
                 $"ASIO '{descriptor.Name}': engine block aligned to {buffer} frames " +
                 $"({buffer * 1000.0 / 48000:0.00} ms).");

@@ -11,6 +11,7 @@ internal sealed partial class GraphEngine : IDisposable
         private const int SampleRate = 48000;
         private const int Channels = 2;
         private readonly AudioGraph _audioGraph;
+        private readonly Action? _invalidate;
 
         private static int UserDelayFrames(float delayMs) =>
             float.IsFinite(delayMs)
@@ -252,10 +253,11 @@ internal sealed partial class GraphEngine : IDisposable
             }
         }
 
-        public CompiledGraph(AudioGraph graph, Action wake, int blockFrames)
+        public CompiledGraph(AudioGraph graph, Action wake, int blockFrames, Action? invalidate = null)
         {
             _audioGraph = graph;
             _blockFrames = Math.Max(1, blockFrames);
+            _invalidate = invalidate;
             int scratchFloats = _blockFrames * Channels;
             _scratchTemp = new float[scratchFloats];
             _scratchSidechain = new float[scratchFloats];
@@ -576,6 +578,7 @@ internal sealed partial class GraphEngine : IDisposable
                 output.SetCompiledState(
                     maxLatency * 1000.0 / SampleRate, outputHasNative);
                 output.EngineWake = wake;
+                output.EngineInvalidate = _invalidate;
 
                 if (AudioEngineConfig.ElasticRing)
                 {

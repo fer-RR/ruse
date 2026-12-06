@@ -401,29 +401,78 @@ public sealed class AsioRunner : IDisposable
             1 => new[] { 0 },
             _ => Array.Empty<int>(),
         };
+        int requestedBuffer = AsioBufferPolicy.Choose(_descriptor, _requestedBufferFrames);
 
         if (inputChannels.Length > 0)
         {
+            if (TryOpenWithBufferRetry(inputChannels, requestedBuffer, out string inputError))
+            {
+                return;
+            }
+
+            // Some interfaces fail duplex when an input has no clock
+            // (ADAT/S-PDIF with nothing connected). Output-only still works.
+            AppLog.Warning(
+                $"ASIO '{_driverName}': duplex open failed ({inputError}); " +
+                "retrying output-only.");
+            Thread.Sleep(50);
+        }
+
+        if (!TryOpenWithBufferRetry(Array.Empty<int>(), requestedBuffer, out string outputError))
+        {
+            throw new InvalidOperationException(
+                $"ASIO driver '{_driverName}' could not open: {outputError}");
+        }
+    }
+
+    /// <summary>
+    /// Opens with the requested buffer, then retries once with the driver's
+    /// post-sample-rate minimum if the driver changed its range during Init.
+    /// Realtek reports one range before 48 kHz and a different one after, so
+    /// the first request can be valid before SetSampleRate and invalid after it.
+    /// </summary>
+    private bool TryOpenWithBufferRetry(int[] inputChannels, int requestedBuffer, out string error)
+    {
+        error = string.Empty;
+        try
+        {
+            OpenDeviceLocked(inputChannels, requestedBuffer);
+            return true;
+        }
+        catch (AsioBufferRangeException range)
+        {
             try
             {
-                OpenDeviceLocked(inputChannels);
-                return;
+                OpenDeviceLocked(inputChannels, range.Min);
+                return true;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Some interfaces fail duplex when an input has no clock
-                // (ADAT/S-PDIF with nothing connected). Output-only still works.
-                AppLog.Warning(
-                    $"ASIO '{_driverName}': duplex open failed ({ex.Message}); " +
-                    "retrying output-only.");
-                Thread.Sleep(50);
+                error = ex.Message;
+                return false;
             }
         }
-
-        OpenDeviceLocked(Array.Empty<int>());
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            error = ex.Message;
+            return false;
+        }
     }
 
-    private void OpenDeviceLocked(int[] inputChannels)
+    private sealed class AsioBufferRangeException : Exception
+    {
+        public AsioBufferRangeException(int min, int max, Exception inner)
+            : base(inner.Message, inner)
+        {
+            Min = min;
+            Max = max;
+        }
+
+        public int Min { get; }
+        public int Max { get; }
+    }
+
+    private void OpenDeviceLocked(int[] inputChannels, int requestedBuffer)
     {
         var device = AsioDevice.Open(_driverName);
         try
@@ -438,7 +487,10 @@ public sealed class AsioRunner : IDisposable
                 OutputChannels = new[] { 0, 1 },
                 InputChannels = inputChannels,
                 SampleRate = 48000,
-                BufferSize = AsioBufferPolicy.Choose(_descriptor, _requestedBufferFrames),
+                // The driver may change its buffer bounds when it applies the
+                // requested sample rate. Try the catalog value first, then the
+                // post-rate minimum on a fresh device (see TryOpenWithBufferRetry).
+                BufferSize = requestedBuffer > 0 ? requestedBuffer : null,
                 Processor = Process,
             };
 
@@ -446,7 +498,7 @@ public sealed class AsioRunner : IDisposable
 
             int frames = device.FramesPerBuffer > 0
                 ? device.FramesPerBuffer
-                : AsioBufferPolicy.Choose(_descriptor, _requestedBufferFrames);
+                : requestedBuffer;
             int rate = device.CurrentSampleRate > 0 ? device.CurrentSampleRate : 48000;
             _input = inputChannels.Length > 0
                 ? new AsioInputRing(inputChannels.Length, rate, frames)
@@ -468,7 +520,20 @@ public sealed class AsioRunner : IDisposable
                 $"({frames * 1000.0 / rate:0.00} ms), channels {inputChannels.Length} in / 2 out, " +
                 $"latency {StartInfo.InputLatencyFrames}/{StartInfo.OutputLatencyFrames} frames.");
         }
+        catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "requestedBufferSize")
+        {
+            int min = device.Capabilities.BufferMinSize;
+            int max = device.Capabilities.BufferMaxSize;
+            Cleanup();
+            throw new AsioBufferRangeException(min, max, ex);
+        }
         catch
+        {
+            Cleanup();
+            throw;
+        }
+
+        void Cleanup()
         {
             device.Stopped -= OnDeviceStopped;
             device.DriverResetRequest -= OnDriverResetRequest;
@@ -484,7 +549,6 @@ public sealed class AsioRunner : IDisposable
 
             _device = null;
             _input = null;
-            throw;
         }
     }
 

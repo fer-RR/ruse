@@ -494,6 +494,30 @@ public sealed partial class OutputNode : IDisposable
             _lowLatency = true;
             _exclusiveStream = true;
             MinimumEngineTargetFrames = info.FramesPerBuffer;
+
+            // The catalog was probed before the driver applied 48 kHz, so its
+            // buffer range can differ from the granted size. If routing start
+            // aligned the block to the old value, align again and recompile
+            // rather than carrying a two-block ring.
+            int configuredBlock = AudioEngineConfig.BlockFrames;
+            if (info.FramesPerBuffer >= AudioEngineConfig.MinBlockFrames &&
+                info.FramesPerBuffer <= AudioEngineConfig.MaxBlockFrames &&
+                AsioAlignedBlockFrames > 0 &&
+                configuredBlock == AsioAlignedBlockFrames &&
+                configuredBlock != info.FramesPerBuffer)
+            {
+                AudioEngineConfig.Configure(
+                    info.FramesPerBuffer,
+                    info.FramesPerBuffer,
+                    AudioEngineConfig.OutputBufferPeriods,
+                    AudioEngineConfig.OutputBufferManualMs);
+                AsioAlignedBlockFrames = info.FramesPerBuffer;
+                EngineInvalidate?.Invoke();
+                Ruse.App.Diagnostics.AppLog.Info(
+                    $"Output '{Title}': ASIO granted {info.FramesPerBuffer} frames; " +
+                    $"engine block re-aligned from {configuredBlock}.");
+            }
+
             RefreshRoutes();
 
             _watchdog = AudioThreadWatchdog.Register(

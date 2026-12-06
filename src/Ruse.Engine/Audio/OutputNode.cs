@@ -139,12 +139,20 @@ public sealed partial class OutputNode : IDisposable
     /// <summary>Driver-reported output latency in frames, or 0.</summary>
     public int AsioOutputLatencyFrames => _asioRunner?.OutputLatencyFrames ?? 0;
 
-    /// <summary>
-    /// Ring target floor for a backend whose callback consumes more than one
+    /// <summary>Ring target floor for a backend whose callback consumes more than one
     /// engine block (ASIO). The graph renderer keeps at least this much audio
-    /// queued so a 64/128/256-frame callback cannot short-read.
-    /// </summary>
+    /// queued so a 64/128/256-frame callback cannot short-read.</summary>
     internal int MinimumEngineTargetFrames { get; set; }
+
+    /// <summary>Requests a graph recompile (set by the compiled graph).</summary>
+    internal Action? EngineInvalidate { get; set; }
+
+    /// <summary>
+    /// Block size that routing start chose for this ASIO driver. If the driver
+    /// grants a different size, <see cref="StartAsio"/> re-aligns and recompiles
+    /// instead of leaving a two-block ring.
+    /// </summary>
+    public int AsioAlignedBlockFrames { get; set; }
 
     /// <summary>File sample rate used by this recorder; 48 kHz by default.</summary>
     public int RecorderSampleRate => _recorderSampleRate;

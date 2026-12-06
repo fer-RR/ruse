@@ -171,6 +171,8 @@ internal sealed partial class GraphEngine : IDisposable
                 {
                     output.EngineWake = null;
                 }
+
+                output.EngineInvalidate = null;
             }
 
             _wake.Set();
@@ -302,7 +304,7 @@ internal sealed partial class GraphEngine : IDisposable
     {
         try
         {
-            var next = new CompiledGraph(_graph, _wakeCallback, AudioEngineConfig.BlockFrames);
+            var next = new CompiledGraph(_graph, _wakeCallback, AudioEngineConfig.BlockFrames, () => Invalidate());
             var old = _compiled;
             _compiled = next;
             if (old == null)

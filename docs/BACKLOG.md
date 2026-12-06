@@ -927,6 +927,11 @@ speech lifecycle, then UI/performance. Audit bullets below remain the full list.
 - ASIO channel mapping is fixed to output pair 1/2 and input pair 1/2. Add
   selectable pairs and multi-channel routing. One ASIO output and one ASIO
   input node per driver (the driver is exclusive; route the existing node).
+- Realtek ASIO requires the Realtek Speakers endpoint to be the Windows
+  default playback device (otherwise `ASIOInit` fails with `ASE_NotPresent`).
+  Measured with the correct default: 304-frame buffer (6.33 ms), ~14 ms output
+  latency, one startup underrun in 30 s. Surface the hint in the UI and prefer
+  FlexASIO or a native USB interface for sub-10 ms testing.
 - Fix the native ONNX runtime copy: `Microsoft.ML.OnnxRuntime` 1.31.1 and
   `org.k2fsa.sherpa.onnx.runtime.win-x64` 2.0.1 both ship `onnxruntime.dll`
   (1.31.1 vs 1.28.2) to the same output path. A clean build can pick either;
