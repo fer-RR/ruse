@@ -81,6 +81,7 @@ internal sealed partial class WebShellController
     private MidiActionMatch[] _midiActionMatches = Array.Empty<MidiActionMatch>();
     private string? _midiTransportLearnAction;
     private readonly Dictionary<string, long> _midiActionTriggerAt = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _midiActionCcDown = new(StringComparer.Ordinal);
     private readonly object _midiActionLock = new();
     private bool _midiFeedbackInitialized;
     private bool _midiFeedbackPlaying;
@@ -1192,6 +1193,10 @@ internal sealed partial class WebShellController
 
         int removed = _settings.MidiActionBindings.RemoveAll(item =>
             string.Equals(item.Action, action, StringComparison.Ordinal));
+        lock (_midiActionLock)
+        {
+            _midiActionCcDown.Remove(action);
+        }
         bool learningCleared = false;
         if (string.Equals(
                 Volatile.Read(ref _midiTransportLearnAction), action, StringComparison.Ordinal))
@@ -1261,6 +1266,10 @@ internal sealed partial class WebShellController
         _settings.MidiActionBindings.RemoveAll(item =>
             string.Equals(item.Action, action, StringComparison.Ordinal));
         _settings.MidiActionBindings.Add(binding);
+        lock (_midiActionLock)
+        {
+            _midiActionCcDown.Remove(action);
+        }
         _settings.Save();
         _midiLearnTarget = null;
         Volatile.Write(ref _midiTransportLearnAction, null);
@@ -1308,9 +1317,20 @@ internal sealed partial class WebShellController
             return true;
         }
 
-        if (message.Kind == MidiInputKind.ControlChange && message.Value < 64)
+        if (message.Kind == MidiInputKind.ControlChange)
         {
-            return true;
+            bool down = message.Value >= 64;
+            bool wasDown;
+            lock (_midiActionLock)
+            {
+                wasDown = _midiActionCcDown.TryGetValue(match.Action, out bool previous) && previous;
+                _midiActionCcDown[match.Action] = down;
+            }
+
+            if (!down || wasDown)
+            {
+                return true;
+            }
         }
 
         if (!ShouldTriggerMidiAction(match.Action))

@@ -184,24 +184,22 @@ public sealed class MidiOutputManager : IDisposable
     {
         foreach (var message in _queue.GetConsumingEnumerable())
         {
-            MidiOut? output;
-            lock (_sync)
-            {
-                output = _output;
-            }
-
-            if (output == null)
-            {
-                continue;
-            }
-
             try
             {
                 int status = message.Note
                     ? 0x90 | message.Channel
                     : 0xB0 | message.Channel;
                 int value = message.On ? 127 : 0;
-                output.Send(status | (message.Number << 8) | (value << 16));
+                lock (_sync)
+                {
+                    if (_output == null)
+                    {
+                        continue;
+                    }
+
+                    _output.Send(status | (message.Number << 8) | (value << 16));
+                }
+
                 Volatile.Write(ref _error, null);
             }
             catch (Exception ex)
