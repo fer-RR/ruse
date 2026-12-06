@@ -122,6 +122,30 @@ public sealed partial class OutputNode : IDisposable
     private int _disposeRetryQueued;
     private int _resourcesDisposed;
 
+    // ASIO path: one shared runner per driver, one output sink per node.
+    private string? _asioDriverName;
+    private AsioRunner? _asioRunner;
+    private AsioOutputSink? _asioSink;
+
+    /// <summary>True when this output renders through an ASIO driver.</summary>
+    public bool IsAsioOutput => _asioDriverName != null;
+
+    /// <summary>ASIO buffer size granted by the driver, or 0 for non-ASIO outputs.</summary>
+    public int AsioBufferFrames => _asioRunner?.FramesPerBuffer ?? 0;
+
+    /// <summary>Driver-reported input latency in frames, or 0.</summary>
+    public int AsioInputLatencyFrames => _asioRunner?.InputLatencyFrames ?? 0;
+
+    /// <summary>Driver-reported output latency in frames, or 0.</summary>
+    public int AsioOutputLatencyFrames => _asioRunner?.OutputLatencyFrames ?? 0;
+
+    /// <summary>
+    /// Ring target floor for a backend whose callback consumes more than one
+    /// engine block (ASIO). The graph renderer keeps at least this much audio
+    /// queued so a 64/128/256-frame callback cannot short-read.
+    /// </summary>
+    internal int MinimumEngineTargetFrames { get; set; }
+
     /// <summary>File sample rate used by this recorder; 48 kHz by default.</summary>
     public int RecorderSampleRate => _recorderSampleRate;
 
@@ -418,6 +442,10 @@ public sealed partial class OutputNode : IDisposable
         Title = device.FriendlyName;
     }
 
+    /// <summary>Creates an output that renders through an ASIO driver.</summary>
+    public static OutputNode CreateForAsio(string driverName, string title) =>
+        new(AsioIds.For(driverName), title) { _asioDriverName = driverName };
+
     /// <summary>
     /// Replaces a stale endpoint wrapper after a device was removed and added
     /// again. Stops the current pump first; the caller starts the output when
@@ -425,7 +453,7 @@ public sealed partial class OutputNode : IDisposable
     /// </summary>
     public bool RebindDevice(MMDevice device)
     {
-        if (IsNetworkOutput || IsFileRecorder || device == null)
+        if (IsNetworkOutput || IsFileRecorder || IsAsioOutput || device == null)
         {
             return false;
         }
@@ -569,7 +597,9 @@ public sealed partial class OutputNode : IDisposable
     /// <summary>Playback state of the underlying endpoint ("Playing", "Stopped", …).</summary>
     public string PlaybackState => _recorder != null
         ? "Recording"
-        : _wasapiOut?.PlaybackState.ToString() ?? "none";
+        : IsAsioOutput
+            ? (_asioRunner?.IsStarted == true ? "Playing" : "Stopped")
+            : _wasapiOut?.PlaybackState.ToString() ?? "none";
 
     /// <summary>Rate the endpoint renders at.</summary>
     public int EndpointSampleRate => _outputSampleRate > 0 ? _outputSampleRate : 48000;

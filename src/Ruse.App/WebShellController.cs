@@ -106,6 +106,8 @@ internal sealed partial class WebShellController : IDisposable
     {
         _window = window;
         _settings = AppSettings.Load();
+        AsioCatalog.Changed += OnAsioCatalogChanged;
+        AsioCatalog.WarmUp();
         _midiWatchdog = new MidiInputWatchdog(
             _window.Dispatcher,
             () => _settings.MidiInputDevice,
@@ -467,6 +469,7 @@ internal sealed partial class WebShellController : IDisposable
             case "chat-send": SendChatMessage(message); break;
             case "chat-stop": StopChat(); break;
             case "refresh":
+                AsioCatalog.WarmUp(refresh: true);
                 RefreshCatalog();
                 WarmCatalogPanels(force: true);
                 RescanVst3Plugins();
@@ -1623,6 +1626,7 @@ internal sealed partial class WebShellController : IDisposable
         _disposed = true;
         _routeTestToneTimer?.Stop();
         _routeTestToneTimer = null;
+        AsioCatalog.Changed -= OnAsioCatalogChanged;
         _updateTimer.Stop();
         _updates.Dispose();
         _chat.Dispose();

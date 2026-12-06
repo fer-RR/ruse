@@ -93,6 +93,7 @@ public sealed partial class SourceNode : IDisposable
         (_capture is not AudioFileCapture file || file.IsRunning) &&
         (_capture is not TtsAudioCapture tts || tts.IsRunning) &&
         (_capture is not TtsStreamCapture stream || stream.IsRunning) &&
+        (_capture is not AsioCapture asio || asio.IsRunning) &&
         (_capture is not NetworkPcmCapture network || network.IsRunning);
 
     /// <summary>Raised when the capture stream stops by itself (device lost, error).</summary>
@@ -150,7 +151,9 @@ public sealed partial class SourceNode : IDisposable
     public int BitsPerSample => _sourceBitsPerSample;
 
     /// <summary>True when a device capture is actually using IAudioClient3 low-latency mode.</summary>
-    public bool CaptureLowLatencyActive => _capture is DeviceCapture capture && capture.LowLatencyActive;
+    public bool CaptureLowLatencyActive =>
+        (_capture is DeviceCapture capture && capture.LowLatencyActive) ||
+        (_capture is AsioCapture asio && asio.LowLatencyActive);
 
     public SourceNode(string title, SourceKind kind, uint? processId = null, string? deviceId = null,
         string? processName = null, string? filePath = null, bool fileLoop = false, float fileSpeed = 1f,
@@ -211,8 +214,12 @@ public sealed partial class SourceNode : IDisposable
 
     public double CaptureLatencyMs => Kind switch
     {
-        SourceKind.Device => ((_capture as DeviceCapture)?.LatencyMilliseconds ?? 10.0) +
-                             CaptureBufferMs,
+        SourceKind.Device => _capture switch
+        {
+            AsioCapture asio => asio.LatencyMilliseconds + CaptureBufferMs,
+            DeviceCapture device => device.LatencyMilliseconds + CaptureBufferMs,
+            _ => 10.0 + CaptureBufferMs,
+        },
         SourceKind.Application or SourceKind.SystemLoopback => 10.0 + CaptureBufferMs,
         SourceKind.Network => NetworkPcm.DefaultBufferMs + CaptureBufferMs,
         SourceKind.Tone or SourceKind.Synth or SourceKind.File or SourceKind.Tts => PrebufferMs,

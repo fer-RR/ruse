@@ -3,12 +3,17 @@ param(
     [int]$TimeoutSeconds = 300,
     [switch]$Build,
     [uint32]$ProcessId = 0,
-    [string]$Vst3Plugin = ""
+    [string]$Vst3Plugin = "",
+    [string]$AppDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 $repoRoot = [IO.Path]::GetFullPath($Repo)
-$appDir = Join-Path $repoRoot "src\Ruse.App\bin\Debug\net10.0-windows"
+if ([string]::IsNullOrWhiteSpace($AppDir)) {
+    $appDir = Join-Path $repoRoot "src\Ruse.App\bin\Debug\net10.0-windows"
+} else {
+    $appDir = [IO.Path]::GetFullPath($AppDir)
+}
 $exe = Join-Path $appDir "Ruse.exe"
 $failures = [System.Collections.Generic.List[string]]::new()
 $results = [System.Collections.Generic.List[string]]::new()
@@ -102,7 +107,8 @@ $tests = @(
     @{ Name = "modifier";  Arguments = @("--modifier-test");  File = "modifier-test.txt" },
     @{ Name = "preset";    Arguments = @("--preset-test");    File = "preset-test.txt" },
     @{ Name = "filter";    Arguments = @("--filter-test");    File = "filter-test.txt" },
-    @{ Name = "align";     Arguments = @("--align-test");     File = "align-test.txt" }
+    @{ Name = "align";     Arguments = @("--align-test");     File = "align-test.txt" },
+    @{ Name = "asio";      Arguments = @("--asio-test", "--seconds", "1"); File = "asio-test.txt" }
 )
 
 foreach ($test in $tests) {

@@ -203,14 +203,15 @@ internal sealed partial class GraphEngine : IDisposable
 
         private int OutputTargetFrames(OutputNode output)
         {
+            int floor = Math.Max(TargetBufferFrames, output.MinimumEngineTargetFrames);
             if (!AudioEngineConfig.ElasticRing)
             {
-                return TargetBufferFrames;
+                return floor;
             }
 
-            int max = TargetBufferFrames;
-            int target = output.ElasticTargetFrames <= 0 ? _blockFrames : output.ElasticTargetFrames;
-            target = Math.Clamp(target, _blockFrames, max);
+            int max = floor;
+            int target = output.ElasticTargetFrames <= 0 ? floor : output.ElasticTargetFrames;
+            target = Math.Clamp(target, floor, max);
             long now = Environment.TickCount64;
 
             if (output.Underruns > output.ElasticUnderrunMark)
@@ -219,9 +220,9 @@ internal sealed partial class GraphEngine : IDisposable
                 target = Math.Min(max, target + _blockFrames);
                 output.ElasticLastAdjust = now;
             }
-            else if (target > _blockFrames && now - output.ElasticLastAdjust >= 2000)
+            else if (target > floor && now - output.ElasticLastAdjust >= 2000)
             {
-                target = Math.Max(_blockFrames, target - _blockFrames);
+                target = Math.Max(floor, target - _blockFrames);
                 output.ElasticLastAdjust = now;
             }
 

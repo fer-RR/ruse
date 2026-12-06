@@ -129,6 +129,12 @@ public sealed partial class OutputNode : IDisposable
 
         try
         {
+        if (IsAsioOutput)
+        {
+            StartAsio();
+            return;
+        }
+
         if (IsNetworkOutput)
         {
             _networkSender?.Dispose();
@@ -269,6 +275,7 @@ public sealed partial class OutputNode : IDisposable
         _stopRequested = true;
         _running = false;
         _exclusiveStream = false;
+        ReleaseAsio();
         var watchdog = _watchdog;
         _watchdog = null;
         watchdog?.Dispose();
@@ -308,7 +315,8 @@ public sealed partial class OutputNode : IDisposable
 
     public bool Stop()
     {
-        if (!_running && _wasapiOut == null && _recorder == null && _pumpThread == null)
+        if (!_running && _wasapiOut == null && _recorder == null &&
+            _pumpThread == null && _asioRunner == null)
         {
             return true;
         }
@@ -317,6 +325,7 @@ public sealed partial class OutputNode : IDisposable
         _running = false;
         _watchdog?.Dispose();
         _watchdog = null;
+        ReleaseAsio();
         var pump = _pumpThread;
         if (pump != null && pump != Thread.CurrentThread)
         {
@@ -463,6 +472,98 @@ public sealed partial class OutputNode : IDisposable
         }
 
         _routeSnapshot = Array.Empty<Route>();
+    }
+
+    private void StartAsio()
+    {
+        string driverName = _asioDriverName!;
+        var sink = new AsioOutputSink(this);
+        AsioRunner? runner = null;
+        try
+        {
+            runner = AsioRunner.AcquireOutput(driverName, this);
+            runner.Faulted += OnAsioFaulted;
+            runner.LatencyChanged += OnAsioLatencyChanged;
+            AsioStartInfo info = runner.EnsureOutput(sink);
+
+            _asioRunner = runner;
+            _asioSink = sink;
+            _outputSampleRate = info.SampleRate;
+            _outputLatencyMs = Math.Max(info.OutputLatencyFrames, info.FramesPerBuffer) *
+                               1000.0 / Math.Max(1, info.SampleRate);
+            _lowLatency = true;
+            _exclusiveStream = true;
+            MinimumEngineTargetFrames = info.FramesPerBuffer;
+            RefreshRoutes();
+
+            _watchdog = AudioThreadWatchdog.Register(
+                $"Asio-{Title}", TimeSpan.FromSeconds(5),
+                () => NotifyStalled("The ASIO driver callback stopped responding."));
+            _running = true;
+            Ruse.App.Diagnostics.AppLog.Info(
+                $"Output '{Title}': ASIO '{driverName}' at {info.SampleRate} Hz, " +
+                $"{info.FramesPerBuffer} frames ({info.FramesPerBuffer * 1000.0 / Math.Max(1, info.SampleRate):0.00} ms), " +
+                $"reported latency in/out {info.InputLatencyFrames}/{info.OutputLatencyFrames} frames, " +
+                $"endpoint {_outputLatencyMs:0.00} ms.");
+        }
+        catch
+        {
+            if (runner != null)
+            {
+                runner.Faulted -= OnAsioFaulted;
+                runner.LatencyChanged -= OnAsioLatencyChanged;
+                runner.ReleaseOutput(this);
+            }
+
+            _asioRunner = null;
+            _asioSink = null;
+            MinimumEngineTargetFrames = 0;
+            throw;
+        }
+    }
+
+    private void ReleaseAsio()
+    {
+        var runner = _asioRunner;
+        _asioRunner = null;
+        _asioSink = null;
+        MinimumEngineTargetFrames = 0;
+        if (runner == null)
+        {
+            return;
+        }
+
+        runner.Faulted -= OnAsioFaulted;
+        runner.LatencyChanged -= OnAsioLatencyChanged;
+        runner.ReleaseOutput(this);
+    }
+
+    private void OnAsioFaulted(string message)
+    {
+        if (_stopRequested)
+        {
+            return;
+        }
+
+        _running = false;
+        // Drop this node's lease so a retry opens a fresh device instead of
+        // reusing a stopped one. The input side keeps the runner alive if it
+        // still has a lease.
+        ReleaseAsio();
+        Ruse.App.Diagnostics.AppLog.Warning($"Output '{Title}': {message}");
+        Faulted?.Invoke(this, message);
+    }
+
+    private void OnAsioLatencyChanged()
+    {
+        var runner = _asioRunner;
+        if (runner == null)
+        {
+            return;
+        }
+
+        _outputLatencyMs = Math.Max(runner.OutputLatencyFrames, runner.FramesPerBuffer) *
+                           1000.0 / Math.Max(1, runner.SampleRate);
     }
 
     private sealed class DirectGraphProvider : IWaveProvider

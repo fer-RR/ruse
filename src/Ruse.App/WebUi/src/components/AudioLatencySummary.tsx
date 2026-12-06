@@ -43,6 +43,9 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
         <div><dt>{t('Render queue')}</dt><dd>{liveAudio ? `${liveAudio.engineQueueMs.toFixed(1)} ms` : configuredQueue}</dd></div>
         <div><dt>{t('Output buffer target')}</dt><dd>{liveAudio ? (liveAudio.outputDirect ? t('Bypassed (direct callback)') : `${liveAudio.outputTargetMs.toFixed(1)} ms`) : configuredBuffer}</dd></div>
         <div><dt>{t('Endpoint latency')}</dt><dd>{liveAudio ? (liveAudio.endpointLatencyMs > 0 ? `${liveAudio.endpointLatencyMs.toFixed(1)} ms` : t('Not reported by driver')) : t('No live value')}</dd></div>
+        {liveAudio && liveAudio.asioBufferFrames > 0 && (
+          <div><dt>{t('ASIO buffer')}</dt><dd>{`${liveAudio.asioBufferFrames} frames (${liveAudio.asioBufferMs.toFixed(1)} ms)`}</dd></div>
+        )}
         <div><dt>{t('Input latency')}</dt><dd>{liveAudio ? `${liveAudio.inputLatencyMs.toFixed(1)} ms` : configuredCapture}</dd></div>
         <div><dt>{t('Estimated round trip')}</dt><dd>{liveAudio ? `${liveTotal.toFixed(1)} ms` : t('No live value')}</dd></div>
       </dl>
@@ -54,6 +57,11 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
       <p className="settings-note">
         {t('Estimated round trip adds input capture, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.')}
       </p>
+      {liveAudio && liveAudio.asioBufferFrames > 0 && (
+        <p className="settings-note">
+          {t('ASIO bypasses the Windows audio engine. The driver is exclusive while routing: other apps cannot play through it.')}
+        </p>
+      )}
     </>
   );
 }

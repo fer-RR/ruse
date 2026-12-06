@@ -575,6 +575,8 @@ export const ko: Record<string, string> = {
   "Engine block": "엔진 블록",
   "Output cushion": "출력 버퍼",
   "Endpoint latency": "엔드포인트 지연",
+  "ASIO buffer": "ASIO 버퍼",
+  "ASIO bypasses the Windows audio engine. The driver is exclusive while routing: other apps cannot play through it.": "ASIO는 Windows 오디오 엔진을 우회합니다. 라우팅 중에는 드라이버가 독점되므로 다른 앱에서 재생할 수 없습니다.",
   "Render buffer": "렌더 버퍼",
   "Engine queue": "엔진 큐",
   "None": "없음",

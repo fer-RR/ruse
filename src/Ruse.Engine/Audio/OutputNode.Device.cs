@@ -167,6 +167,11 @@ public sealed partial class OutputNode : IDisposable
     {
         get
         {
+            if (IsAsioOutput && MinimumEngineTargetFrames > 0)
+            {
+                return MinimumEngineTargetFrames * 1000.0 / SampleRate;
+            }
+
             DecayLatencyPenalty();
             int manualMs = AudioEngineConfig.OutputBufferManualMs;
             int margin = ExclusiveMode

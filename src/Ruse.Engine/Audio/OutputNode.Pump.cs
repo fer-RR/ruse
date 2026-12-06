@@ -448,6 +448,42 @@ public sealed partial class OutputNode : IDisposable
         }
     }
 
+    /// <summary>
+    /// Renders directly into an interleaved stereo float span for an ASIO
+    /// callback. Mirrors <see cref="ReadDirect"/>: same fades, trim, underrun
+    /// accounting and engine wake, without the byte copy in between.
+    /// </summary>
+    internal void ReadDirectInto(Span<float> destination)
+    {
+        int frames = destination.Length / 2;
+        if (frames <= 0)
+        {
+            destination.Clear();
+            return;
+        }
+
+        if (_directMix.Length < frames * 2)
+        {
+            _directMix = new float[frames * 2];
+        }
+
+        try
+        {
+            _watchdog?.Beat();
+            FillDirectMix(frames);
+            _directMix.AsSpan(0, frames * 2).CopyTo(destination);
+            BytesWritten += frames * 2 * sizeof(float);
+            ReportOutputClock(frames * 2 * sizeof(float), 2);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            destination.Clear();
+            ThreadPool.QueueUserWorkItem(_ =>
+                Ruse.App.Diagnostics.AppLog.Warning(
+                    $"Output '{Title}' ASIO callback failed: {ex.Message}"));
+        }
+    }
+
     private void FillDirectMix(int frames)
     {
         const int channels = 2;

@@ -40,6 +40,7 @@ public partial class App : Application
         "--route-test", "--device-test", "--monitor-test", "--graph-test",
         "--fanout-test", "--sessions", "--delay-test", "--latency-test",
         "--record-test", "--web-test", "--chat-test", "--selftest", "--bench",
+        "--asio-test",
         "--vst3-bench-test", "--vst3-editor-test", "--vst3-isolated-test",
         "--vst3-route-test", "--vst3-scan-test", "--vst3-test", "--vst3-instrument-test",
         "--vst3-offline-test",
@@ -721,6 +722,24 @@ public partial class App : Application
             }
 
             WriteResult("device-test.txt", deviceLine);
+            Shutdown();
+            return;
+        }
+
+        if (e.Args.Contains("--asio-test", StringComparer.OrdinalIgnoreCase))
+        {
+            string asioLine;
+            try
+            {
+                asioLine = "Ruse ASIO test: " + AsioSelfTest.Run(
+                    GetDoubleArg(e.Args, "--seconds", 2.0));
+            }
+            catch (Exception ex)
+            {
+                asioLine = "Ruse ASIO test FAILED: " + ex;
+            }
+
+            WriteResult("asio-test.txt", asioLine);
             Shutdown();
             return;
         }

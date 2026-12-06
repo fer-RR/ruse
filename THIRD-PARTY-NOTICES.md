@@ -33,8 +33,10 @@ the Ruse installer or portable ZIP.
   https://github.com/dotnet/machinelearning
 - **Silero VAD** — Copyright (c) Silero Team.
   https://github.com/snakers4/silero-vad
-- **NAudio, NAudio.Core, NAudio.Midi, NAudio.Wasapi, NAudio.WinMM** —
-  Copyright (c) Mark Heath. https://github.com/naudio/NAudio
+- **NAudio, NAudio.Core, NAudio.Midi, NAudio.Wasapi, NAudio.WinMM,
+  NAudio.Asio** — Copyright (c) Mark Heath. https://github.com/naudio/NAudio
+  NAudio.Asio is a managed ASIO driver consumer; it does not bundle the
+  Steinberg ASIO SDK.
 - **NAudio.Vorbis** — Copyright (c) Mark Heath and contributors. MIT wrapper
   around NVorbis for Ogg Vorbis decoding. https://github.com/naudio/Vorbis
 - **NVorbis** — Copyright (c) Andrew Ward and contributors. MIT.
@@ -249,3 +251,10 @@ The web UI build uses Vite, TypeScript, browserslist/caniuse-lite and other
 development dependencies. They are covered by their respective MIT,
 Apache-2.0, ISC, BSD-3-Clause and CC-BY-4.0 licences. They are not part of the
 runtime UI bundle except where noted above.
+
+## Trademarks
+
+- **ASIO** is a registered trademark of Steinberg Media Technologies GmbH.
+  Ruse talks to ASIO drivers through the MIT-licensed NAudio.Asio managed
+  driver consumer and does not redistribute the Steinberg ASIO SDK. The name
+  is used only to describe the driver type; no ASIO logo is bundled.

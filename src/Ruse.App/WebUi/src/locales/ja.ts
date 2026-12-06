@@ -575,6 +575,8 @@ export const ja: Record<string, string> = {
   "Engine block": "エンジンブロック",
   "Output cushion": "出力バッファ",
   "Endpoint latency": "エンドポイント遅延",
+  "ASIO buffer": "ASIO バッファー",
+  "ASIO bypasses the Windows audio engine. The driver is exclusive while routing: other apps cannot play through it.": "ASIO は Windows のオーディオ エンジンをバイパスします。ルーティング中はドライバーが排他使用となるため、他のアプリでは再生できません。",
   "Render buffer": "レンダーバッファ",
   "Engine queue": "エンジンキュー",
   "None": "なし",

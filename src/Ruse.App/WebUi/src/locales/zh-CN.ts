@@ -575,6 +575,8 @@ export const zhCN: Record<string, string> = {
   "Engine block": "引擎块",
   "Output cushion": "输出缓冲",
   "Endpoint latency": "端点延迟",
+  "ASIO buffer": "ASIO 缓冲区",
+  "ASIO bypasses the Windows audio engine. The driver is exclusive while routing: other apps cannot play through it.": "ASIO 会绕过 Windows 音频引擎。路由期间该驱动为独占使用：其他应用无法通过它播放。",
   "Render buffer": "渲染缓冲",
   "Engine queue": "引擎队列",
   "None": "无",

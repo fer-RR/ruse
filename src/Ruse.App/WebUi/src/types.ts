@@ -499,6 +499,8 @@ export interface DiagnosticInfo {
   outputBufferedMs: number;
   endpointLatencyMs: number;
   engineQueueMs: number;
+  asioBufferFrames: number;
+  asioBufferMs: number;
   chainLatencyMs: number;
   shortReadFrames: number;
   outputUnderruns: number;

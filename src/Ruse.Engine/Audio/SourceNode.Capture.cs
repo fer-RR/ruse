@@ -116,6 +116,9 @@ public sealed partial class SourceNode : IDisposable
             case DeviceCapture dc:
                 dc.RecordingStopped += OnCaptureStopped;
                 break;
+            case AsioCapture ac:
+                ac.RecordingStopped += OnCaptureStopped;
+                break;
             case WasapiRecorder wlc:
                 wlc.RecordingStopped += OnCaptureStopped;
                 break;
@@ -131,6 +134,9 @@ public sealed partial class SourceNode : IDisposable
                 break;
             case DeviceCapture dc:
                 dc.RecordingStopped -= OnCaptureStopped;
+                break;
+            case AsioCapture ac:
+                ac.RecordingStopped -= OnCaptureStopped;
                 break;
             case WasapiRecorder wlc:
                 wlc.RecordingStopped -= OnCaptureStopped;
@@ -164,6 +170,23 @@ public sealed partial class SourceNode : IDisposable
         // granted period gets a smaller target, but never below 10 ms.
         double target = Math.Ceiling(Math.Max(3.0, packetMs) * 2.0);
         CaptureBufferMs = Math.Clamp(target, 10.0, 40.0);
+    }
+
+    /// <summary>
+    /// ASIO input and output share the driver clock, so the jitter buffer only
+    /// has to cover the feeder wake interval and one driver block. The WASAPI
+    /// 10 ms floor would add most of the budget back.
+    /// </summary>
+    private void ApplyAsioCapturePolicy(double packetMs)
+    {
+        if (AudioEngineConfig.ManualCaptureBuffer)
+        {
+            CaptureBufferMs = Math.Clamp(AudioEngineConfig.CaptureBufferMs, 2, 30);
+            return;
+        }
+
+        double target = Math.Ceiling(Math.Max(2.0, packetMs)) + 1.0;
+        CaptureBufferMs = Math.Clamp(target, 3.0, 10.0);
     }
 
     private void StartApplicationCapture()
@@ -202,6 +225,31 @@ public sealed partial class SourceNode : IDisposable
 
     private void StartDeviceCapture()
     {
+        if (AsioIds.IsAsio(DeviceId))
+        {
+            var asio = new AsioCapture(AsioIds.NameFromId(DeviceId!), DeviceId!);
+            ApplyAsioCapturePolicy(asio.LatencyMilliseconds);
+            SetSourceFormat(asio.WaveFormat.Channels, asio.WaveFormat.SampleRate,
+                isFloat: true, bitsPerSample: 32);
+            asio.DataAvailable += OnDataAvailable;
+            WireStopEvents(asio);
+            _capture = asio;
+            try
+            {
+                asio.Start();
+            }
+            catch
+            {
+                _capture = null;
+                asio.DataAvailable -= OnDataAvailable;
+                UnwireStopEvents(asio);
+                asio.Dispose();
+                throw;
+            }
+
+            return;
+        }
+
         var capture = new DeviceCapture(DeviceId!);
         ApplyCaptureBufferPolicy(
             capture.LowLatencyActive && capture.LatencyMilliseconds > 0

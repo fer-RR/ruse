@@ -575,6 +575,8 @@ export const ptBR: Record<string, string> = {
   "Engine block": "Bloco do motor",
   "Output cushion": "Folga de saída",
   "Endpoint latency": "Latência do endpoint",
+  "ASIO buffer": "Buffer ASIO",
+  "ASIO bypasses the Windows audio engine. The driver is exclusive while routing: other apps cannot play through it.": "O ASIO ignora o mecanismo de áudio do Windows. O driver fica exclusivo enquanto o roteamento está ativo: outros aplicativos não conseguem reproduzir por ele.",
   "Render buffer": "Buffer de renderização",
   "Engine queue": "Fila do motor",
   "None": "Nenhum",

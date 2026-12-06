@@ -99,6 +99,7 @@ internal sealed partial class WebShellController
             if (entry.Output is not { IsRunning: false } output ||
                 output.IsNetworkOutput ||
                 output.IsFileRecorder ||
+                output.IsAsioOutput ||
                 string.IsNullOrWhiteSpace(output.DeviceId))
             {
                 continue;
@@ -154,6 +155,14 @@ internal sealed partial class WebShellController
 
     private void OnDeviceStateChanged(object? sender, DeviceStateChangedEventArgs e) =>
         RequestDeviceRefresh();
+
+    private void OnAsioCatalogChanged()
+    {
+        if (!_disposed)
+        {
+            RequestDeviceRefresh();
+        }
+    }
 
     private void OnDeviceAdded(object? sender, DeviceNotificationEventArgs e) =>
         RequestDeviceRefresh();

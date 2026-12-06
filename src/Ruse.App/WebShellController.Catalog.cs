@@ -379,6 +379,52 @@ internal sealed partial class WebShellController
             }
         }
 
+        // ASIO drivers are not Core Audio endpoints. The snapshot is probed in
+        // the background so opening a slow or broken driver never blocks the
+        // device list.
+        AsioCatalog.WarmUp();
+        foreach (var driver in AsioCatalog.Snapshot())
+        {
+            string details = driver.Available
+                ? $"ASIO driver - {driver.OutputChannels} out / {driver.InputChannels} in, " +
+                  $"{driver.SampleRate} Hz, preferred buffer {driver.BufferPreferredSize} frames. " +
+                  "Exclusive: other apps cannot open this driver while Ruse is routing."
+                : driver.Error ?? "The ASIO driver is not available.";
+            string subtitle = driver.Available
+                ? $"ASIO - {driver.OutputChannels} out / {driver.InputChannels} in"
+                : "ASIO - unavailable";
+
+            if (driver.OutputChannels >= 2)
+            {
+                outputs.Add(new CatalogItemDto
+                {
+                    Id = driver.Id,
+                    Kind = "output",
+                    Name = driver.Name,
+                    Subtitle = subtitle,
+                    Details = details,
+                    Direction = "playback",
+                    Provider = "ASIO",
+                    Badge = "ASIO",
+                });
+            }
+
+            if (driver.InputChannels >= 1)
+            {
+                inputs.Add(new CatalogItemDto
+                {
+                    Id = driver.Id,
+                    Kind = "input",
+                    Name = driver.Name,
+                    Subtitle = subtitle,
+                    Details = details,
+                    Direction = "capture",
+                    Provider = "ASIO",
+                    Badge = "ASIO",
+                });
+            }
+        }
+
         string defaultOutputId = "";
         string defaultOutputName = "";
         try

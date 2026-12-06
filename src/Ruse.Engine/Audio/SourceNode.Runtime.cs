@@ -212,6 +212,10 @@ public sealed partial class SourceNode : IDisposable
                 dc.DataAvailable -= OnDataAvailable;
                 dc.Dispose();
                 break;
+            case AsioCapture asio:
+                asio.DataAvailable -= OnDataAvailable;
+                asio.Dispose();
+                break;
             case WasapiRecorder wlc:
                 wlc.DataAvailable -= OnLoopbackData;
                 wlc.StopRecording();

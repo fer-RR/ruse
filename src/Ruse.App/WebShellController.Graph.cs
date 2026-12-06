@@ -986,6 +986,25 @@ internal sealed partial class WebShellController
 
     private NodeEntry AddDeviceInput(string id, double x, double y)
     {
+        if (AsioIds.IsAsio(id))
+        {
+            string asioName = AsioIds.NameFromId(id);
+            var existing = _nodes.Values.FirstOrDefault(entry =>
+                entry.Source != null &&
+                string.Equals(entry.Source.DeviceId, id, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                SetStatus(
+                    $"The ASIO input '{asioName}' is already on the canvas; route that node instead.");
+                return existing;
+            }
+
+            var asioEntry = RegisterSource(
+                new SourceNode(asioName, SourceKind.Device, deviceId: id), x, y);
+            SetStatus($"Added ASIO input: {asioName}");
+            return asioEntry;
+        }
+
         using var enumerator = new MMDeviceEnumerator();
         using var device = enumerator.GetDevice(id);
         var entry = RegisterSource(new SourceNode(device.FriendlyName, SourceKind.Device, deviceId: id), x, y);
@@ -1001,8 +1020,17 @@ internal sealed partial class WebShellController
             return null;
         }
 
-        using var enumerator = new MMDeviceEnumerator();
-        var output = new OutputNode(enumerator.GetDevice(id));
+        OutputNode output;
+        if (AsioIds.IsAsio(id))
+        {
+            string asioName = AsioIds.NameFromId(id);
+            output = OutputNode.CreateForAsio(asioName, asioName);
+        }
+        else
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            output = new OutputNode(enumerator.GetDevice(id));
+        }
 
         var entry = RegisterOutput(output, x, y);
         SetStatus($"Added output: {output.Title}");
@@ -3416,6 +3444,7 @@ internal sealed partial class WebShellController
             }
 
             _routingFaultStopped = false;
+            ApplyAsioEngineTiming();
             _graph.AutoRun = true;
             _graph.StartEngine();
             int started = 0;
@@ -3577,6 +3606,51 @@ internal sealed partial class WebShellController
         }
     }
     private void StopRouting() => _ = StopRoutingAsync();
+
+    /// <summary>
+    /// Aligns the graph block with the ASIO device buffer before the renderer
+    /// compiles. When the device buffer is a whole number of blocks the ring
+    /// settles at one block instead of overshooting to two, which is the
+    /// difference between ~5 ms and ~9 ms output latency.
+    /// </summary>
+    private void ApplyAsioEngineTiming()
+    {
+        OutputNode? asio = _graph.Outputs.FirstOrDefault(output =>
+            output.IsAsioOutput && output.AutoStart);
+        if (asio == null)
+        {
+            return;
+        }
+
+        AsioDriverDescriptor? descriptor =
+            AsioCatalog.Find(AsioIds.NameFromId(asio.DeviceId), refreshUnavailable: true);
+        if (descriptor == null)
+        {
+            return;
+        }
+
+        int buffer = AsioBufferPolicy.Choose(
+            descriptor, AsioBufferPolicy.DefaultRequestedFrames);
+        if (buffer < AudioEngineConfig.MinBlockFrames ||
+            buffer > AudioEngineConfig.MaxBlockFrames)
+        {
+            return;
+        }
+
+        // Only override the low-latency profile. A manual 5/7.5/10 ms choice is
+        // the user's explicit trade-off and stays in charge.
+        if (AudioEngineConfig.BlockFrames <= 120 && buffer >= 96)
+        {
+            AudioEngineConfig.Configure(
+                buffer,
+                buffer,
+                AudioEngineConfig.OutputBufferPeriods,
+                AudioEngineConfig.OutputBufferManualMs);
+            AppLog.Info(
+                $"ASIO '{descriptor.Name}': engine block aligned to {buffer} frames " +
+                $"({buffer * 1000.0 / 48000:0.00} ms).");
+        }
+    }
 
     private void WarnIfWindows10LowLatencySampleRate()
     {

@@ -575,6 +575,8 @@ export const fr: Record<string, string> = {
   "Engine block": "Bloc moteur",
   "Output cushion": "Marge de sortie",
   "Endpoint latency": "Latence du point de terminaison",
+  "ASIO buffer": "Tampon ASIO",
+  "ASIO bypasses the Windows audio engine. The driver is exclusive while routing: other apps cannot play through it.": "ASIO contourne le moteur audio de Windows. Le pilote est exclusif pendant le routage : les autres applications ne peuvent pas y accéder.",
   "Render buffer": "Tampon de rendu",
   "Engine queue": "File moteur",
   "None": "Aucun",

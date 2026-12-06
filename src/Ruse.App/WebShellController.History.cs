@@ -473,6 +473,11 @@ internal sealed partial class WebShellController
                     using var enumerator = new MMDeviceEnumerator();
                     output = new OutputNode(enumerator.GetDevice(info.RenderDeviceId));
                 }
+                else if (AsioIds.IsAsio(snapshot.DeviceId))
+                {
+                    output = OutputNode.CreateForAsio(
+                        AsioIds.NameFromId(snapshot.DeviceId!), snapshot.Title);
+                }
                 else
                 {
                     using var enumerator = new MMDeviceEnumerator();

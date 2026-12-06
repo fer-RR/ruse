@@ -91,6 +91,7 @@ internal sealed partial class WebShellController
         long renderAllocated = 0;
         bool lowLatency = false;
         int directOutputs = 0;
+        int asioBufferFrames = 0;
         foreach (var output in _graph.Outputs)
         {
 
@@ -98,19 +99,20 @@ internal sealed partial class WebShellController
             {
                 worstLatency = Math.Max(worstLatency, output.EstimatedLatencyMs);
                 chainLatency = Math.Max(chainLatency, output.ChainLatencyMs);
-                if (output.IsDirectGraphOutput)
+                if (output.IsDirectGraphOutput || output.IsAsioOutput)
                 {
                     directOutputs++;
                 }
-                else
-                {
-                    outputTarget = Math.Max(outputTarget, output.TargetCushionMs);
-                }
 
-                outputBuffered = Math.Max(outputBuffered, output.BufferedMs);
+                outputTarget = Math.Max(outputTarget, output.TargetCushionMs);
+
+                outputBuffered = Math.Max(
+                    outputBuffered,
+                    output.IsAsioOutput ? output.EngineQueueMs : output.BufferedMs);
                 endpointLatency = Math.Max(endpointLatency, output.EndpointLatencyMs);
                 engineQueue = Math.Max(engineQueue, output.EngineQueueMs);
                 outputRingFill = Math.Max(outputRingFill, output.EngineQueuePercent);
+                asioBufferFrames = Math.Max(asioBufferFrames, output.AsioBufferFrames);
                 lowLatency |= output.LowLatencyActive;
             }
 
@@ -176,6 +178,8 @@ internal sealed partial class WebShellController
         diagnostics.OutputBufferedMs = outputBuffered;
         diagnostics.EndpointLatencyMs = endpointLatency;
         diagnostics.EngineQueueMs = engineQueue;
+        diagnostics.AsioBufferFrames = asioBufferFrames;
+        diagnostics.AsioBufferMs = asioBufferFrames * 1000.0 / 48000;
         diagnostics.CaptureBufferMs = captureBuffer;
         diagnostics.ShortReadFrames = shortReads;
         diagnostics.OutputUnderruns = outputUnderruns;

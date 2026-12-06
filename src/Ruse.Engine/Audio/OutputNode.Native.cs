@@ -8,6 +8,12 @@ public sealed partial class OutputNode : IDisposable
     public bool CanNativePassthrough(SourceNode source, out string reason)
     {
         reason = "";
+        if (IsAsioOutput)
+        {
+            reason = "Native passthrough is not available on ASIO outputs; the graph path is used.";
+            return false;
+        }
+
         if (IsNetworkOutput)
         {
             reason = "Native passthrough is only available for device or file outputs.";

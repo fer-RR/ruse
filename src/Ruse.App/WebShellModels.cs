@@ -624,6 +624,8 @@ internal sealed class DiagnosticsDto
     public double OutputBufferedMs { get; set; }
     public double EndpointLatencyMs { get; set; }
     public double EngineQueueMs { get; set; }
+    public int AsioBufferFrames { get; set; }
+    public double AsioBufferMs { get; set; }
     public double ChainLatencyMs { get; set; }
     public long ShortReadFrames { get; set; }
     public long OutputUnderruns { get; set; }

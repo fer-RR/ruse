@@ -577,16 +577,19 @@ internal sealed partial class WebShellController
 
         foreach (var saved in preset.Sources)
         {
-            if (string.Equals(saved.Kind, "Asio", StringComparison.OrdinalIgnoreCase))
-            {
-                sources.Add(null);
-                AppLog.Warning($"Skipped ASIO source '{saved.Title}': ASIO support is not available in this build.");
-                continue;
-            }
-
             try
             {
-                var kind = Enum.TryParse<SourceKind>(saved.Kind, out var parsed) ? parsed : SourceKind.Application;
+                var kind = Enum.TryParse<SourceKind>(saved.Kind, out var parsed)
+                    ? parsed
+                    : string.Equals(saved.Kind, "Asio", StringComparison.OrdinalIgnoreCase)
+                        ? SourceKind.Device
+                        : SourceKind.Application;
+                if (kind == SourceKind.Device && string.IsNullOrWhiteSpace(saved.DeviceId))
+                {
+                    sources.Add(null);
+                    AppLog.Warning($"Skipped device source '{saved.Title}': no device id.");
+                    continue;
+                }
                 uint? processId = saved.ProcessId;
                 if (kind == SourceKind.Application)
                 {
@@ -608,7 +611,16 @@ internal sealed partial class WebShellController
                 }
 
                 RestoreFrozenProxyPath(sourcePath);
-                var source = new SourceNode(saved.Title, kind, processId, saved.DeviceId,
+                string? sourceDeviceId = saved.DeviceId;
+                if (string.Equals(saved.Kind, "Asio", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(sourceDeviceId) &&
+                    !AsioIds.IsAsio(sourceDeviceId))
+                {
+                    // Old presets stored the driver name without the prefix.
+                    sourceDeviceId = AsioIds.For(sourceDeviceId);
+                }
+
+                var source = new SourceNode(saved.Title, kind, processId, sourceDeviceId,
                     processName: saved.ProcessName, filePath: sourcePath, fileLoop: saved.FileLoop,
                     id: saved.Id);
                 if (saved.IsMetronome)
@@ -757,6 +769,11 @@ internal sealed partial class WebShellController
                     micHint = info.CaptureFriendlyName;
                     using var enumerator = new MMDeviceEnumerator();
                     output = new OutputNode(enumerator.GetDevice(info.RenderDeviceId));
+                }
+                else if (AsioIds.IsAsio(saved.DeviceId))
+                {
+                    output = OutputNode.CreateForAsio(
+                        AsioIds.NameFromId(saved.DeviceId!), saved.Title);
                 }
                 else
                 {

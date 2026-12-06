@@ -916,6 +916,22 @@ speech lifecycle, then UI/performance. Audit bullets below remain the full list.
   multi-output clock soak remains.
 - Persist native-chain link flags across sessions and presets.
 - Re-add ASIO only with a native, callback-safe host and real loopback testing.
+  Plan: `docs/ASIO-PLAN-2026-12-06.md` (NAudio.Asio 3.3.0 duplex callback,
+  shared `AsioHost`, output → duplex → 64-frame phases). Local blocker: the
+  only registered driver (`Realtek ASIO`) fails `ASIOInit`; ASIO4ALL and
+  FlexASIO are not actually installed.
+  Implemented: catalog, STA host, shared duplex runner, output/input backend,
+  device catalog/persistence, engine-block alignment, `--asio-test`. Pending:
+  real-device playback/loopback and Phase 3 (64-frame engine), gated on that
+  measurement.
+- ASIO channel mapping is fixed to output pair 1/2 and input pair 1/2. Add
+  selectable pairs and multi-channel routing. One ASIO output and one ASIO
+  input node per driver (the driver is exclusive; route the existing node).
+- Fix the native ONNX runtime copy: `Microsoft.ML.OnnxRuntime` 1.31.1 and
+  `org.k2fsa.sherpa.onnx.runtime.win-x64` 2.0.1 both ship `onnxruntime.dll`
+  (1.31.1 vs 1.28.2) to the same output path. A clean build can pick either;
+  Silero VAD fails when the 1.28.2 native lands next to the 1.31.1 managed
+  assembly. Force one version or isolate the sherpa copy.
 - A 2.5 ms low-latency mode with a larger safety ring is available behind an
   experimental toggle; long soak tests, real-device validation and 128-frame
   device testing remain.
