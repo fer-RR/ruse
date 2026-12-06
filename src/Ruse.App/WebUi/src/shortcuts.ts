@@ -84,6 +84,10 @@ export function hasOpenDialog(): boolean {
   return typeof document !== 'undefined' && document.querySelector('dialog[open]') != null;
 }
 
+export function hasOpenMenu(): boolean {
+  return typeof document !== 'undefined' && document.querySelector('[role="menu"]') != null;
+}
+
 /** Global shortcuts must yield to modals and to focused controls. */
 export function shouldIgnoreShortcut(
   event: { defaultPrevented?: boolean; ctrlKey?: boolean; metaKey?: boolean; target?: unknown },

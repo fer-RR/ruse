@@ -13,7 +13,7 @@ import { chainLayout, nearestFreePosition } from './layout';
 import { handleGraphDrop } from './graphDrop';
 import { catalogKey } from './library';
 import {
-  SHORTCUTS, hasOpenDialog, isSpaceOwnedByControl, shouldIgnoreShortcut,
+  SHORTCUTS, hasOpenDialog, hasOpenMenu, isSpaceOwnedByControl, shouldIgnoreShortcut,
 } from './shortcuts';
 import { ensureThemeStyles } from './themeStyles';
 import { getNodeTelemetry, publishTelemetry, setNodeTitles, useUiTelemetry } from './telemetry';
@@ -1236,6 +1236,7 @@ export default function App() {
       // Space is the global timeline transport, like a DAW. Text fields keep
       // their space, and checkboxes/switches keep their own toggle.
       if ((event.key === ' ' || event.code === 'Space') &&
+          !hasOpenMenu() &&
           !event.ctrlKey && !event.metaKey && !event.altKey &&
           !isSpaceOwnedByControl(target)) {
         event.preventDefault();
