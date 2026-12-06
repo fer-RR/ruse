@@ -522,6 +522,9 @@ internal sealed partial class WebShellController
         }
         else
         {
+            // Let the monitor retry after the backoff instead of treating the
+            // device as connected just because it is present in the list.
+            _midiTransportDeviceWasAvailable = false;
             _midiTransportOpenFailures = Math.Min(_midiTransportOpenFailures + 1, 6);
             long backoffMs = Math.Min(60_000L, 5_000L << Math.Min(_midiTransportOpenFailures - 1, 4));
             _midiTransportOpenRetryAtTicks = Environment.TickCount64 + backoffMs;
