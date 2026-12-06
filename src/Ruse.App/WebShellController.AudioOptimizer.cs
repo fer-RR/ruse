@@ -77,7 +77,7 @@ internal sealed partial class WebShellController
     {
         AudioConfigOptimizer.Trial winner = result.Winner;
         _settings.AudioAutoMode = false;
-        _settings.LowLatencyMode = false;
+        _settings.LowLatencyMode = winner.Candidate.BlockMs <= 2.5;
         _settings.AudioBlockSizeMs = winner.Candidate.BlockMs;
         _settings.OutputBufferMode = winner.Candidate.OutputBufferMode;
         if (winner.Candidate.OutputBufferManualMs > 0)
