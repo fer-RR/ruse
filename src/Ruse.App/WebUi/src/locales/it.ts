@@ -1489,4 +1489,5 @@ export const it: Record<string, string> = {
   "Rewind to start": "Torna all’inizio",
   "Forward 5 seconds": "Avanti di 5 secondi",
   "Routing start / stop": "Avvia / ferma routing",
+  "Sends transport LED feedback to the controller.": "Invia il feedback LED del trasporto al controller.",
 };

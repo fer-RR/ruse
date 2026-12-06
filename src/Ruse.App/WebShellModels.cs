@@ -701,6 +701,10 @@ internal sealed class SettingsDto
     public bool MidiOpen { get; set; }
     public string? MidiError { get; set; }
     public List<MidiInputDto> MidiInputs { get; set; } = new();
+    public string MidiOutputDevice { get; set; } = "";
+    public bool MidiOutputOpen { get; set; }
+    public string? MidiOutputError { get; set; }
+    public List<MidiInputDto> MidiOutputs { get; set; } = new();
     public List<MidiTransportActionDto> MidiTransportActions { get; set; } = new();
     public bool GpuAvailable { get; set; }
     public string? GpuDeviceName { get; set; }

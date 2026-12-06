@@ -55,6 +55,7 @@ internal sealed partial class WebShellController
         float Max);
 
     private readonly MidiInputManager _midi = new();
+    private readonly MidiOutputManager _midiOut = new();
     private readonly List<MidiBindingEntry> _midiBindings = new();
     private readonly ConcurrentQueue<MidiInputEvent> _midiUiQueue = new();
     private int _midiUiScheduled;
@@ -81,6 +82,10 @@ internal sealed partial class WebShellController
     private string? _midiTransportLearnAction;
     private readonly Dictionary<string, long> _midiActionTriggerAt = new(StringComparer.Ordinal);
     private readonly object _midiActionLock = new();
+    private bool _midiFeedbackInitialized;
+    private bool _midiFeedbackPlaying;
+    private bool _midiFeedbackRecording;
+    private bool _midiFeedbackLoop;
     private readonly HashSet<(string NodeId, int ProcessorIndex, int ParameterIndex)> _midiParameterChanges = new();
     private readonly HashSet<string> _midiNodeStateChanges = new();
     private readonly object _midiParameterLock = new();
@@ -88,10 +93,34 @@ internal sealed partial class WebShellController
     private void InitializeMidi()
     {
         RefreshMidiActionBindings();
+        _midiOut.RefreshDevices();
         _midi.MessageReceived += OnMidiMessageReceived;
         _midi.ClockReceived += OnMidiClockReceived;
         _midi.TransportReceived += OnMidiTransportReceived;
         _ = ConfigureMidiAsync();
+        _ = ConfigureMidiOutputAsync();
+    }
+
+    private async Task ConfigureMidiOutputAsync()
+    {
+        if (!_settings.MidiEnabled || string.IsNullOrWhiteSpace(_settings.MidiOutputDevice))
+        {
+            await _midiOut.CloseAsync().ConfigureAwait(true);
+        }
+        else
+        {
+            _midiOut.RefreshDevices();
+            await _midiOut.OpenAsync(_settings.MidiOutputDevice).ConfigureAwait(true);
+        }
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        _midiFeedbackInitialized = false;
+        UpdateMidiTransportFeedback(force: true);
+        PublishSettings();
     }
 
     private void RefreshMidiActionBindings()
@@ -341,11 +370,19 @@ internal sealed partial class WebShellController
 
     private async Task RefreshMidiDevicesAsync()
     {
-        await Task.Run(_midi.RefreshDevices).ConfigureAwait(true);
+        await Task.Run(() =>
+        {
+            _midi.RefreshDevices();
+            _midiOut.RefreshDevices();
+        }).ConfigureAwait(true);
         if (!_disposed)
         {
             _midiDeviceSignature = MidiDeviceSignature();
             PublishSettings();
+            if (!string.IsNullOrWhiteSpace(_settings.MidiOutputDevice))
+            {
+                await ConfigureMidiOutputAsync().ConfigureAwait(true);
+            }
         }
     }
 
@@ -1146,6 +1183,13 @@ internal sealed partial class WebShellController
             return;
         }
 
+        var existing = _settings.MidiActionBindings.FirstOrDefault(item =>
+            string.Equals(item.Action, action, StringComparison.Ordinal));
+        if (existing != null)
+        {
+            SendMidiActionBinding(existing, false);
+        }
+
         int removed = _settings.MidiActionBindings.RemoveAll(item =>
             string.Equals(item.Action, action, StringComparison.Ordinal));
         bool learningCleared = false;
@@ -1165,6 +1209,8 @@ internal sealed partial class WebShellController
             _settings.Save();
             RefreshMidiActionBindings();
             SetStatus("MIDI binding cleared.");
+            _midiFeedbackInitialized = false;
+            UpdateMidiTransportFeedback(force: true);
             PublishSettings();
         }
         else if (learningCleared)
@@ -1191,6 +1237,8 @@ internal sealed partial class WebShellController
         _settings.Save();
         RefreshMidiActionBindings();
         SetStatus("MCU transport preset applied.");
+        _midiFeedbackInitialized = false;
+        UpdateMidiTransportFeedback(force: true);
         PublishSettings();
     }
 
@@ -1218,6 +1266,8 @@ internal sealed partial class WebShellController
         Volatile.Write(ref _midiTransportLearnAction, null);
         RefreshMidiActionBindings();
         SetStatus($"MIDI bound to {MidiTransportActions.Label(action)}.");
+        _midiFeedbackInitialized = false;
+        UpdateMidiTransportFeedback(force: true);
         PublishSettings();
     }
 
@@ -1343,6 +1393,77 @@ internal sealed partial class WebShellController
                     StartRouting();
                 }
                 break;
+        }
+    }
+
+    private void UpdateMidiTransportFeedback(bool force = false)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!_window.Dispatcher.CheckAccess())
+        {
+            try
+            {
+                _window.Dispatcher.BeginInvoke(new Action(() => UpdateMidiTransportFeedback(force)));
+            }
+            catch
+            {
+            }
+
+            return;
+        }
+
+        if (!_settings.MidiEnabled || !_midiOut.IsOpen)
+        {
+            _midiFeedbackInitialized = false;
+            return;
+        }
+
+        bool playing = _timeline?.IsPlaying == true;
+        bool recording = _timelineRecordingActive || _timelineRecordingStarting;
+        bool loop = _timeline?.HasLoop == true;
+        if (!force && _midiFeedbackInitialized &&
+            playing == _midiFeedbackPlaying &&
+            recording == _midiFeedbackRecording &&
+            loop == _midiFeedbackLoop)
+        {
+            return;
+        }
+
+        _midiFeedbackInitialized = true;
+        _midiFeedbackPlaying = playing;
+        _midiFeedbackRecording = recording;
+        _midiFeedbackLoop = loop;
+
+        SendMidiActionFeedback(MidiTransportActions.PlayPause, playing);
+        SendMidiActionFeedback(MidiTransportActions.Stop, !playing);
+        SendMidiActionFeedback(MidiTransportActions.Record, recording);
+        SendMidiActionFeedback(MidiTransportActions.Loop, loop);
+    }
+
+    private void SendMidiActionFeedback(string action, bool on)
+    {
+        var binding = _settings.MidiActionBindings.FirstOrDefault(item =>
+            string.Equals(item.Action, action, StringComparison.Ordinal));
+        if (binding != null)
+        {
+            SendMidiActionBinding(binding, on);
+        }
+    }
+
+    private void SendMidiActionBinding(MidiActionBinding binding, bool on)
+    {
+        MidiInputKind kind = MidiKindFromId(binding.Kind);
+        if (kind == MidiInputKind.Note)
+        {
+            _midiOut.SendNote(binding.Channel, binding.Number, on);
+        }
+        else if (kind == MidiInputKind.ControlChange)
+        {
+            _midiOut.SendControlChange(binding.Channel, binding.Number, on);
         }
     }
 

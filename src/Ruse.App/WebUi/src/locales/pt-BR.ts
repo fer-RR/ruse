@@ -1489,4 +1489,5 @@ export const ptBR: Record<string, string> = {
   "Rewind to start": "Rebobinar para o início",
   "Forward 5 seconds": "Avançar 5 segundos",
   "Routing start / stop": "Iniciar / parar roteamento",
+  "Sends transport LED feedback to the controller.": "Envia feedback de LED de transporte ao controlador.",
 };

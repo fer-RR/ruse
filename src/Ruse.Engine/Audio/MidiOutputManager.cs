@@ -1,0 +1,212 @@
+using System.Collections.Concurrent;
+using NAudio.Midi;
+
+namespace Ruse.App.Audio;
+
+public readonly record struct MidiOutputDeviceInfo(int Index, string Name);
+
+/// <summary>
+/// Owns an optional Windows MIDI output and serializes short feedback
+/// messages onto a background writer so a slow driver cannot block the UI.
+/// </summary>
+public sealed class MidiOutputManager : IDisposable
+{
+    private readonly BlockingCollection<MidiOutputMessage> _queue = new(
+        new ConcurrentQueue<MidiOutputMessage>(), 256);
+    private readonly Thread _writer;
+    private readonly object _sync = new();
+    private MidiOut? _output;
+    private MidiOutputDeviceInfo[] _devices = Array.Empty<MidiOutputDeviceInfo>();
+    private string? _error;
+    private int _disposed;
+
+    private readonly record struct MidiOutputMessage(int Channel, int Number, bool Note, bool On);
+
+    public MidiOutputManager()
+    {
+        _writer = new Thread(WriteLoop)
+        {
+            IsBackground = true,
+            Name = "MIDI output",
+        };
+        _writer.Start();
+    }
+
+    public IReadOnlyList<MidiOutputDeviceInfo> Devices => Volatile.Read(ref _devices);
+    public bool IsOpen
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _output != null;
+            }
+        }
+    }
+
+    public string? LastError => Volatile.Read(ref _error);
+
+    public void RefreshDevices()
+    {
+        var devices = new List<MidiOutputDeviceInfo>();
+        try
+        {
+            int count = MidiOut.NumberOfDevices;
+            for (int index = 0; index < count; index++)
+            {
+                string name = MidiOut.DeviceInfo(index).ProductName;
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    name = $"MIDI Out {index + 1}";
+                }
+
+                devices.Add(new MidiOutputDeviceInfo(index, name));
+            }
+
+            Volatile.Write(ref _error, null);
+        }
+        catch (Exception ex)
+        {
+            Volatile.Write(ref _error, ex.Message);
+        }
+
+        Volatile.Write(ref _devices, devices.ToArray());
+    }
+
+    public Task OpenAsync(string deviceName) => Task.Run(() => OpenCore(deviceName));
+
+    public Task CloseAsync() => Task.Run(CloseCore);
+
+    public void SendNote(int channel, int note, bool on)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        _queue.TryAdd(new MidiOutputMessage(
+            Math.Clamp(channel, 0, 15), Math.Clamp(note, 0, 127), Note: true, On: on));
+    }
+
+    public void SendControlChange(int channel, int controller, bool on)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        _queue.TryAdd(new MidiOutputMessage(
+            Math.Clamp(channel, 0, 15), Math.Clamp(controller, 0, 127), Note: false, On: on));
+    }
+
+    private void OpenCore(string deviceName)
+    {
+        CloseCore();
+        if (string.IsNullOrWhiteSpace(deviceName) || Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (Devices.Count == 0)
+            {
+                RefreshDevices();
+            }
+
+            var device = Devices.FirstOrDefault(item =>
+                string.Equals(item.Name, deviceName, StringComparison.OrdinalIgnoreCase));
+            if (device.Name == null)
+            {
+                Volatile.Write(ref _error, $"MIDI output '{deviceName}' was not found.");
+                return;
+            }
+
+            var output = new MidiOut(device.Index);
+            lock (_sync)
+            {
+                _output = output;
+            }
+
+            Volatile.Write(ref _error, null);
+        }
+        catch (Exception ex)
+        {
+            Volatile.Write(ref _error, ex.Message);
+            CloseCore();
+        }
+    }
+
+    private void CloseCore()
+    {
+        MidiOut? output;
+        lock (_sync)
+        {
+            output = _output;
+            _output = null;
+        }
+
+        try
+        {
+            output?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Volatile.Write(ref _error, ex.Message);
+        }
+    }
+
+    private void WriteLoop()
+    {
+        foreach (var message in _queue.GetConsumingEnumerable())
+        {
+            MidiOut? output;
+            lock (_sync)
+            {
+                output = _output;
+            }
+
+            if (output == null)
+            {
+                continue;
+            }
+
+            try
+            {
+                int status = message.Note
+                    ? 0x90 | message.Channel
+                    : 0xB0 | message.Channel;
+                int value = message.On ? 127 : 0;
+                output.Send(status | (message.Number << 8) | (value << 16));
+                Volatile.Write(ref _error, null);
+            }
+            catch (Exception ex)
+            {
+                Volatile.Write(ref _error, ex.Message);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _queue.CompleteAdding();
+        try
+        {
+            if (_writer != Thread.CurrentThread)
+            {
+                _writer.Join(TimeSpan.FromSeconds(2));
+            }
+        }
+        catch
+        {
+        }
+
+        CloseCore();
+        _queue.Dispose();
+    }
+}

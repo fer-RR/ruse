@@ -111,6 +111,9 @@ public sealed class AppSettings
     /// <summary>Selected MIDI input device name.</summary>
     public string MidiInputDevice { get; set; } = "";
 
+    /// <summary>Optional MIDI output device for transport LED feedback.</summary>
+    public string MidiOutputDevice { get; set; } = "";
+
     /// <summary>Global MIDI bindings for timeline and routing transport actions.</summary>
     public List<MidiActionBinding> MidiActionBindings { get; set; } = new();
 

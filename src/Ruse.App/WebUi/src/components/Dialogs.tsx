@@ -807,12 +807,20 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                   {(settings.midiInputs ?? []).map(input => <option key={input.name} value={input.name}>{input.name}</option>)}
                 </select>
               </label>
+              <label className="setting-row settings-row-tight">
+                <span><strong>{t('Output device')}</strong><small>{t('Sends transport LED feedback to the controller.')}</small></span>
+                <select disabled={!settings.midiEnabled} value={settings.midiOutputDevice ?? ''} onChange={event => onChange({ ...settings, midiOutputDevice: event.target.value })}>
+                  <option value="">{t('None')}</option>
+                  {(settings.midiOutputs ?? []).map(output => <option key={output.name} value={output.name}>{output.name}</option>)}
+                </select>
+              </label>
               <p className="settings-note settings-note-stack">
                 {settings.midiEnabled
                   ? (settings.midiOpen ? t('MIDI input is open.') : (settings.midiError ?? t('No MIDI input is open.')))
                   : t('MIDI is disabled.')}
                 <br />
                 {t('Click the MIDI badge on an effect parameter, then move a control or press a note to bind it.')}
+                {settings.midiOutputDevice && settings.midiOutputError ? <><br />{settings.midiOutputError}</> : null}
               </p>
               <div className="settings-actions"><button className="tool-button" onClick={() => send('midi-refresh')}>{t('Refresh MIDI devices')}</button></div>
 

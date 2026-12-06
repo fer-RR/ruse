@@ -2059,6 +2059,7 @@ internal sealed partial class WebShellController
                 countInBeats = _timelineCountInBeats,
                 countInOnRecord = _timelineCountInOnRecord,
             });
+            UpdateMidiTransportFeedback();
             return;
         }
 
@@ -2074,6 +2075,7 @@ internal sealed partial class WebShellController
             metronome = _timelineMetronome,
             countInBeats = _timelineCountInBeats,
         });
+        UpdateMidiTransportFeedback();
     }
 
     /// <summary>

@@ -1459,14 +1459,22 @@ internal sealed partial class WebShellController
         ModelRuntime.UseGpu = _settings.UseGpu;
         _settings.IsolateVst3 = settings.IsolateVst3;
         Vst3ProcessorFactory.UseIsolation = _settings.IsolateVst3;
+        bool midiEnabledChanged = _settings.MidiEnabled != settings.MidiEnabled;
         bool midiChanged =
-            _settings.MidiEnabled != settings.MidiEnabled ||
+            midiEnabledChanged ||
             !string.Equals(
                 _settings.MidiInputDevice,
                 settings.MidiInputDevice ?? "",
                 StringComparison.OrdinalIgnoreCase);
+        bool midiOutputChanged =
+            midiEnabledChanged ||
+            !string.Equals(
+                _settings.MidiOutputDevice,
+                settings.MidiOutputDevice ?? "",
+                StringComparison.OrdinalIgnoreCase);
         _settings.MidiEnabled = settings.MidiEnabled;
         _settings.MidiInputDevice = settings.MidiInputDevice ?? "";
+        _settings.MidiOutputDevice = settings.MidiOutputDevice ?? "";
         if (gpuChanged)
         {
             ModelRuntime.ClearGpuFallback();
@@ -1498,6 +1506,10 @@ internal sealed partial class WebShellController
         if (midiChanged)
         {
             _ = ConfigureMidiAsync();
+        }
+        if (midiOutputChanged)
+        {
+            _ = ConfigureMidiOutputAsync();
         }
 
         // App-follow should notice a newly playing app as it starts, not up to

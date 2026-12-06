@@ -1269,6 +1269,10 @@ internal sealed partial class WebShellController : IDisposable
             MidiOpen = _midi.IsOpen,
             MidiError = _midi.LastError,
             MidiInputs = _midi.Devices.Select(device => new MidiInputDto { Name = device.Name }).ToList(),
+            MidiOutputDevice = _settings.MidiOutputDevice,
+            MidiOutputOpen = _midiOut.IsOpen,
+            MidiOutputError = _midiOut.LastError,
+            MidiOutputs = _midiOut.Devices.Select(device => new MidiInputDto { Name = device.Name }).ToList(),
             MidiTransportActions = MidiTransportActions.All.Select(action =>
             {
                 var binding = _settings.MidiActionBindings.FirstOrDefault(item =>
@@ -1634,6 +1638,7 @@ internal sealed partial class WebShellController : IDisposable
         _midi.TransportReceived -= OnMidiTransportReceived;
         PanicMidiTargets();
         _midi.Dispose();
+        _midiOut.Dispose();
         AbortTimelineRecording();
         AbortInstrumentTake();
         AbortMidiRecord();

@@ -1489,4 +1489,5 @@ export const ja: Record<string, string> = {
   "Rewind to start": "先頭に戻る",
   "Forward 5 seconds": "5秒進む",
   "Routing start / stop": "ルーティング開始 / 停止",
+  "Sends transport LED feedback to the controller.": "トランスポートLEDのフィードバックをコントローラーへ送信します。",
 };

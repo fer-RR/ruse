@@ -676,6 +676,10 @@ export interface SettingsModel {
   midiOpen?: boolean;
   midiError?: string;
   midiInputs?: Array<{ name: string }>;
+  midiOutputDevice?: string;
+  midiOutputOpen?: boolean;
+  midiOutputError?: string;
+  midiOutputs?: Array<{ name: string }>;
   midiTransportActions?: MidiTransportActionInfo[];
   gpuAvailable?: boolean;
   gpuDeviceName?: string;

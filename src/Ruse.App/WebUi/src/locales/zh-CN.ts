@@ -1489,4 +1489,5 @@ export const zhCN: Record<string, string> = {
   "Rewind to start": "回到开头",
   "Forward 5 seconds": "前进 5 秒",
   "Routing start / stop": "启动 / 停止路由",
+  "Sends transport LED feedback to the controller.": "将传输 LED 反馈发送到控制器。",
 };

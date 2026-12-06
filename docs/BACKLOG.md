@@ -12,8 +12,10 @@ Keep this short. Nothing is started unless noted.
   buttons do not play notes on an instrument.
 - [x] Add right-click MIDI learn on the timeline Play/Pause, Stop, Record and
   Loop buttons without permanent toolbar badges.
+- [x] Add an optional MIDI output and MCU transport LED feedback for Play,
+  Stop, Record and Loop, including a state snapshot when the output opens.
 - [ ] Add multi-device MIDI input so an MCU and a keyboard can be open at once.
-- [ ] Add MIDI output/LED feedback for MCU button lights and motorized faders.
+- [ ] Add motorized fader, LCD/scribble-strip and meter feedback.
 
 ## Audiogram photo import — 2026-12-05
 

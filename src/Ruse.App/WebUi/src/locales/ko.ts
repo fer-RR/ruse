@@ -1489,4 +1489,5 @@ export const ko: Record<string, string> = {
   "Rewind to start": "처음으로 되감기",
   "Forward 5 seconds": "5초 앞으로",
   "Routing start / stop": "라우팅 시작 / 중지",
+  "Sends transport LED feedback to the controller.": "전송 LED 피드백을 컨트롤러로 보냅니다.",
 };
