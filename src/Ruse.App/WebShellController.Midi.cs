@@ -109,6 +109,7 @@ internal sealed partial class WebShellController
         _midi.ClockReceived += OnMidiClockReceived;
         _midi.TransportReceived += OnMidiTransportReceived;
         _midiTransport.MessageReceived += OnMidiTransportMessageReceived;
+        _midiTransport.TransportReceived += OnMidiTransportReceived;
         _ = ConfigureMidiInputsAsync();
         _ = ConfigureMidiOutputAsync();
     }

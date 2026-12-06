@@ -1646,6 +1646,7 @@ internal sealed partial class WebShellController : IDisposable
         _midi.ClockReceived -= OnMidiClockReceived;
         _midi.TransportReceived -= OnMidiTransportReceived;
         _midiTransport.MessageReceived -= OnMidiTransportMessageReceived;
+        _midiTransport.TransportReceived -= OnMidiTransportReceived;
         PanicMidiTargets();
         _midi.Dispose();
         _midiTransport.Dispose();
