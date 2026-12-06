@@ -107,6 +107,46 @@ internal sealed partial class WebShellController
             McuTransportNotes.Any(item => item.Note == 95 && item.Action == MidiTransportActions.Record) &&
             McuTransportNotes.Any(item => item.Note == 86 && item.Action == MidiTransportActions.Loop);
         run.Check("MIDI transport actions", actionMatchOk && mcuNotesOk);
+
+        var transportDispatchMatches = _midiActionMatches;
+        bool transportDispatchMetronome = _timelineMetronome;
+        bool transportDispatchOk;
+        try
+        {
+            _midiActionMatches = new[]
+            {
+                new MidiActionMatch(MidiTransportActions.Metronome, 0, MidiInputKind.Note, 87),
+            };
+            lock (_midiActionLock)
+            {
+                _midiActionTriggerAt.Remove(MidiTransportActions.Metronome);
+            }
+            _timelineMetronome = true;
+            ApplyMidiTransportMessage(new MidiInputEvent(0, MidiInputKind.Note, 87, 127));
+            transportDispatchOk = !_timelineMetronome;
+        }
+        finally
+        {
+            _timelineMetronome = transportDispatchMetronome;
+            _midiActionMatches = transportDispatchMatches;
+            lock (_midiActionLock)
+            {
+                _midiActionTriggerAt.Remove(MidiTransportActions.Metronome);
+            }
+        }
+        run.Check("MIDI transport input dispatch", transportDispatchOk);
+
+        _midiFeedbackSent.Clear();
+        _midiFeedbackSent[(0, MidiInputKind.Note, 94, true)] = Environment.TickCount64;
+        bool echoSuppressed =
+            IsMidiFeedbackEcho(new MidiInputEvent(0, MidiInputKind.Note, 94, 127)) &&
+            !IsMidiFeedbackEcho(new MidiInputEvent(0, MidiInputKind.Note, 94, 127)) &&
+            !IsMidiFeedbackEcho(new MidiInputEvent(0, MidiInputKind.Note, 94, 0));
+        _midiFeedbackSent[(0, MidiInputKind.Note, 95, true)] =
+            Environment.TickCount64 - MidiFeedbackEchoMs - 1000;
+        bool echoExpired = !IsMidiFeedbackEcho(new MidiInputEvent(0, MidiInputKind.Note, 95, 127));
+        _midiFeedbackSent.Clear();
+        run.Check("MIDI feedback echo suppression", echoSuppressed && echoExpired);
     
         bool channelFilterOk =
             MidiRouting.AcceptsChannel(-1, 0) &&
