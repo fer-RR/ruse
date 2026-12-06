@@ -94,7 +94,9 @@ internal sealed partial class WebShellController
     private bool _midiFeedbackPlaying;
     private bool _midiFeedbackRecording;
     private bool _midiFeedbackLoop;
-    private const int MidiFeedbackEchoMs = 250;
+    // Keep the echo window short: it only needs to cover the driver round
+    // trip, and a long window would also swallow fast user double-presses.
+    private const int MidiFeedbackEchoMs = 120;
     private readonly ConcurrentDictionary<(int Channel, MidiInputKind Kind, int Number, bool On), long> _midiFeedbackSent = new();
     private readonly HashSet<(string NodeId, int ProcessorIndex, int ParameterIndex)> _midiParameterChanges = new();
     private readonly HashSet<string> _midiNodeStateChanges = new();
