@@ -1483,4 +1483,10 @@ export const ko: Record<string, string> = {
   "Ear": "귀",
   "Use these thresholds": "이 역치 사용",
   "Zoom": "확대/축소",
+  "MIDI transport": "MIDI 전송",
+  "MCU preset": "MCU 프리셋",
+  "Transport bindings are global.": "전송 바인딩은 전역으로 적용됩니다.",
+  "Rewind to start": "처음으로 되감기",
+  "Forward 5 seconds": "5초 앞으로",
+  "Routing start / stop": "라우팅 시작 / 중지",
 };

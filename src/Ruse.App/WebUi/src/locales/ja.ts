@@ -1483,4 +1483,10 @@ export const ja: Record<string, string> = {
   "Ear": "耳",
   "Use these thresholds": "このしきい値を使用",
   "Zoom": "ズーム",
+  "MIDI transport": "MIDIトランスポート",
+  "MCU preset": "MCUプリセット",
+  "Transport bindings are global.": "トランスポートの割り当ては全体に適用されます。",
+  "Rewind to start": "先頭に戻る",
+  "Forward 5 seconds": "5秒進む",
+  "Routing start / stop": "ルーティング開始 / 停止",
 };

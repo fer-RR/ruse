@@ -701,6 +701,7 @@ internal sealed class SettingsDto
     public bool MidiOpen { get; set; }
     public string? MidiError { get; set; }
     public List<MidiInputDto> MidiInputs { get; set; } = new();
+    public List<MidiTransportActionDto> MidiTransportActions { get; set; } = new();
     public bool GpuAvailable { get; set; }
     public string? GpuDeviceName { get; set; }
     public string? GpuStatusError { get; set; }
@@ -758,6 +759,13 @@ internal sealed class SettingsDto
 internal sealed class MidiInputDto
 {
     public string Name { get; set; } = "";
+}
+
+internal sealed class MidiTransportActionDto
+{
+    public string Action { get; set; } = "";
+    public string Binding { get; set; } = "";
+    public bool Learning { get; set; }
 }
 
 internal sealed class TranscriberModelDto

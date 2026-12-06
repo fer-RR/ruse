@@ -908,3 +908,14 @@ button.recorder-path:hover { color: var(--cyan); text-decoration: underline; }
 .audiogram-photo-body { max-height: calc(100vh - 120px); overflow: auto; }
 .audiogram-photo-ear .small-button.active { opacity: 1; border-color: rgba(67, 227, 154, 0.4); background: rgba(67, 227, 154, 0.12); color: var(--signal); }
 .audiogram-photo-zoom { display: flex; align-items: center; gap: 5px; color: var(--text-3); font-size: 9px; } .audiogram-photo-zoom span:nth-child(2) { min-width: 38px; color: var(--text-2); font: 9px Consolas, monospace; text-align: center; }
+
+.midi-transport { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.midi-transport-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.midi-transport-head strong { color: var(--text-2); font-size: 11px; font-weight: 600; }
+.midi-transport-grid { display: grid; gap: 4px; }
+.midi-transport-row { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(110px, auto) auto auto; align-items: center; gap: 6px; min-height: 28px; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); color: var(--text-2); font-size: 10px; }
+.midi-transport-row:last-child { border-bottom: 0; }
+.midi-transport-row code { overflow: hidden; color: var(--text-3); font: 9px Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
+.midi-transport-row em { color: var(--amber); font-size: 9px; font-style: normal; }
+.midi-transport-row .small-button { min-height: 22px; padding: 0 7px; font-size: 8.5px; }
+@media (max-width: 560px) { .midi-transport-row { grid-template-columns: 1fr auto; } .midi-transport-row code { grid-column: 1 / -1; } }

@@ -15,6 +15,7 @@ import TtsModelCatalog from './TtsModelCatalog';
 import StemModelCatalog from './StemModelCatalog';
 import { formatBytes, useUpdates } from '../updates';
 import { nextTabId } from '../tabs';
+import { midiTransportLabel } from '../midiTransport';
 import AudioEngineSettings from './AudioEngineSettings';
 import { SettingsSection, ToggleSetting } from './SettingsControls';
 
@@ -814,6 +815,31 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                 {t('Click the MIDI badge on an effect parameter, then move a control or press a note to bind it.')}
               </p>
               <div className="settings-actions"><button className="tool-button" onClick={() => send('midi-refresh')}>{t('Refresh MIDI devices')}</button></div>
+
+              <div className="midi-transport">
+                <div className="midi-transport-head">
+                  <strong>{t('MIDI transport')}</strong>
+                  <button className="tool-button" onClick={() => send('midi-transport-preset')}>{t('MCU preset')}</button>
+                </div>
+                <p className="settings-note">{t('Transport bindings are global.')}</p>
+                <div className="midi-transport-grid">
+                  {(settings.midiTransportActions ?? []).map(item => (
+                    <div className="midi-transport-row" key={item.action}>
+                      <span>{item.action === 'play-pause' ? `${t('Play')} / ${t('Pause')}` : t(midiTransportLabel(item.action))}</span>
+                      <code>{item.binding || '—'}</code>
+                      {item.learning
+                        ? <>
+                            <em>{t('Listening')}</em>
+                            <button className="small-button" onClick={() => send('midi-unbind-transport', { action: item.action })}>{t('Cancel')}</button>
+                          </>
+                        : <button className="small-button" onClick={() => send('midi-learn-transport', { action: item.action })}>{t('Learn MIDI')}</button>}
+                      {!item.learning && item.binding && (
+                        <button className="small-button" onClick={() => send('midi-unbind-transport', { action: item.action })}>{t('Clear')}</button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
             </SettingsSection>
 
             <SettingsSection title="VST3 plugins" summary={t('{count} installed', { count: vstPlugins.length })}>

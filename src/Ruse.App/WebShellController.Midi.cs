@@ -20,20 +20,21 @@ internal sealed partial class WebShellController
         public float Min { get; init; }
         public float Max { get; init; } = 1f;
 
-        public string Label => Kind switch
-        {
-            MidiInputKind.Note => $"CH{Channel + 1} NOTE {Number}",
-            MidiInputKind.ControlChange => $"CH{Channel + 1} CC {Number}",
-            MidiInputKind.Nrpn => $"CH{Channel + 1} NRPN {Number}",
-            _ => $"CH{Channel + 1} BEND",
-        };
+        public string Label => MidiBindingText(Kind, Channel, Number);
     }
 
     private sealed record MidiLearnTarget(
         string NodeId,
         int ProcessorIndex,
         int ParameterIndex,
-        string Target = "parameter");
+        string Target = "parameter",
+        string? Action = null);
+
+    private sealed record MidiActionMatch(
+        string Action,
+        int Channel,
+        MidiInputKind Kind,
+        int Number);
 
     private const int MidiClockWindow = 25;
     private const int NrpnTimeoutMs = 1000;
@@ -76,26 +77,92 @@ internal sealed partial class WebShellController
     private long _midiLastTempoTimestamp;
     private long _midiLastTimelinePublishTimestamp;
     private MidiLearnTarget? _midiLearnTarget;
+    private MidiActionMatch[] _midiActionMatches = Array.Empty<MidiActionMatch>();
+    private string? _midiTransportLearnAction;
+    private readonly Dictionary<string, long> _midiActionTriggerAt = new(StringComparer.Ordinal);
+    private readonly object _midiActionLock = new();
     private readonly HashSet<(string NodeId, int ProcessorIndex, int ParameterIndex)> _midiParameterChanges = new();
     private readonly HashSet<string> _midiNodeStateChanges = new();
     private readonly object _midiParameterLock = new();
 
     private void InitializeMidi()
     {
+        RefreshMidiActionBindings();
         _midi.MessageReceived += OnMidiMessageReceived;
         _midi.ClockReceived += OnMidiClockReceived;
         _midi.TransportReceived += OnMidiTransportReceived;
         _ = ConfigureMidiAsync();
     }
 
+    private void RefreshMidiActionBindings()
+    {
+        var matches = new List<MidiActionMatch>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var saved in _settings.MidiActionBindings)
+        {
+            if (!MidiTransportActions.IsValid(saved.Action) || !seen.Add(saved.Action))
+            {
+                continue;
+            }
+
+            MidiInputKind kind = MidiKindFromId(saved.Kind);
+            if (kind is not (MidiInputKind.Note or MidiInputKind.ControlChange))
+            {
+                continue;
+            }
+
+            matches.Add(new MidiActionMatch(
+                saved.Action,
+                Math.Clamp(saved.Channel, -1, 15),
+                kind,
+                Math.Clamp(saved.Number, 0, 16383)));
+        }
+
+        Volatile.Write(ref _midiActionMatches, matches.ToArray());
+    }
+
+    private static MidiInputKind MidiKindFromId(string? kind) => kind?.ToLowerInvariant() switch
+    {
+        "bend" => MidiInputKind.PitchBend,
+        "nrpn" => MidiInputKind.Nrpn,
+        "cc" => MidiInputKind.ControlChange,
+        _ => MidiInputKind.Note,
+    };
+
+    private static string MidiKindId(MidiInputKind kind) => kind switch
+    {
+        MidiInputKind.Note => "note",
+        MidiInputKind.PitchBend => "bend",
+        MidiInputKind.Nrpn => "nrpn",
+        _ => "cc",
+    };
+
+    private static string MidiBindingText(MidiInputKind kind, int channel, int number) =>
+        kind switch
+        {
+            MidiInputKind.Note => $"CH{channel + 1} NOTE {number}",
+            MidiInputKind.ControlChange => $"CH{channel + 1} CC {number}",
+            MidiInputKind.Nrpn => $"CH{channel + 1} NRPN {number}",
+            _ => $"CH{channel + 1} BEND",
+        };
+
+    private static string MidiBindingText(string? kind, int channel, int number) =>
+        MidiBindingText(MidiKindFromId(kind), channel, number);
+
     private async Task ConfigureMidiAsync()
     {
+        RefreshMidiActionBindings();
         PanicMidiTargets();
         _midiDeviceWasAvailable = true;
         _midiOpenFailures = 0;
         _midiOpenRetryAtTicks = 0;
         if (!_settings.MidiEnabled)
         {
+            Volatile.Write(ref _midiTransportLearnAction, null);
+            if (_midiLearnTarget is { Target: "transport" })
+            {
+                _midiLearnTarget = null;
+            }
             _midiDeviceTimer.Stop();
             await _midi.CloseAsync().ConfigureAwait(true);
             return;
@@ -289,9 +356,23 @@ internal sealed partial class WebShellController
             return;
         }
 
+        if (Volatile.Read(ref _midiTransportLearnAction) != null ||
+            TryFindMidiAction(message, out _))
+        {
+            // Transport bindings are global. Consume them before MIDI recording
+            // and VST3 routing so MCU Play/Stop/Record notes do not play notes
+            // on an instrument.
+            EnqueueMidiUi(message);
+            return;
+        }
+
         CaptureMidiRecord(message);
         RouteMidiToVst3(message);
+        EnqueueMidiUi(message);
+    }
 
+    private void EnqueueMidiUi(MidiInputEvent message)
+    {
         _midiUiQueue.Enqueue(message);
         if (Interlocked.Exchange(ref _midiUiScheduled, 1) == 0)
         {
@@ -817,6 +898,13 @@ internal sealed partial class WebShellController
                 return;
             }
 
+            if (string.Equals(target.Target, "transport", StringComparison.Ordinal) &&
+                target.Action is { } action)
+            {
+                BindTransportAction(action, message);
+                return;
+            }
+
             bool parameterTarget = string.Equals(target.Target, "parameter", StringComparison.Ordinal);
             AudioParameter? learned = null;
             if (parameterTarget)
@@ -858,6 +946,11 @@ internal sealed partial class WebShellController
             _midiLearnTarget = null;
             SetStatus($"MIDI bound to {binding.Label}.");
             PublishGraph();
+            return;
+        }
+
+        if (TryApplyTransportAction(message))
+        {
             return;
         }
 
@@ -1011,8 +1104,251 @@ internal sealed partial class WebShellController
         return parameterized.Parameters[parameterIndex];
     }
 
+    private static readonly (string Action, int Note)[] McuTransportNotes =
+    {
+        (MidiTransportActions.Rewind, 91),
+        (MidiTransportActions.Forward, 92),
+        (MidiTransportActions.Stop, 93),
+        (MidiTransportActions.PlayPause, 94),
+        (MidiTransportActions.Record, 95),
+        (MidiTransportActions.Loop, 86),
+    };
+
+    private void StartTransportMidiLearn(string action)
+    {
+        if (!MidiTransportActions.IsValid(action))
+        {
+            return;
+        }
+
+        if (!_settings.MidiEnabled)
+        {
+            SetStatus("Enable MIDI input in Settings first.", isError: true);
+            return;
+        }
+
+        if (!_midi.IsOpen)
+        {
+            SetStatus("No MIDI input is open. Check Settings > MIDI.", isError: true);
+            return;
+        }
+
+        _midiLearnTarget = new MidiLearnTarget("", -1, -1, "transport", action);
+        Volatile.Write(ref _midiTransportLearnAction, action);
+        SetStatus($"Press a MIDI button or move a control to bind {MidiTransportActions.Label(action)}.");
+        PublishSettings();
+    }
+
+    private void ClearTransportMidiBinding(string action)
+    {
+        if (!MidiTransportActions.IsValid(action))
+        {
+            return;
+        }
+
+        int removed = _settings.MidiActionBindings.RemoveAll(item =>
+            string.Equals(item.Action, action, StringComparison.Ordinal));
+        bool learningCleared = false;
+        if (string.Equals(
+                Volatile.Read(ref _midiTransportLearnAction), action, StringComparison.Ordinal))
+        {
+            Volatile.Write(ref _midiTransportLearnAction, null);
+            learningCleared = true;
+            if (_midiLearnTarget is { Target: "transport" })
+            {
+                _midiLearnTarget = null;
+            }
+        }
+
+        if (removed > 0)
+        {
+            _settings.Save();
+            RefreshMidiActionBindings();
+            SetStatus("MIDI binding cleared.");
+            PublishSettings();
+        }
+        else if (learningCleared)
+        {
+            PublishSettings();
+        }
+    }
+
+    private void ApplyMcuTransportPreset()
+    {
+        foreach (var (action, note) in McuTransportNotes)
+        {
+            _settings.MidiActionBindings.RemoveAll(item =>
+                string.Equals(item.Action, action, StringComparison.Ordinal));
+            _settings.MidiActionBindings.Add(new MidiActionBinding
+            {
+                Action = action,
+                Kind = "note",
+                Channel = 0,
+                Number = note,
+            });
+        }
+
+        _settings.Save();
+        RefreshMidiActionBindings();
+        SetStatus("MCU transport preset applied.");
+        PublishSettings();
+    }
+
+    private void BindTransportAction(string action, MidiInputEvent message)
+    {
+        if (!MidiTransportActions.IsValid(action) ||
+            message.Kind is not (MidiInputKind.Note or MidiInputKind.ControlChange))
+        {
+            SetStatus("Use a note or control change for a transport binding.", isError: true);
+            return;
+        }
+
+        var binding = new MidiActionBinding
+        {
+            Action = action,
+            Kind = MidiKindId(message.Kind),
+            Channel = Math.Clamp(message.Channel, -1, 15),
+            Number = Math.Clamp(message.Number, 0, 16383),
+        };
+        _settings.MidiActionBindings.RemoveAll(item =>
+            string.Equals(item.Action, action, StringComparison.Ordinal));
+        _settings.MidiActionBindings.Add(binding);
+        _settings.Save();
+        _midiLearnTarget = null;
+        Volatile.Write(ref _midiTransportLearnAction, null);
+        RefreshMidiActionBindings();
+        SetStatus($"MIDI bound to {MidiTransportActions.Label(action)}.");
+        PublishSettings();
+    }
+
+    private bool TryFindMidiAction(MidiInputEvent message, out MidiActionMatch match)
+    {
+        MidiActionMatch[] matches = Volatile.Read(ref _midiActionMatches);
+        for (int index = 0; index < matches.Length; index++)
+        {
+            var candidate = matches[index];
+            if (candidate.Kind != message.Kind || candidate.Number != message.Number)
+            {
+                continue;
+            }
+
+            if (candidate.Channel >= 0 && candidate.Channel != message.Channel)
+            {
+                continue;
+            }
+
+            match = candidate;
+            return true;
+        }
+
+        match = null!;
+        return false;
+    }
+
+    private bool TryApplyTransportAction(MidiInputEvent message)
+    {
+        if (!TryFindMidiAction(message, out var match))
+        {
+            return false;
+        }
+
+        // Consume note-off and the low half of a CC throw without retriggering.
+        if (message.Kind == MidiInputKind.Note && message.Value == 0)
+        {
+            return true;
+        }
+
+        if (message.Kind == MidiInputKind.ControlChange && message.Value < 64)
+        {
+            return true;
+        }
+
+        if (!ShouldTriggerMidiAction(match.Action))
+        {
+            return true;
+        }
+
+        ApplyMidiTransportAction(match.Action);
+        return true;
+    }
+
+    private bool ShouldTriggerMidiAction(string action)
+    {
+        long now = Environment.TickCount64;
+        lock (_midiActionLock)
+        {
+            if (_midiActionTriggerAt.TryGetValue(action, out long last) && now - last < 50)
+            {
+                return false;
+            }
+
+            _midiActionTriggerAt[action] = now;
+            return true;
+        }
+    }
+
+    private void ApplyMidiTransportAction(string action)
+    {
+        switch (action)
+        {
+            case MidiTransportActions.PlayPause:
+                if (_timeline?.IsPlaying == true)
+                {
+                    TimelinePause();
+                }
+                else
+                {
+                    TimelinePlay();
+                }
+                break;
+            case MidiTransportActions.Stop:
+                TimelineStop();
+                break;
+            case MidiTransportActions.Record:
+                ToggleTimelineRecording();
+                break;
+            case MidiTransportActions.Rewind:
+                TimelineSeek(0);
+                break;
+            case MidiTransportActions.Forward:
+                if (_timeline != null)
+                {
+                    long step = Math.Max(1, _timeline.SampleRate * 5);
+                    TimelineSeek(Math.Min(_timeline.ContentEndSample, _timeline.PlayheadSample + step));
+                }
+                break;
+            case MidiTransportActions.Loop:
+                if (_timeline != null)
+                {
+                    if (_timeline.HasLoop)
+                    {
+                        TimelineSetLoop(null, null);
+                    }
+                    else if (_timeline.ContentEndSample > 0)
+                    {
+                        TimelineSetLoop(0, _timeline.ContentEndSample);
+                    }
+                }
+                break;
+            case MidiTransportActions.Metronome:
+                SetTimelineMetronome(!_timelineMetronome);
+                break;
+            case MidiTransportActions.Routing:
+                if (_graph.Outputs.Any(output => output.IsRunning))
+                {
+                    StopRouting();
+                }
+                else
+                {
+                    StartRouting();
+                }
+                break;
+        }
+    }
+
     private void StartMidiLearn(string nodeId, int processorIndex, int parameterIndex)
     {
+        Volatile.Write(ref _midiTransportLearnAction, null);
         if (!_settings.MidiEnabled)
         {
             SetStatus("Enable MIDI input in Settings first.", isError: true);
@@ -1038,6 +1374,7 @@ internal sealed partial class WebShellController
 
     private void StartNodeMidiLearn(string nodeId, string target)
     {
+        Volatile.Write(ref _midiTransportLearnAction, null);
         if (!_settings.MidiEnabled)
         {
             SetStatus("Enable MIDI input in Settings first.", isError: true);

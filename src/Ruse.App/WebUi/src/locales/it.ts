@@ -1483,4 +1483,10 @@ export const it: Record<string, string> = {
   "Ear": "Orecchio",
   "Use these thresholds": "Usa queste soglie",
   "Zoom": "Zoom",
+  "MIDI transport": "Trasporto MIDI",
+  "MCU preset": "Preset MCU",
+  "Transport bindings are global.": "Le assegnazioni del trasporto sono globali.",
+  "Rewind to start": "Torna all’inizio",
+  "Forward 5 seconds": "Avanti di 5 secondi",
+  "Routing start / stop": "Avvia / ferma routing",
 };

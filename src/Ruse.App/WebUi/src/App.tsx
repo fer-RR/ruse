@@ -1851,6 +1851,8 @@ export default function App() {
               onUndo={() => send('timeline-undo')}
               onRedo={() => send('timeline-redo')}
               onClose={closeTimeline}
+              midiTransport={settings.midiTransportActions ?? []}
+              onMidiLearnTransport={action => send('midi-learn-transport', { action })}
             />
             </TimelineBoundary>
           </Suspense>

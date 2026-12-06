@@ -11,9 +11,11 @@ import type {
 } from '../timeline';
 import { useI18n } from '../i18n';
 import { send } from '../bridge';
+import type { MidiTransportActionInfo } from '../types';
 import { readTimelinePalette } from '../timelinePalette';
 import { formatGainDb, nextVolumeValue } from '../gain';
 import { withShortcut } from '../shortcuts';
+import { midiTransportBinding } from '../midiTransport';
 import { getTimelinePlayhead, subscribeTimelinePlayhead, useTimelinePlayhead } from '../timelinePlayhead';
 import { ConfirmDialog, PromptDialog } from './Dialogs';
 import TimelineContextMenu from './TimelineContextMenu';
@@ -173,6 +175,8 @@ function TimelinePanel({
   onUndo,
   onRedo,
   onClose,
+  midiTransport,
+  onMidiLearnTransport,
 }: {
   state: TimelineState;
   automationTargets: TimelineAutomationTarget[];
@@ -235,11 +239,17 @@ function TimelinePanel({
   onUndo: () => void;
   onRedo: () => void;
   onClose: () => void;
+  midiTransport: MidiTransportActionInfo[];
+  onMidiLearnTransport: (action: string) => void;
 }) {
   const { t } = useI18n();
   const playheadRef = useRef(state.playheadSample);
   playheadRef.current = getTimelinePlayhead(state.playheadSample);
   const currentPlayhead = () => playheadRef.current;
+  const withMidiTitle = (action: string, title: string) => {
+    const binding = midiTransportBinding(midiTransport, action);
+    return binding ? `${title} · MIDI: ${binding}` : title;
+  };
   useEffect(() => {
     const update = () => {
       playheadRef.current = getTimelinePlayhead(state.playheadSample);
@@ -1055,13 +1065,34 @@ function TimelinePanel({
           <button className="icon-button compact timeline-close" onClick={onClose} title={t('Close timeline')} aria-label={t('Close timeline')}><X size={13} /></button>
         </div>
         <div className="timeline-actions">
-          <button className="icon-button compact timeline-transport" onClick={onPlay} disabled={state.playing} title={withShortcut(t('Play'), 'timelinePlay')} aria-label={t('Play')}>
+          <button
+            className="icon-button compact timeline-transport"
+            onClick={onPlay}
+            disabled={state.playing}
+            title={withMidiTitle('play-pause', withShortcut(t('Play'), 'timelinePlay'))}
+            aria-label={t('Play')}
+            onContextMenu={event => { event.preventDefault(); onMidiLearnTransport('play-pause'); }}
+          >
             <Play size={13} fill="currentColor" />
           </button>
-          <button className="icon-button compact timeline-transport" onClick={onPause} disabled={!state.playing} title={withShortcut(t('Pause'), 'timelinePlay')} aria-label={t('Pause')}>
+          <button
+            className="icon-button compact timeline-transport"
+            onClick={onPause}
+            disabled={!state.playing}
+            title={withMidiTitle('play-pause', withShortcut(t('Pause'), 'timelinePlay'))}
+            aria-label={t('Pause')}
+            onContextMenu={event => { event.preventDefault(); onMidiLearnTransport('play-pause'); }}
+          >
             <Pause size={13} fill="currentColor" />
           </button>
-          <button className="icon-button compact timeline-transport" onClick={onStop} disabled={!state.playing && currentPlayhead() <= 0} title={t('Stop')} aria-label={t('Stop')}>
+          <button
+            className="icon-button compact timeline-transport"
+            onClick={onStop}
+            disabled={!state.playing && currentPlayhead() <= 0}
+            title={withMidiTitle('stop', t('Stop'))}
+            aria-label={t('Stop')}
+            onContextMenu={event => { event.preventDefault(); onMidiLearnTransport('stop'); }}
+          >
             <Square size={12} fill="currentColor" />
           </button>
           <label className="timeline-tempo">
@@ -1192,12 +1223,20 @@ function TimelinePanel({
             className={`icon-button compact timeline-record-button ${state.recording ? 'recording' : ''}`}
             aria-pressed={state.recording === true}
             aria-label={state.recording ? t('Stop record') : t('Record')}
-            title={state.recording ? t('Stop record') : t('Record')}
+            title={withMidiTitle('record', state.recording ? t('Stop record') : t('Record'))}
             onClick={onToggleRecord}
+            onContextMenu={event => { event.preventDefault(); onMidiLearnTransport('record'); }}
           >
             <Circle size={12} fill="currentColor" />
           </button>
-          <button className={`tool-button ${loopActive ? 'active' : ''}`} onClick={() => loopActive ? onSetLoop(null, null) : onSetLoop(0, maxEnd)}>{t('Loop')}</button>
+          <button
+            className={`tool-button ${loopActive ? 'active' : ''}`}
+            onClick={() => loopActive ? onSetLoop(null, null) : onSetLoop(0, maxEnd)}
+            title={withMidiTitle('loop', t('Loop'))}
+            onContextMenu={event => { event.preventDefault(); onMidiLearnTransport('loop'); }}
+          >
+            {t('Loop')}
+          </button>
           <select className="timeline-snap" value={snap} onChange={event => setSnap(event.target.value)} aria-label={t('Snap')}>
             <option value="off">{t('Snap off')}</option>
             <option value="0.1">{t('Snap 0.1s')}</option>

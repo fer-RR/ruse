@@ -1483,4 +1483,10 @@ export const zhCN: Record<string, string> = {
   "Ear": "耳",
   "Use these thresholds": "使用这些阈值",
   "Zoom": "缩放",
+  "MIDI transport": "MIDI 传输",
+  "MCU preset": "MCU 预设",
+  "Transport bindings are global.": "传输绑定是全局设置。",
+  "Rewind to start": "回到开头",
+  "Forward 5 seconds": "前进 5 秒",
+  "Routing start / stop": "启动 / 停止路由",
 };

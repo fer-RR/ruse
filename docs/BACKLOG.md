@@ -2,6 +2,19 @@
 
 Keep this short. Nothing is started unless noted.
 
+## MIDI transport control — 2026-12-06
+
+- [x] Add global MIDI bindings for timeline play/pause, stop, record,
+  rewind, forward, loop, metronome and routing start/stop.
+- [x] Add an **MCU preset** for channel 1 notes 91–95 and 86 (rewind, forward,
+  stop, play, record, loop).
+- [x] Consume transport notes before MIDI recording and VST3 routing so MCU
+  buttons do not play notes on an instrument.
+- [x] Add right-click MIDI learn on the timeline Play/Pause, Stop, Record and
+  Loop buttons without permanent toolbar badges.
+- [ ] Add multi-device MIDI input so an MCU and a keyboard can be open at once.
+- [ ] Add MIDI output/LED feedback for MCU button lights and motorized faders.
+
 ## Audiogram photo import — 2026-12-05
 
 - [x] Add a pure Web UI **Import audiogram photo** flow to the hearing

@@ -11,6 +11,14 @@ public sealed class MixerGroupSettings
     public bool Solo { get; set; }
 }
 
+public sealed class MidiActionBinding
+{
+    public string Action { get; set; } = "";
+    public string Kind { get; set; } = "note";
+    public int Channel { get; set; }
+    public int Number { get; set; }
+}
+
 /// <summary>User settings stored in %APPDATA%\Ruse\settings.json.</summary>
 public sealed class AppSettings
 {
@@ -102,6 +110,9 @@ public sealed class AppSettings
 
     /// <summary>Selected MIDI input device name.</summary>
     public string MidiInputDevice { get; set; } = "";
+
+    /// <summary>Global MIDI bindings for timeline and routing transport actions.</summary>
+    public List<MidiActionBinding> MidiActionBindings { get; set; } = new();
 
     /// <summary>Run VST3 plugins in a child process so a plugin crash cannot close Ruse.</summary>
     public bool IsolateVst3 { get; set; } = true;

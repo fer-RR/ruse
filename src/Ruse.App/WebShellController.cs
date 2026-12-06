@@ -588,6 +588,9 @@ internal sealed partial class WebShellController : IDisposable
             case "midi-unbind": ClearMidiBinding(String(message, "id"), (int)Number(message, "processor"), (int)Number(message, "parameter")); break;
             case "midi-learn-node": StartNodeMidiLearn(String(message, "id"), String(message, "target")); break;
             case "midi-unbind-node": ClearNodeMidiBinding(String(message, "id"), String(message, "target")); break;
+            case "midi-learn-transport": StartTransportMidiLearn(String(message, "action")); break;
+            case "midi-unbind-transport": ClearTransportMidiBinding(String(message, "action")); break;
+            case "midi-transport-preset": ApplyMcuTransportPreset(); break;
             case "midi-refresh": _ = RefreshMidiDevicesAsync(); break;
             case "param": SetParameter(message); break;
             case "effect-enabled": SetEffectEnabled(String(message, "id"), Bool(message, "value")); break;
@@ -1266,6 +1269,18 @@ internal sealed partial class WebShellController : IDisposable
             MidiOpen = _midi.IsOpen,
             MidiError = _midi.LastError,
             MidiInputs = _midi.Devices.Select(device => new MidiInputDto { Name = device.Name }).ToList(),
+            MidiTransportActions = MidiTransportActions.All.Select(action =>
+            {
+                var binding = _settings.MidiActionBindings.FirstOrDefault(item =>
+                    string.Equals(item.Action, action, StringComparison.Ordinal));
+                return new MidiTransportActionDto
+                {
+                    Action = action,
+                    Binding = binding == null ? "" : MidiBindingText(binding.Kind, binding.Channel, binding.Number),
+                    Learning = string.Equals(
+                        Volatile.Read(ref _midiTransportLearnAction), action, StringComparison.Ordinal),
+                };
+            }).ToList(),
             GpuAvailable = ModelRuntime.GpuAvailable,
             GpuDeviceName = ModelRuntime.GpuDeviceName,
             GpuStatusError = ModelRuntime.GpuStatusError,

@@ -611,6 +611,12 @@ export interface StemDownload {
   message: string;
 }
 
+export interface MidiTransportActionInfo {
+  action: string;
+  binding: string;
+  learning: boolean;
+}
+
 export interface SettingsModel {
   autoLoadSession: boolean;
   followPlayingApps: boolean;
@@ -670,6 +676,7 @@ export interface SettingsModel {
   midiOpen?: boolean;
   midiError?: string;
   midiInputs?: Array<{ name: string }>;
+  midiTransportActions?: MidiTransportActionInfo[];
   gpuAvailable?: boolean;
   gpuDeviceName?: string;
   gpuStatusError?: string;

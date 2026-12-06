@@ -1483,4 +1483,10 @@ export const ptBR: Record<string, string> = {
   "Ear": "Orelha",
   "Use these thresholds": "Usar estes limiares",
   "Zoom": "Zoom",
+  "MIDI transport": "Transporte MIDI",
+  "MCU preset": "Predefinição MCU",
+  "Transport bindings are global.": "As atribuições de transporte são globais.",
+  "Rewind to start": "Rebobinar para o início",
+  "Forward 5 seconds": "Avançar 5 segundos",
+  "Routing start / stop": "Iniciar / parar roteamento",
 };

@@ -86,6 +86,27 @@ internal sealed partial class WebShellController
         _midiLearnTarget = null;
         RemoveEntryInternal(nodeMidiSource.Id);
         run.Check("MIDI node gain and mute", nodeGainBound && nodeMuteBound);
+
+        var originalActionMatches = _midiActionMatches;
+        _midiActionMatches = new[]
+        {
+            new MidiActionMatch(MidiTransportActions.PlayPause, 0, MidiInputKind.Note, 94),
+        };
+        bool actionMatchOk =
+            TryFindMidiAction(new MidiInputEvent(0, MidiInputKind.Note, 94, 127), out var matchedAction) &&
+            matchedAction.Action == MidiTransportActions.PlayPause &&
+            !TryFindMidiAction(new MidiInputEvent(0, MidiInputKind.Note, 93, 127), out _) &&
+            !TryFindMidiAction(new MidiInputEvent(1, MidiInputKind.Note, 94, 127), out _);
+        _midiActionMatches = originalActionMatches;
+        bool mcuNotesOk =
+            McuTransportNotes.Length == 6 &&
+            McuTransportNotes.Any(item => item.Note == 91 && item.Action == MidiTransportActions.Rewind) &&
+            McuTransportNotes.Any(item => item.Note == 92 && item.Action == MidiTransportActions.Forward) &&
+            McuTransportNotes.Any(item => item.Note == 93 && item.Action == MidiTransportActions.Stop) &&
+            McuTransportNotes.Any(item => item.Note == 94 && item.Action == MidiTransportActions.PlayPause) &&
+            McuTransportNotes.Any(item => item.Note == 95 && item.Action == MidiTransportActions.Record) &&
+            McuTransportNotes.Any(item => item.Note == 86 && item.Action == MidiTransportActions.Loop);
+        run.Check("MIDI transport actions", actionMatchOk && mcuNotesOk);
     
         bool channelFilterOk =
             MidiRouting.AcceptsChannel(-1, 0) &&
