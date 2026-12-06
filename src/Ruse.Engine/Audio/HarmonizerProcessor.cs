@@ -33,8 +33,8 @@ public sealed class HarmonizerProcessor : IAudioProcessor, IParameterizedProcess
         [0, 2, 3, 5, 7, 8, 11],
     ];
 
-    private readonly PitchShiftEffect _voice1;
-    private readonly PitchShiftEffect _voice2;
+    private PitchShiftEffect _voice1;
+    private PitchShiftEffect _voice2;
     private readonly Stretch _stretch1;
     private readonly Stretch _stretch2;
     private readonly int _stretchLatency;
@@ -94,8 +94,7 @@ public sealed class HarmonizerProcessor : IAudioProcessor, IParameterizedProcess
                 if (_quality < 2.5f)
                 {
                     int fftSize = _quality < 0.5f ? 1024 : _quality < 1.5f ? 2048 : 512;
-                    _voice1.FftSize = fftSize;
-                    _voice2.FftSize = fftSize;
+                    SwapVoices(fftSize);
                 }
             }),
             Parameter("Formant", -12f, 12f, 0f, "st", () => _formant, v => _formant = Math.Clamp(v, -12f, 12f)),
@@ -264,16 +263,25 @@ public sealed class HarmonizerProcessor : IAudioProcessor, IParameterizedProcess
         _stretch2.Dispose();
     }
 
-    private static PitchShiftEffect CreateVoice()
+    private static PitchShiftEffect CreateVoice(int fftSize = 1024)
     {
         var voice = new PitchShiftEffect
         {
-            FftSize = 1024,
+            FftSize = fftSize,
             Oversampling = 2,
         };
         voice.Configure(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
         voice.Mix = 1f;
         return voice;
+    }
+
+    private void SwapVoices(int fftSize)
+    {
+        // PitchShiftEffect allocates its FFT buffers for the configured size;
+        // changing FftSize in place leaves stale buffers and the next Process
+        // throws. Swap in fresh instances instead.
+        _voice1 = CreateVoice(fftSize);
+        _voice2 = CreateVoice(fftSize);
     }
 
     private static Stretch CreateStretch()

@@ -731,7 +731,7 @@ public static partial class LatencySelfTest
             hotPeak = Math.Max(hotPeak, MathF.Abs(block[i]));
         }
 
-        bool contained = hotPeak < 1f && hotPeak > 0.9f && guard.Engaged;
+        bool contained = hotPeak < 1f && hotPeak > 0.8f && guard.Engaged;
 
         Array.Fill(block, 0.5f);
         for (int i = 0; i < 400; i++)

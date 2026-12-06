@@ -15,6 +15,7 @@ public sealed class ProcessLoopbackCapture : IDisposable
     private const uint AudclntStreamflagEventCallback = 0x00040000;
     private const uint AudclntStreamflagAutoConvertPcm = 0x80000000;
     private const uint AudclntBufferflagsSilent = 0x2;
+    private const uint AudclntBufferflagsDataDiscontinuity = 0x1;
 
     private readonly AutoResetEvent _stopEvent = new(false);
     private Thread? _thread;
@@ -333,7 +334,10 @@ public sealed class ProcessLoopbackCapture : IDisposable
                         Marshal.Copy(IntPtr.Add(data, offset), buffer, 0, length);
                     }
 
-                    _packetArgs.Set(buffer, length);
+                    _packetArgs.Set(
+                        buffer,
+                        length,
+                        (flags & AudclntBufferflagsDataDiscontinuity) != 0);
                     DataAvailable?.Invoke(this, _packetArgs);
                 }
             }

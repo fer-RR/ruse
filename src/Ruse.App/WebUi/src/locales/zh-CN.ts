@@ -1495,4 +1495,7 @@ export const zhCN: Record<string, string> = {
   "Same as device": "与设备相同",
   "Transport input is open.": "传输输入已打开。",
   "Transport input is not open.": "传输输入未打开。",
+  "Input latency": "输入延迟",
+  "Estimated round trip": "预计往返延迟",
+  "Estimated round trip adds input capture, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "预计往返延迟包含输入采集、渲染队列、输出缓冲和端点周期，不包含效果延迟及设备或硬件时间。",
 };

@@ -1495,4 +1495,7 @@ export const de: Record<string, string> = {
   "Same as device": "Wie Gerät",
   "Transport input is open.": "Transport-Eingang ist geöffnet.",
   "Transport input is not open.": "Transport-Eingang ist nicht geöffnet.",
+  "Input latency": "Eingangslatenz",
+  "Estimated round trip": "Geschätzte Roundtrip-Latenz",
+  "Estimated round trip adds input capture, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "Die geschätzte Roundtrip-Latenz summiert Eingangserfassung, Render-Warteschlange, Ausgangspuffer und Endpunkt-Periode. Effektlatenz sowie Geräte- oder Hardware-Zeit sind nicht enthalten.",
 };

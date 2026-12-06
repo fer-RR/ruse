@@ -490,6 +490,8 @@ export interface DiagnosticInfo {
   outputCount: number;
   outputsRunning: number;
   worstLatencyMs: number;
+  inputLatencyMs: number;
+  roundTripLatencyMs: number;
   engineBlockMs: number;
   captureBufferMs: number;
   outputTargetMs: number;

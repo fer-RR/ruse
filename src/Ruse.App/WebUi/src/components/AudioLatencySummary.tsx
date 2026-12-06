@@ -1,4 +1,4 @@
-import { useI18n } from '../i18n';
+﻿import { useI18n } from '../i18n';
 import { useGlobalTelemetry } from '../telemetry';
 import type { SettingsModel } from '../types';
 
@@ -33,9 +33,7 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
   const configuredCapture = settings.captureBufferMode === 'manual'
     ? `${settings.captureBufferMs ?? 20} ms`
     : t('Automatic');
-  const liveTotal = liveAudio
-    ? liveAudio.captureBufferMs + liveAudio.engineQueueMs + liveAudio.outputTargetMs + liveAudio.endpointLatencyMs
-    : 0;
+  const liveTotal = liveAudio ? liveAudio.roundTripLatencyMs : 0;
 
   return (
     <>
@@ -45,7 +43,8 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
         <div><dt>{t('Render queue')}</dt><dd>{liveAudio ? `${liveAudio.engineQueueMs.toFixed(1)} ms` : configuredQueue}</dd></div>
         <div><dt>{t('Output buffer target')}</dt><dd>{liveAudio ? (liveAudio.outputDirect ? t('Bypassed (direct callback)') : `${liveAudio.outputTargetMs.toFixed(1)} ms`) : configuredBuffer}</dd></div>
         <div><dt>{t('Endpoint latency')}</dt><dd>{liveAudio ? (liveAudio.endpointLatencyMs > 0 ? `${liveAudio.endpointLatencyMs.toFixed(1)} ms` : t('Not reported by driver')) : t('No live value')}</dd></div>
-        <div><dt>{t('Estimated internal latency')}</dt><dd>{liveAudio ? `${liveTotal.toFixed(1)} ms` : t('No live value')}</dd></div>
+        <div><dt>{t('Input latency')}</dt><dd>{liveAudio ? `${liveAudio.inputLatencyMs.toFixed(1)} ms` : configuredCapture}</dd></div>
+        <div><dt>{t('Estimated round trip')}</dt><dd>{liveAudio ? `${liveTotal.toFixed(1)} ms` : t('No live value')}</dd></div>
       </dl>
       <p className="settings-note settings-note-stack">
         {liveAudio
@@ -53,8 +52,9 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
           : t('Routing is stopped. Showing configured values; start routing to see measured values.')}
       </p>
       <p className="settings-note">
-        {t('Estimated internal latency adds the capture buffer, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.')}
+        {t('Estimated round trip adds input capture, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.')}
       </p>
     </>
   );
 }
+

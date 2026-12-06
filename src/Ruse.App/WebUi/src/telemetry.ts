@@ -134,6 +134,8 @@ function sameDiagnostics(a?: DiagnosticInfo | null, b?: DiagnosticInfo | null): 
     a.outputCount === b.outputCount &&
     a.outputsRunning === b.outputsRunning &&
     a.worstLatencyMs === b.worstLatencyMs &&
+    a.inputLatencyMs === b.inputLatencyMs &&
+    a.roundTripLatencyMs === b.roundTripLatencyMs &&
     a.engineBlockMs === b.engineBlockMs &&
     a.captureBufferMs === b.captureBufferMs &&
     a.outputTargetMs === b.outputTargetMs &&

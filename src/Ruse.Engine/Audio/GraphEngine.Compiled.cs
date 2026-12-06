@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Numerics;
 using Ruse.App.Diagnostics;
 
@@ -361,15 +361,12 @@ internal sealed partial class GraphEngine : IDisposable
             foreach (var modifier in order)
             {
                 var node = new NodeState(modifier, _blockFrames, _scratchTemp, _scratchSidechain, _scratchDry, _scratchInput);
-                int maxUserDelayFrames = 0;
-                int maxUserDelayCapacity = ModifierNode.MixerMaxDelayMs * SampleRate / 1000;
                 foreach (var source in modifier.Inputs)
                 {
                     modifier.MixerSourceInputs.TryGetValue(source, out var settings);
                     int userDelayFrames = UserDelayFrames(settings?.DelayMs ?? 0f);
-                    maxUserDelayFrames = Math.Max(maxUserDelayFrames, userDelayFrames);
-                    var userDelay = modifier.IsMixer
-                        ? new VariableDelayLine(maxUserDelayCapacity, Channels)
+                    var userDelay = modifier.IsMixer && userDelayFrames > 0
+                        ? new VariableDelayLine(Math.Max(1, userDelayFrames + 1), Channels)
                         : null;
                     userDelay?.SetDelayFrames(userDelayFrames);
                     node.Inputs.Add(new NodeInput
@@ -393,9 +390,8 @@ internal sealed partial class GraphEngine : IDisposable
                     {
                         modifier.MixerModifierInputs.TryGetValue(upstream, out var settings);
                         int userDelayFrames = UserDelayFrames(settings?.DelayMs ?? 0f);
-                        maxUserDelayFrames = Math.Max(maxUserDelayFrames, userDelayFrames);
-                        var userDelay = modifier.IsMixer
-                            ? new VariableDelayLine(maxUserDelayCapacity, Channels)
+                            var userDelay = modifier.IsMixer && userDelayFrames > 0
+                            ? new VariableDelayLine(Math.Max(1, userDelayFrames + 1), Channels)
                             : null;
                         userDelay?.SetDelayFrames(userDelayFrames);
                         node.Inputs.Add(new NodeInput
@@ -414,9 +410,12 @@ internal sealed partial class GraphEngine : IDisposable
                 }
 
                 int maxInputLatency = 0;
+                int maxInputWithUserDelay = 0;
                 foreach (var input in node.Inputs)
                 {
                     maxInputLatency = Math.Max(maxInputLatency, input.Latency);
+                    maxInputWithUserDelay = Math.Max(
+                        maxInputWithUserDelay, input.Latency + input.UserDelayFrames);
                 }
 
                 foreach (var input in node.Inputs)
@@ -513,7 +512,7 @@ internal sealed partial class GraphEngine : IDisposable
 
                 node.ChainLatency = chainLatency;
                 node.BypassDelay = chainLatency > 0 ? new DelayLine(chainLatency, Channels) : null;
-                node.Latency = maxInputLatency + maxUserDelayFrames + chainLatency;
+                node.Latency = maxInputWithUserDelay + chainLatency;
                 nodeStates[modifier] = node;
                 Nodes.Add(node);
 
@@ -832,3 +831,4 @@ internal sealed partial class GraphEngine : IDisposable
         }
     }
 }
+

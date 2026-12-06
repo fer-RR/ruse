@@ -1495,4 +1495,7 @@ export const ptBR: Record<string, string> = {
   "Same as device": "Igual ao dispositivo",
   "Transport input is open.": "A entrada de transporte está aberta.",
   "Transport input is not open.": "A entrada de transporte não está aberta.",
+  "Input latency": "Latência de entrada",
+  "Estimated round trip": "Latência de ida e volta estimada",
+  "Estimated round trip adds input capture, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "A latência de ida e volta estimada soma a captura de entrada, a fila de renderização, o buffer de saída e o período do endpoint. Não inclui a latência de efeitos nem o tempo do dispositivo ou hardware.",
 };

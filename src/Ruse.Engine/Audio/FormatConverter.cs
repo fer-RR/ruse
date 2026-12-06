@@ -295,6 +295,15 @@ public sealed class FormatConverter
             left += frame[6] * 0.5f;
             right += frame[7] * 0.5f;
         }
+
+        if (_srcChannels > 2)
+        {
+            // Standard -3 dB downmix headroom. The coefficient sum can still
+            // exceed full scale when every surround channel peaks together;
+            // the output stage's true-peak guard handles that residual.
+            left *= Surround;
+            right *= Surround;
+        }
     }
 
     private static float[] GetCoefficients(double cutoff)

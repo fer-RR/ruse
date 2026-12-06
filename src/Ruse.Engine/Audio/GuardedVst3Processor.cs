@@ -142,8 +142,16 @@ internal sealed class GuardedVst3Processor : IVst3Processor
                     samples[readySamples..validSamples].Clear();
                 }
             }
+            else
+            {
+                samples[..validSamples].Clear();
+            }
 
             ReturnSlot(ready);
+        }
+        else
+        {
+            samples[..validSamples].Clear();
         }
 
         if (pending == null)

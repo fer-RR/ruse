@@ -344,7 +344,12 @@ public sealed partial class OutputNode : IDisposable
                     _ownsInstances &&
                     Interlocked.Exchange(ref _disposed, 1) == 0)
                 {
-                    DisposeInstances(Instances);
+                    // The last lease is normally released on a render thread.
+                    // Disposing a reverb/pitch shifter there can free buffers
+                    // or call native code; hand teardown to the pool.
+                    ThreadPool.QueueUserWorkItem(
+                        static state => DisposeInstances((IAudioProcessor[])state!),
+                        Instances);
                 }
             }
 

@@ -328,6 +328,10 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
                 _delayPosition = 0;
             }
         }
+
+        _rmsPower = DenormalMath.Flush(_rmsPower);
+        _highPassOutputLeft = DenormalMath.Flush(_highPassOutputLeft);
+        _highPassOutputRight = DenormalMath.Flush(_highPassOutputRight);
     }
 
     public void Reset()

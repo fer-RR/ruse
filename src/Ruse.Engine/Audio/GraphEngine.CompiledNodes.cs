@@ -24,10 +24,13 @@ internal sealed partial class GraphEngine : IDisposable
                 _source = source;
                 _subscription = source.Subscribe();
                 _block = new float[Math.Max(1, blockFrames) * Channels];
+                InputLatency = (int)Math.Round(
+                    source.ResamplerLatencyMs * SampleRate / 1000.0);
                 RefreshGroup();
             }
 
             public SourceNode Source => _source;
+            public int InputLatency { get; }
             public float[] Block => _block;
             public float GroupGain { get; private set; } = 1f;
             public bool GroupMuted { get; private set; }
@@ -125,7 +128,8 @@ internal sealed partial class GraphEngine : IDisposable
             public volatile float AppliedGain = float.NaN;
             public volatile float AppliedPan = float.NaN;
 
-            public int Latency => Source != null ? 0 : Upstream?.Latency ?? 0;
+            public int Latency => Source?.InputLatency ?? Upstream?.Latency ?? 0;
+            public int UserDelayFrames => MixerDelay?.DelayFrames ?? 0;
         }
 
         public sealed class NodeState

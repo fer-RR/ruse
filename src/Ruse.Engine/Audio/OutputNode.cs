@@ -105,6 +105,7 @@ public sealed partial class OutputNode : IDisposable
     private int _nativeSampleRate;
     private int _nativeChannels;
     private int _outputSampleRate = 48000;
+    private volatile bool _endpointResampling;
     private int _recorderSampleRate = 48000;
     private FormatConverter? _recorderConverter;
     private readonly List<float> _recorderConverted = new(16384);
@@ -574,7 +575,8 @@ public sealed partial class OutputNode : IDisposable
     public int EndpointSampleRate => _outputSampleRate > 0 ? _outputSampleRate : 48000;
 
     /// <summary>True when the 48 kHz graph is being converted for the endpoint.</summary>
-    public bool IsEndpointResampling => !IsNativePassthrough && EndpointSampleRate != AudioEngineConfig.SampleRate;
+    public bool IsEndpointResampling =>
+        !IsNativePassthrough && !IsFileRecorder && _endpointResampling;
 
     private void OnPlaybackStopped(object? sender, StoppedEventArgs e)
     {

@@ -33,6 +33,8 @@ public sealed class MidiInputManager : IDisposable
     private MidiIn? _input;
     private Timer? _testTimer;
     private int _testTick;
+    private long _driverClockOffset;
+    private int _driverClockSet;
     private MidiDeviceInfo[] _devices = Array.Empty<MidiDeviceInfo>();
     private string? _deviceError;
     private string? _openError;
@@ -148,6 +150,8 @@ public sealed class MidiInputManager : IDisposable
     private void OpenCore(string deviceName)
     {
         CloseCore();
+        Volatile.Write(ref _driverClockSet, 0);
+        Volatile.Write(ref _driverClockOffset, 0);
         if (string.IsNullOrWhiteSpace(deviceName))
         {
             return;
@@ -285,12 +289,30 @@ public sealed class MidiInputManager : IDisposable
         {
             try
             {
-                MessageReceived?.Invoke(value with { TimestampMs = Environment.TickCount64 });
+                MessageReceived?.Invoke(value with { TimestampMs = MessageTimestamp(e) });
             }
             catch
             {
             }
         }
+    }
+
+    private long MessageTimestamp(MidiInMessageEventArgs e)
+    {
+        long arrival = Environment.TickCount64;
+        double driverMs = e.Timestamp.TotalMilliseconds;
+        if (driverMs <= 0)
+        {
+            return arrival;
+        }
+
+        if (Volatile.Read(ref _driverClockSet) == 0)
+        {
+            Volatile.Write(ref _driverClockOffset, arrival - (long)driverMs);
+            Volatile.Write(ref _driverClockSet, 1);
+        }
+
+        return Volatile.Read(ref _driverClockOffset) + (long)driverMs;
     }
 
     /// <summary>

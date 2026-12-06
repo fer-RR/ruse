@@ -206,14 +206,15 @@ public sealed partial class SourceNode : IDisposable
 
     /// <summary>Small lead used by software generators and the live capture jitter buffer.</summary>
     public double PrebufferMs => Kind is SourceKind.Tone or SourceKind.Synth or SourceKind.File or SourceKind.Tts
-        ? 30.0
+        ? AudioEngineConfig.GeneratorPrebufferMs
         : CaptureBufferMs > 0 ? CaptureBufferMs : 0.0;
 
     public double CaptureLatencyMs => Kind switch
     {
-        SourceKind.Device => (_capture as DeviceCapture)?.LatencyMilliseconds ?? 10.0,
-        SourceKind.Application or SourceKind.SystemLoopback => 10.0,
-        SourceKind.Network => NetworkPcm.DefaultBufferMs,
+        SourceKind.Device => ((_capture as DeviceCapture)?.LatencyMilliseconds ?? 10.0) +
+                             CaptureBufferMs,
+        SourceKind.Application or SourceKind.SystemLoopback => 10.0 + CaptureBufferMs,
+        SourceKind.Network => NetworkPcm.DefaultBufferMs + CaptureBufferMs,
         SourceKind.Tone or SourceKind.Synth or SourceKind.File or SourceKind.Tts => PrebufferMs,
         _ => 0.0,
     };

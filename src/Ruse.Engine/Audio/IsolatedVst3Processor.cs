@@ -406,6 +406,20 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             return;
         }
 
+        if (_offlineMode)
+        {
+            // Offline rendering runs faster than the parameter flush thread.
+            // Send each value synchronously so the envelope is not coalesced
+            // away before the next ProcessOffline call.
+            SendControl(new Vst3HostRequest
+            {
+                Command = "set",
+                Name = name,
+                Value = value,
+            }, timeoutMs: 5000);
+            return;
+        }
+
         _queuedParameters[name] = value;
         if (Interlocked.Exchange(ref _parameterFlushScheduled, 1) == 0)
         {
@@ -551,8 +565,19 @@ public sealed class IsolatedVst3Processor : IVst3Processor
                     samples[(readyFrames * Channels)..validSamples].Clear();
                 }
             }
+            else
+            {
+                samples[..validSamples].Clear();
+            }
 
             ReturnAudioSlot(ready);
+        }
+        else
+        {
+            // The handoff is a fixed one-block delay. If the worker missed
+            // this block, emit silence instead of the unprocessed dry signal
+            // so the plugin's reported latency stays true.
+            samples[..validSamples].Clear();
         }
 
         AudioSlot? pending = RentAudioSlot();
@@ -1175,8 +1200,13 @@ public sealed class IsolatedVst3Processor : IVst3Processor
 
         }
 
-        _sharedAudio?.Dispose();
-        _sharedAudio = null;
+        // Never free the shared-memory view while the audio worker is inside
+        // shared.Process; that is an unmanaged use-after-free.
+        lock (_audioLock)
+        {
+            _sharedAudio?.Dispose();
+            _sharedAudio = null;
+        }
 
         ScheduleRestart();
     }

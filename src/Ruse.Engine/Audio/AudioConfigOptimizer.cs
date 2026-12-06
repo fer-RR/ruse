@@ -24,18 +24,25 @@ public static class AudioConfigOptimizer
         long Underruns,
         long ShortReadFrames,
         long SkippedFrames,
+        long EndpointStarvedFrames,
+        long EndpointStarvedReads,
+        long EndpointDroppedFrames,
         bool Running)
     {
         public bool Clean => Running &&
                              Underruns == 0 &&
                              ShortReadFrames == 0 &&
-                             SkippedFrames == 0;
+                             SkippedFrames == 0 &&
+                             EndpointStarvedFrames == 0 &&
+                             EndpointStarvedReads == 0 &&
+                             EndpointDroppedFrames == 0;
     }
 
     public sealed record Result(Trial Winner, IReadOnlyList<Trial> Trials);
 
     public static IReadOnlyList<Candidate> Candidates { get; } = new[]
     {
+        new Candidate("2.5 ms / low", 2.5, "low", 0, 2.5, true),
         new Candidate("5 ms / low", 5.0, "low", 0, 5.0, true),
         new Candidate("5 ms / manual 3 ms", 5.0, "manual", 3, 5.0, false),
         new Candidate("5 ms / balanced", 5.0, "balanced", 0, 5.0, true),
@@ -65,7 +72,7 @@ public static class AudioConfigOptimizer
             progress?.Invoke((double)(i + 1) / Candidates.Count,
                 trial.Clean
                     ? $"{candidate.Label}: clean, {trial.MaxLatencyMs:0.0} ms."
-                    : $"{candidate.Label}: {trial.Underruns} underrun(s), {trial.ShortReadFrames} short-read frame(s).");
+                    : $"{candidate.Label}: {trial.Underruns} underrun(s), {trial.ShortReadFrames} short-read frame(s), {trial.EndpointStarvedReads} starved read(s).");
         }
 
         Trial winner = trials
@@ -74,7 +81,9 @@ public static class AudioConfigOptimizer
             .ThenBy(trial => trial.Candidate.BlockMs)
             .FirstOrDefault()
             ?? trials
-                .OrderBy(trial => trial.Underruns + trial.ShortReadFrames + trial.SkippedFrames)
+                .OrderBy(trial => trial.Underruns + trial.ShortReadFrames + trial.SkippedFrames +
+                                  trial.EndpointStarvedFrames + trial.EndpointStarvedReads +
+                                  trial.EndpointDroppedFrames)
                 .ThenBy(trial => trial.MaxLatencyMs)
                 .First();
 
@@ -105,6 +114,9 @@ public static class AudioConfigOptimizer
             long baselineUnderruns = output.Underruns;
             long baselineShortReads = output.ShortReadFrames;
             long baselineSkipped = source.SkippedFrames;
+            long baselineEndpointStarved = output.EndpointStarvedFrames;
+            long baselineEndpointReads = output.EndpointStarvedReads;
+            long baselineEndpointDropped = output.EndpointDroppedFrames;
             double maxLatency = 0;
             double lastLatency = 0;
             for (int sample = 0; sample < 10; sample++)
@@ -124,6 +136,9 @@ public static class AudioConfigOptimizer
                 output.Underruns - baselineUnderruns,
                 output.ShortReadFrames - baselineShortReads,
                 source.SkippedFrames - baselineSkipped,
+                output.EndpointStarvedFrames - baselineEndpointStarved,
+                output.EndpointStarvedReads - baselineEndpointReads,
+                output.EndpointDroppedFrames - baselineEndpointDropped,
                 output.IsRunning);
         }
         finally
@@ -148,6 +163,8 @@ public static class AudioConfigOptimizer
         AudioEngineConfig.Configure(blockFrames, cushionFrames, periods, candidate.OutputBufferManualMs);
         AudioEngineConfig.ElasticRing = candidate.ElasticRing;
         OutputNode.AggressiveCushion = candidate.OutputBufferMode == "low";
+        OutputNode.DirectGraphOutput = candidate.BlockMs <= 2.5;
+        OutputNode.ClipGuardLookaheadFrames = candidate.BlockMs <= 2.5 ? 16 : 64;
     }
 }
 

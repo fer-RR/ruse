@@ -685,9 +685,12 @@ public sealed class Vst3Processor : IVst3Processor
 
         try
         {
-            CloseEditor();
-            _wrapper?.Dispose();
-            _wrapper = null;
+            lock (_audioLock)
+            {
+                CloseEditor();
+                _wrapper?.Dispose();
+                _wrapper = null;
+            }
         }
         finally
         {

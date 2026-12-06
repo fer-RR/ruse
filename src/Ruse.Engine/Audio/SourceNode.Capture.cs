@@ -513,18 +513,33 @@ public sealed partial class SourceNode : IDisposable
     {
         if (!MeasureAllocations)
         {
-            Decode(sender, e);
+            DecodeSafely(sender, e);
             return;
         }
 
         long allocBefore = GC.GetAllocatedBytesForCurrentThread();
         try
         {
-            Decode(sender, e);
+            DecodeSafely(sender, e);
         }
         finally
         {
             CaptureAllocatedBytes += GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+        }
+    }
+
+    private void DecodeSafely(object? sender, AudioPacketEventArgs e)
+    {
+        try
+        {
+            Decode(sender, e);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A malformed/oversized packet or a transient format change must
+            // not kill the capture thread. Report once and drop this packet.
+            AudioFaultLog.ReportWarning(
+                "A capture packet could not be decoded; the packet was dropped.");
         }
     }
 

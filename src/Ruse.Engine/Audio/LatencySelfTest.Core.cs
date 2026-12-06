@@ -228,8 +228,8 @@ public static partial class LatencySelfTest
             input[5] = -0.25f; // BR
             var output = new List<float>();
             conv.Convert(input, output);
-            float expectedLeft = 0.5f + 0.5f * 0.70710678f + 0.25f * 0.70710678f;
-            float expectedRight = -0.5f + 0.5f * 0.70710678f - 0.25f * 0.70710678f;
+            float expectedLeft = (0.5f + 0.5f * 0.70710678f + 0.25f * 0.70710678f) * 0.70710678f;
+            float expectedRight = (-0.5f + 0.5f * 0.70710678f - 0.25f * 0.70710678f) * 0.70710678f;
             if (output.Count != 2 ||
                 Math.Abs(output[0] - expectedLeft) > 1e-4f ||
                 Math.Abs(output[1] - expectedRight) > 1e-4f)
@@ -244,8 +244,8 @@ public static partial class LatencySelfTest
             var input = new float[] { 0.5f, -0.5f, 0.25f, -0.25f };
             var output = new List<float>();
             conv.Convert(input, output);
-            float expectedLeft = 0.5f + 0.25f * 0.70710678f;
-            float expectedRight = -0.5f - 0.25f * 0.70710678f;
+            float expectedLeft = (0.5f + 0.25f * 0.70710678f) * 0.70710678f;
+            float expectedRight = (-0.5f - 0.25f * 0.70710678f) * 0.70710678f;
             if (output.Count != 2 ||
                 Math.Abs(output[0] - expectedLeft) > 1e-4f ||
                 Math.Abs(output[1] - expectedRight) > 1e-4f)

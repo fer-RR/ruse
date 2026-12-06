@@ -1,4 +1,4 @@
-namespace Ruse.App.Audio;
+﻿namespace Ruse.App.Audio;
 
 public sealed partial class TimelineService : IDisposable
 {
@@ -75,6 +75,10 @@ public sealed partial class TimelineService : IDisposable
         state.LastStartSample = clip.StartSample;
         state.LastSourceOffset = clip.SourceOffsetSamples;
         state.LastAudioLength = clip.Audio.Length;
+        if (float.IsNaN(state.CurrentGain))
+        {
+            state.CurrentGain = clip.Gain * trackGain;
+        }
 
         double loopStart = Math.Clamp(clip.SourceOffsetSamples, 0, audioFrames - 1);
         double loopLength = Math.Max(1, audioFrames - loopStart);
@@ -143,7 +147,9 @@ public sealed partial class TimelineService : IDisposable
                 state.SourceCursor = cursor + 1;
             }
 
-            float gain = clip.Gain * trackGain;
+            state.CurrentGain += ((clip.Gain * trackGain) - state.CurrentGain) *
+                ParameterSmoothing.FastAlpha;
+            float gain = state.CurrentGain;
             if (fadeIn > 0 && localFrame < fadeIn)
             {
                 gain *= localFrame / (float)fadeIn;
@@ -213,6 +219,10 @@ public sealed partial class TimelineService : IDisposable
         state.LastStartSample = clip.StartSample;
         state.LastSourceOffset = clip.SourceOffsetSamples;
         state.LastAudioLength = audioFrames;
+        if (float.IsNaN(state.CurrentGain))
+        {
+            state.CurrentGain = clip.Gain * trackGain;
+        }
 
         double loopStart = Math.Clamp(clip.SourceOffsetSamples, 0, audioFrames - 1);
         double loopLength = Math.Max(1, audioFrames - loopStart);
@@ -272,7 +282,9 @@ public sealed partial class TimelineService : IDisposable
 
             state.SourceCursor = cursor + 1;
             long localFrame = clipFrame + frame;
-            float gain = clip.Gain * trackGain;
+            state.CurrentGain += ((clip.Gain * trackGain) - state.CurrentGain) *
+                ParameterSmoothing.FastAlpha;
+            float gain = state.CurrentGain;
             if (fadeIn > 0 && localFrame < fadeIn)
             {
                 gain *= localFrame / (float)fadeIn;
@@ -372,6 +384,7 @@ public sealed partial class TimelineService : IDisposable
         public bool GranularMode;
         public double SourceCursor;
         public float CurrentRatio = 1f;
+        public float CurrentGain = float.NaN;
         public GrainState GrainA;
         public GrainState GrainB;
 
@@ -385,6 +398,7 @@ public sealed partial class TimelineService : IDisposable
             GranularMode = false;
             SourceCursor = 0;
             CurrentRatio = 1f;
+            CurrentGain = float.NaN;
             GrainA = default;
             GrainB = default;
         }
@@ -396,3 +410,4 @@ public sealed partial class TimelineService : IDisposable
         public double ReadPos;
     }
 }
+

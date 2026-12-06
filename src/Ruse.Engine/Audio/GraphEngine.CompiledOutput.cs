@@ -16,7 +16,9 @@ internal sealed partial class GraphEngine : IDisposable
             public DelayLine? Delay { get; set; }
             public volatile float AppliedGain = float.NaN;
 
-            public int Latency => Source != null ? 0 : Modifier?.Latency ?? 0;
+            public int Latency => Source != null
+                ? Source.InputLatency
+                : Modifier?.Latency ?? 0;
         }
 
         public sealed class OutputState

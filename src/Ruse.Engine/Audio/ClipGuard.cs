@@ -120,7 +120,6 @@ public sealed class ClipGuard
 
         int channels = Math.Clamp(samples.Length / frames, 1, MaxChannels);
         float ceiling = _ceiling;
-        float attack = _attack;
         float release = _release;
 
         Span<float> upsampled = stackalloc float[4];
@@ -157,8 +156,18 @@ public sealed class ClipGuard
                 _targetGain = 1f;
             }
 
-            float coefficient = _targetGain < _gain ? attack : release;
-            _gain = _targetGain + ((_gain - _targetGain) * coefficient);
+            if (_targetGain < _gain)
+            {
+                // The look-ahead delay has already bought us the time to
+                // apply the reduction before this peak reaches the output.
+                // Smoothing the attack further would let the delayed peak
+                // through above the ceiling.
+                _gain = _targetGain;
+            }
+            else
+            {
+                _gain = _targetGain + ((_gain - _targetGain) * release);
+            }
             Engaged = _targetGain < 1f || _gain < 0.999f;
 
             int delayedIndex = _delayPos;
@@ -198,13 +207,14 @@ public sealed class ClipGuard
         }
 
         float magnitude = MathF.Abs(sample);
-        if (magnitude <= ceiling)
+        if (magnitude <= ceiling * 0.9f)
         {
             return sample;
         }
 
-        float over = (magnitude - ceiling) / (1f - ceiling);
-        float limited = ceiling + (1f - ceiling) * (over / (1f + over));
-        return MathF.CopySign(limited, sample);
+        float knee = ceiling * 0.9f;
+        float span = MathF.Max(1e-6f, ceiling - knee);
+        float limited = knee + (span * MathF.Tanh((magnitude - knee) / span));
+        return MathF.CopySign(MathF.Min(limited, ceiling), sample);
     }
 }

@@ -312,8 +312,18 @@ public static partial class DspSelfTest
         lowLatencyGuard.Process(guardBlock, BlockFrames);
         float guardPeak = Peak(guardBlock, 0, BlockFrames);
         Check("clip guard 32-frame lookahead",
-            lowLatencyGuard.LatencySamples == 32 && guardPeak > 0.9f && guardPeak < 1f,
+            lowLatencyGuard.LatencySamples == 32 && guardPeak > 0.8f && guardPeak <= 0.981f,
             $"latency {lowLatencyGuard.LatencySamples}, peak {guardPeak:0.###}");
+
+        var lowCeilingGuard = new ClipGuard(0.5f, 1f, 180f);
+        lowCeilingGuard.SetLookahead(64);
+        var lowCeilingBlock = new float[BlockFrames * Channels];
+        Array.Fill(lowCeilingBlock, 2f);
+        lowCeilingGuard.Process(lowCeilingBlock, BlockFrames);
+        float lowCeilingPeak = Peak(lowCeilingBlock, 0, BlockFrames);
+        Check("clip guard ceiling",
+            lowCeilingPeak <= 0.501f,
+            $"peak {lowCeilingPeak:0.###} above 0.5 ceiling");
 
         var nativeGuard = new ClipGuard();
         nativeGuard.ConfigureSampleRate(96000);
@@ -322,7 +332,7 @@ public static partial class DspSelfTest
         nativeGuard.Process(nativeGuardBlock, BlockFrames);
         float nativeGuardPeak = Peak(nativeGuardBlock, 0, BlockFrames);
         Check("clip guard native-rate lookahead",
-            nativeGuard.LatencySamples == 128 && nativeGuardPeak > 0.9f && nativeGuardPeak < 1f,
+            nativeGuard.LatencySamples == 128 && nativeGuardPeak > 0.8f && nativeGuardPeak <= 0.981f,
             $"latency {nativeGuard.LatencySamples}, peak {nativeGuardPeak:0.###}");
 
         var emptySource = new SourceNode("empty read", SourceKind.Application);

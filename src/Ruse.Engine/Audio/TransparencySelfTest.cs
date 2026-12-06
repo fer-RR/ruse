@@ -43,9 +43,16 @@ public static class TransparencySelfTest
 
         double centerGain = MeasureCenterDownmix();
         report.Add($"5.1 center downmix: {centerGain:0.000} on each side");
-        if (Math.Abs(centerGain - 0.70710678 * 0.5) > 0.005)
+        if (Math.Abs(centerGain - 0.70710678 * 0.70710678 * 0.5) > 0.005)
         {
             failures.Add("5.1 center downmix");
+        }
+
+        double surroundPeak = MeasureSurroundPeak();
+        report.Add($"5.1 all-channel downmix peak: {surroundPeak:0.000}");
+        if (surroundPeak > 1.71)
+        {
+            failures.Add("5.1 downmix headroom");
         }
 
         var referencePath = Path.Combine(outputDirectory, "transparency-reference.wav");
@@ -156,6 +163,22 @@ public static class TransparencySelfTest
         var output = new List<float>();
         converter.Convert(input, output);
         return output.Count >= 2 ? Math.Abs(output[0]) : 0;
+    }
+
+    private static double MeasureSurroundPeak()
+    {
+        var converter = new FormatConverter(6, TargetRate);
+        var input = new float[6 * 64];
+        Array.Fill(input, 1f);
+        var output = new List<float>();
+        converter.Convert(input, output);
+        double peak = 0;
+        foreach (float sample in output)
+        {
+            peak = Math.Max(peak, Math.Abs(sample));
+        }
+
+        return peak;
     }
 
     private static (double amplitude, double residualRatio) AnalyzeTone(

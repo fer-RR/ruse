@@ -1495,4 +1495,7 @@ export const ja: Record<string, string> = {
   "Same as device": "デバイスと同じ",
   "Transport input is open.": "トランスポート入力は開いています。",
   "Transport input is not open.": "トランスポート入力は開いていません。",
+  "Input latency": "入力レイテンシ",
+  "Estimated round trip": "推定ラウンドトリップ",
+  "Estimated round trip adds input capture, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "推定ラウンドトリップは、入力キャプチャ、レンダーキュー、出力バッファ、エンドポイント周期を合計します。エフェクトのレイテンシやデバイス／ハードウェア時間は含みません。",
 };

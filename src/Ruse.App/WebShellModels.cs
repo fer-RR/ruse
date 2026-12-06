@@ -615,6 +615,8 @@ internal sealed class DiagnosticsDto
     public int OutputCount { get; set; }
     public int OutputsRunning { get; set; }
     public double WorstLatencyMs { get; set; }
+    public double InputLatencyMs { get; set; }
+    public double RoundTripLatencyMs { get; set; }
     public double EngineBlockMs { get; set; } = 5;
     public double CaptureBufferMs { get; set; }
     public double OutputTargetMs { get; set; }

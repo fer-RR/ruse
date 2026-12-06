@@ -20,6 +20,7 @@ public static class AudioEngineConfig
     private static int _crossfadeFrames = 240;
     private static int _manualCaptureBuffer;
     private static int _captureBufferMs = 20;
+    private static int _generatorPrebufferMs = 30;
     private static int _exclusiveSafetyMarginMs = 2;
 
     /// <summary>Jitter buffer target for live captures, in milliseconds.</summary>
@@ -27,6 +28,13 @@ public static class AudioEngineConfig
     {
         get => Volatile.Read(ref _captureBufferMs);
         set => Volatile.Write(ref _captureBufferMs, Math.Clamp(value, 5, 60));
+    }
+
+    /// <summary>Lead used by generators and file/TTS sources, in milliseconds.</summary>
+    public static int GeneratorPrebufferMs
+    {
+        get => Volatile.Read(ref _generatorPrebufferMs);
+        set => Volatile.Write(ref _generatorPrebufferMs, Math.Clamp(value, 0, 100));
     }
 
     /// <summary>When true, live captures use <see cref="CaptureBufferMs"/> verbatim.</summary>

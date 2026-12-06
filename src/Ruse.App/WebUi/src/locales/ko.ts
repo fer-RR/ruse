@@ -1495,4 +1495,7 @@ export const ko: Record<string, string> = {
   "Same as device": "장치와 동일",
   "Transport input is open.": "전송 입력이 열려 있습니다.",
   "Transport input is not open.": "전송 입력이 열려 있지 않습니다.",
+  "Input latency": "입력 지연",
+  "Estimated round trip": "예상 왕복 지연",
+  "Estimated round trip adds input capture, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "예상 왕복 지연은 입력 캡처, 렌더 큐, 출력 버퍼, 엔드포인트 주기를 합산합니다. 효과 지연과 장치/하드웨어 시간은 포함하지 않습니다.",
 };

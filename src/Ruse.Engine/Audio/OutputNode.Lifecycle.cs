@@ -181,7 +181,7 @@ public sealed partial class OutputNode : IDisposable
             {
                 // Keep only a small cushion so we don't add latency. DiscardOnBufferOverflow
                 // makes the render pull fresh audio instead of falling further behind.
-                _buffer = new OutputWaveBuffer(format, 120);
+                _buffer = new OutputWaveBuffer(format, 40);
                 provider = _buffer;
             }
 
@@ -200,9 +200,28 @@ public sealed partial class OutputNode : IDisposable
 
                 _lowLatency = _wasapiOut.LowLatencyActive;
                 _outputLatencyMs = _wasapiOut.LatencyMilliseconds > 0 ? _wasapiOut.LatencyMilliseconds : 5;
-                _outputSampleRate = _wasapiOut.OutputWaveFormat.SampleRate > 0
+                int actualRate = _wasapiOut.OutputWaveFormat.SampleRate > 0
                     ? _wasapiOut.OutputWaveFormat.SampleRate
                     : pumpRate;
+                int mixRate = 0;
+                try
+                {
+                    mixRate = _wasapiOut.DeviceMixFormat.SampleRate;
+                }
+                catch
+                {
+                }
+
+                // In standard shared mode NAudio reports the source format as
+                // OutputWaveFormat even when Windows resamples to the endpoint
+                // mix. Report the real endpoint rate and whether Ruse is being
+                // resampled instead of claiming 48 kHz.
+                _endpointResampling =
+                    !_lowLatency &&
+                    !_exclusiveStream &&
+                    mixRate > 0 &&
+                    mixRate != actualRate;
+                _outputSampleRate = _endpointResampling ? mixRate : actualRate;
 
                 if (native && _wasapiOut.OutputWaveFormat.SampleRate != pumpRate)
                 {

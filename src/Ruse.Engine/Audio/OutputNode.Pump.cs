@@ -306,10 +306,10 @@ public sealed partial class OutputNode : IDisposable
             }
         }
 
-        if (_outputClockResampler && _outputPpmReady && Math.Abs(_outputPpm) > 5)
+        if (TryGetFanOutRatio(out double fanOutRatio))
         {
             int produced = _outputResampler.Process(
-                _engineBuffer, mix, channels, 1.0 + (_outputPpm * 1e-6));
+                _engineBuffer, mix, channels, fanOutRatio);
             int frames = mix.Length / Math.Max(1, channels);
             if (produced < frames)
             {
@@ -475,11 +475,11 @@ public sealed partial class OutputNode : IDisposable
             }
         }
 
-        if (_outputClockResampler && _outputPpmReady && Math.Abs(_outputPpm) > 5)
+        if (TryGetFanOutRatio(out double fanOutRatio))
         {
             int produced = _outputResampler.Process(
                 _engineBuffer, _directMix.AsSpan(0, sampleCount), channels,
-                1.0 + (_outputPpm * 1e-6));
+                fanOutRatio);
             if (produced < sampleCount / channels)
             {
                 if (_renderedOnce)
@@ -498,17 +498,6 @@ public sealed partial class OutputNode : IDisposable
 
         int read = _engineBuffer.Read(_directMix.AsSpan(0, sampleCount));
         bool shortRead = read < sampleCount;
-        if (shortRead)
-        {
-            FadeUnderrun(_directMix, read, channels);
-            if (_renderedOnce)
-            {
-                Underruns++;
-                RegisterUnderrun();
-            }
-
-            ShortReadFrames += (sampleCount - read) / channels;
-        }
 
         if (_engineTrimFade > 0 && read >= channels)
         {
@@ -542,6 +531,18 @@ public sealed partial class OutputNode : IDisposable
             _engineFadeIn -= fade;
         }
 
+        if (shortRead)
+        {
+            FadeUnderrun(_directMix, read, channels);
+            if (_renderedOnce)
+            {
+                Underruns++;
+                RegisterUnderrun();
+            }
+
+            ShortReadFrames += (sampleCount - read) / channels;
+        }
+
         if (!shortRead && read >= channels)
         {
             _engineLastLeft = _directMix[read - 2];
@@ -550,6 +551,23 @@ public sealed partial class OutputNode : IDisposable
 
         _renderedOnce = true;
         WakeEngine();
+    }
+
+    private bool TryGetFanOutRatio(out double ratio)
+    {
+        ratio = 1.0;
+        if (!_outputClockResampler)
+        {
+            return false;
+        }
+
+        int targetFrames = ElasticTargetFrames > 0
+            ? ElasticTargetFrames
+            : Math.Max(AudioEngineConfig.BlockFrames, AudioEngineConfig.EngineCushionFrames);
+        double bufferedFrames = _engineBuffer.AvailableToRead / 2.0;
+        double error = (bufferedFrames - targetFrames) / Math.Max(1.0, targetFrames);
+        ratio = 1.0 + Math.Clamp(error * 0.5, -0.0005, 0.0005);
+        return true;
     }
 
     private void WakeEngine()
@@ -602,10 +620,7 @@ public sealed partial class OutputNode : IDisposable
         _underrunBurst = 0;
         _latencyDowngrades++;
         _latencyPenaltyMs += 4;
-        string message =
-            $"Output '{Title}' is underrunning; adding 4 ms of latency cushion " +
-            $"(total +{_latencyPenaltyMs:0} ms, step {_latencyDowngrades}/3).";
-        ThreadPool.QueueUserWorkItem(static state => Ruse.App.Diagnostics.AppLog.Info((string)state!), message);
+        AudioFaultLog.ReportUnderrun(Title, (int)_latencyPenaltyMs, _latencyDowngrades);
     }
 
     private void DecayLatencyPenalty()

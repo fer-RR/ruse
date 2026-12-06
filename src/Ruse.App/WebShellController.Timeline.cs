@@ -15,15 +15,14 @@ internal sealed partial class WebShellController
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SourceNode> _generatorSources = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ModifierNode> _modifierNodes = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IVst3Processor[]> _timelineInstruments = new();
+    private IVst3Processor[][] _timelineInstrumentSnapshot = Array.Empty<IVst3Processor[]>();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _timelineMidiChannels = new();
-    private readonly System.Threading.Channels.Channel<TimelineAutomationWrite> _timelineAutomationQueue =
-        System.Threading.Channels.Channel.CreateBounded<TimelineAutomationWrite>(
-            new System.Threading.Channels.BoundedChannelOptions(256)
-            {
-                SingleReader = true,
-                SingleWriter = false,
-                FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest,
-            });
+    private const int TimelineAutomationRingSize = 512;
+    private readonly TimelineAutomationWrite[] _timelineAutomationRing =
+        new TimelineAutomationWrite[TimelineAutomationRingSize];
+    private int _timelineAutomationWrite;
+    private int _timelineAutomationRead;
+    private long _timelineAutomationDropped;
     private CancellationTokenSource? _timelineAutomationCancel;
     private Task? _timelineAutomationWorker;
     private volatile AudioFileRecorder? _timelineRecorder;
@@ -147,11 +146,26 @@ internal sealed partial class WebShellController
         {
             try
             {
-                while (await _timelineAutomationQueue.Reader.WaitToReadAsync(token).ConfigureAwait(false))
+                while (!token.IsCancellationRequested)
                 {
-                    while (_timelineAutomationQueue.Reader.TryRead(out var write))
+                    int read = Volatile.Read(ref _timelineAutomationRead);
+                    int write = Volatile.Read(ref _timelineAutomationWrite);
+                    int processed = 0;
+                    while (read != write && processed < 256)
                     {
-                        ApplyTimelineAutomationNow(write);
+                        ApplyTimelineAutomationNow(_timelineAutomationRing[read]);
+                        read = (read + 1) % TimelineAutomationRingSize;
+                        processed++;
+                    }
+
+                    Volatile.Write(ref _timelineAutomationRead, read);
+                    if (processed == 0)
+                    {
+                        await Task.Delay(2, token).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await Task.Yield();
                     }
                 }
             }
@@ -167,7 +181,6 @@ internal sealed partial class WebShellController
 
     private void StopTimelineAutomationWorker()
     {
-        _timelineAutomationQueue.Writer.TryComplete();
         _timelineAutomationCancel?.Cancel();
         _timelineAutomationCancel?.Dispose();
         _timelineAutomationCancel = null;
@@ -284,23 +297,39 @@ internal sealed partial class WebShellController
         }
     }
 
+    private void RefreshTimelineInstrumentSnapshot()
+    {
+        Volatile.Write(ref _timelineInstrumentSnapshot, _timelineInstruments.Values.ToArray());
+    }
+
     private void ApplyTimelineMidiPanicRealtime()
     {
-        foreach (var entry in _timelineInstruments)
+        var instruments = Volatile.Read(ref _timelineInstrumentSnapshot);
+        for (int i = 0; i < instruments.Length; i++)
         {
-            foreach (var instrument in entry.Value)
+            var group = instruments[i];
+            for (int j = 0; j < group.Length; j++)
             {
-                SendAllNotesOff(instrument, realtime: true);
+                SendAllNotesOff(group[j], realtime: true);
             }
         }
     }
 
     private void ApplyTimelineAutomation(string nodeId, int processorIndex, int parameterIndex, float value)
     {
-        // Called from the graph render thread. Never touch a processor or the
-        // WebView here: isolated VST3 parameter writes can block on a pipe.
-        _timelineAutomationQueue.Writer.TryWrite(
-            new TimelineAutomationWrite(nodeId, processorIndex, parameterIndex, value));
+        // Called from the graph render thread. A bounded lock-free ring keeps
+        // the audio thread free of Channel locks and allocations.
+        int write = _timelineAutomationWrite;
+        int next = (write + 1) % TimelineAutomationRingSize;
+        if (next == Volatile.Read(ref _timelineAutomationRead))
+        {
+            Interlocked.Increment(ref _timelineAutomationDropped);
+            return;
+        }
+
+        _timelineAutomationRing[write] =
+            new TimelineAutomationWrite(nodeId, processorIndex, parameterIndex, value);
+        Volatile.Write(ref _timelineAutomationWrite, next);
     }
 
     private void ApplyTimelineAutomationNow(TimelineAutomationWrite write)

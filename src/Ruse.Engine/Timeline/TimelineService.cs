@@ -1440,6 +1440,7 @@ public sealed partial class TimelineService : IDisposable
 
             Remember();
             playback.Track.Gain = nextGain;
+            PublishRenderState();
             return true;
         }
     }
@@ -1460,6 +1461,7 @@ public sealed partial class TimelineService : IDisposable
 
             Remember();
             playback.Track.Solo = solo;
+            PublishRenderState();
             return true;
         }
     }
@@ -1480,6 +1482,7 @@ public sealed partial class TimelineService : IDisposable
 
             Remember();
             playback.Track.Muted = muted;
+            PublishRenderState();
             return true;
         }
     }
@@ -3344,7 +3347,9 @@ public sealed partial class TimelineService : IDisposable
             playback.Block[i] *= gain;
         }
 
-        playback.CurrentGain = gain;
+        playback.CurrentGain = targetGain == 0f && MathF.Abs(gain) < 1e-15f
+            ? 0f
+            : gain;
     }
     internal static float[] ComputePeaks(float[] audio)
     {

@@ -25,6 +25,9 @@ internal static class AudioFaultLog
         public bool Warning;
         public bool OutputPump;
         public bool Graph;
+        public bool Underrun;
+        public int PenaltyMs;
+        public int Step;
     }
 
     public static void ReportEffectFault(string title, Exception exception) =>
@@ -38,6 +41,15 @@ internal static class AudioFaultLog
 
     public static void ReportOutputPumpFault(string title, Exception exception) =>
         Enqueue(new Entry { Title = title, Exception = exception, OutputPump = true });
+
+    public static void ReportUnderrun(string title, int penaltyMs, int step) =>
+        Enqueue(new Entry
+        {
+            Title = title,
+            Underrun = true,
+            PenaltyMs = penaltyMs,
+            Step = step,
+        });
 
     public static void ReportGraphFault(Exception exception) =>
         Enqueue(new Entry { Title = "Audio graph", Exception = exception, Graph = true });
@@ -136,6 +148,12 @@ internal static class AudioFaultLog
                     AppLog.Error(
                         $"Output '{entry.Title}' pump failed; the block was silenced.",
                         entry.Exception);
+                }
+                else if (entry.Underrun)
+                {
+                    AppLog.Warning(
+                        $"Output '{entry.Title}' is underrunning; adding 4 ms of latency cushion " +
+                        $"(total +{entry.PenaltyMs} ms, step {entry.Step}/3).");
                 }
                 else
                 {

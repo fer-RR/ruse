@@ -1591,6 +1591,7 @@ internal sealed partial class WebShellController
 
             _timelineInstruments[entry.Id] = vstProcessors;
             _timelineMidiChannels[entry.Id] = entry.Vst3MidiChannel;
+            RefreshTimelineInstrumentSnapshot();
         }
 
         return entry;
@@ -3259,6 +3260,7 @@ internal sealed partial class WebShellController
         _generatorSources.TryRemove(id, out _);
         _modifierNodes.TryRemove(id, out _);
         _timelineInstruments.TryRemove(id, out _);
+        RefreshTimelineInstrumentSnapshot();
         _timelineMidiChannels.TryRemove(id, out _);
         if (string.Equals(_instrumentTakeNodeId, id, StringComparison.Ordinal))
         {
@@ -3362,6 +3364,7 @@ internal sealed partial class WebShellController
         _generatorSources.Clear();
         _modifierNodes.Clear();
         _timelineInstruments.Clear();
+        RefreshTimelineInstrumentSnapshot();
         _timelineMidiChannels.Clear();
         _links.Clear();
         InvalidateLinkIndex();
