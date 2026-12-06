@@ -15,6 +15,7 @@ public sealed class MidiOutputManager : IDisposable
         new ConcurrentQueue<MidiOutputMessage>(), 256);
     private readonly Thread _writer;
     private readonly object _sync = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
     private MidiOut? _output;
     private MidiOutputDeviceInfo[] _devices = Array.Empty<MidiOutputDeviceInfo>();
     private string? _error;
@@ -73,9 +74,32 @@ public sealed class MidiOutputManager : IDisposable
         Volatile.Write(ref _devices, devices.ToArray());
     }
 
-    public Task OpenAsync(string deviceName) => Task.Run(() => OpenCore(deviceName));
+    public Task OpenAsync(string deviceName) => Task.Run(async () =>
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            OpenCore(deviceName);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    });
 
-    public Task CloseAsync() => Task.Run(CloseCore);
+    public Task CloseAsync() => Task.Run(async () =>
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            CloseCore();
+            Volatile.Write(ref _error, null);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    });
 
     public void SendNote(int channel, int note, bool on)
     {
@@ -194,19 +218,27 @@ public sealed class MidiOutputManager : IDisposable
             return;
         }
 
-        _queue.CompleteAdding();
+        _gate.Wait();
         try
         {
-            if (_writer != Thread.CurrentThread)
+            _queue.CompleteAdding();
+            try
             {
-                _writer.Join(TimeSpan.FromSeconds(2));
+                if (_writer != Thread.CurrentThread)
+                {
+                    _writer.Join(TimeSpan.FromSeconds(2));
+                }
             }
-        }
-        catch
-        {
-        }
+            catch
+            {
+            }
 
-        CloseCore();
-        _queue.Dispose();
+            CloseCore();
+            _queue.Dispose();
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 }
