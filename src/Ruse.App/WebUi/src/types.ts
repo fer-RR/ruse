@@ -676,6 +676,9 @@ export interface SettingsModel {
   midiOpen?: boolean;
   midiError?: string;
   midiInputs?: Array<{ name: string }>;
+  midiTransportInputDevice?: string;
+  midiTransportOpen?: boolean;
+  midiTransportError?: string;
   midiOutputDevice?: string;
   midiOutputOpen?: boolean;
   midiOutputError?: string;

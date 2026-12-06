@@ -114,6 +114,9 @@ public sealed class AppSettings
     /// <summary>Optional MIDI output device for transport LED feedback.</summary>
     public string MidiOutputDevice { get; set; } = "";
 
+    /// <summary>Optional second input for an MCU while the main input stays on a keyboard.</summary>
+    public string MidiTransportInputDevice { get; set; } = "";
+
     /// <summary>Global MIDI bindings for timeline and routing transport actions.</summary>
     public List<MidiActionBinding> MidiActionBindings { get; set; } = new();
 

@@ -1490,4 +1490,7 @@ export const ko: Record<string, string> = {
   "Forward 5 seconds": "5초 앞으로",
   "Routing start / stop": "라우팅 시작 / 중지",
   "Sends transport LED feedback to the controller.": "전송 LED 피드백을 컨트롤러로 보냅니다.",
+  "Transport input": "전송 입력",
+  "Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.": "MCU 버튼용 선택적 두 번째 포트입니다. 멀티 포트 컨트롤러에서는 보통 MIDIIN2입니다.",
+  "Same as device": "장치와 동일",
 };

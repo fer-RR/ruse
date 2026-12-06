@@ -1490,4 +1490,7 @@ export const ja: Record<string, string> = {
   "Forward 5 seconds": "5秒進む",
   "Routing start / stop": "ルーティング開始 / 停止",
   "Sends transport LED feedback to the controller.": "トランスポートLEDのフィードバックをコントローラーへ送信します。",
+  "Transport input": "トランスポート入力",
+  "Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.": "MCUボタン用のオプションの2番目のポート。マルチポートコントローラーでは通常MIDIIN2です。",
+  "Same as device": "デバイスと同じ",
 };

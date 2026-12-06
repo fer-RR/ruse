@@ -701,6 +701,9 @@ internal sealed class SettingsDto
     public bool MidiOpen { get; set; }
     public string? MidiError { get; set; }
     public List<MidiInputDto> MidiInputs { get; set; } = new();
+    public string MidiTransportInputDevice { get; set; } = "";
+    public bool MidiTransportOpen { get; set; }
+    public string? MidiTransportError { get; set; }
     public string MidiOutputDevice { get; set; } = "";
     public bool MidiOutputOpen { get; set; }
     public string? MidiOutputError { get; set; }

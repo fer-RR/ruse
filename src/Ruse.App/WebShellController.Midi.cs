@@ -55,15 +55,22 @@ internal sealed partial class WebShellController
         float Max);
 
     private readonly MidiInputManager _midi = new();
+    private readonly MidiInputManager _midiTransport = new();
     private readonly MidiOutputManager _midiOut = new();
     private readonly List<MidiBindingEntry> _midiBindings = new();
     private readonly ConcurrentQueue<MidiInputEvent> _midiUiQueue = new();
+    private readonly ConcurrentQueue<MidiInputEvent> _midiTransportUiQueue = new();
     private int _midiUiScheduled;
+    private int _midiTransportUiScheduled;
     private bool _midiDeviceWasAvailable = true;
+    private bool _midiTransportDeviceWasAvailable = true;
     private string _midiDeviceSignature = "";
     private int _midiMonitorBusy;
+    private int _midiTransportMonitorBusy;
     private int _midiOpenFailures;
+    private int _midiTransportOpenFailures;
     private long _midiOpenRetryAtTicks;
+    private long _midiTransportOpenRetryAtTicks;
     private readonly long[] _midiClockTicks = new long[MidiClockWindow];
     private Vst3MidiTarget[] _vst3MidiTargets = Array.Empty<Vst3MidiTarget>();
     private int _midiClockIndex;
@@ -87,6 +94,8 @@ internal sealed partial class WebShellController
     private bool _midiFeedbackPlaying;
     private bool _midiFeedbackRecording;
     private bool _midiFeedbackLoop;
+    private const int MidiFeedbackEchoMs = 250;
+    private readonly ConcurrentDictionary<(int Channel, MidiInputKind Kind, int Number, bool On), long> _midiFeedbackSent = new();
     private readonly HashSet<(string NodeId, int ProcessorIndex, int ParameterIndex)> _midiParameterChanges = new();
     private readonly HashSet<string> _midiNodeStateChanges = new();
     private readonly object _midiParameterLock = new();
@@ -95,11 +104,63 @@ internal sealed partial class WebShellController
     {
         RefreshMidiActionBindings();
         _midiOut.RefreshDevices();
+        _midiTransport.RefreshDevices();
         _midi.MessageReceived += OnMidiMessageReceived;
         _midi.ClockReceived += OnMidiClockReceived;
         _midi.TransportReceived += OnMidiTransportReceived;
-        _ = ConfigureMidiAsync();
+        _midiTransport.MessageReceived += OnMidiTransportMessageReceived;
+        _ = ConfigureMidiInputsAsync();
         _ = ConfigureMidiOutputAsync();
+    }
+
+    private async Task ConfigureMidiInputsAsync()
+    {
+        await ConfigureMidiAsync().ConfigureAwait(true);
+        await ConfigureMidiTransportAsync().ConfigureAwait(true);
+    }
+
+    private async Task ConfigureMidiTransportAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        string deviceName = _settings.MidiTransportInputDevice;
+        if (!_settings.MidiEnabled ||
+            string.IsNullOrWhiteSpace(deviceName) ||
+            string.Equals(_settings.MidiInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
+        {
+            await _midiTransport.CloseAsync().ConfigureAwait(true);
+            PublishSettings();
+            return;
+        }
+
+        await Task.Run(_midiTransport.RefreshDevices).ConfigureAwait(true);
+        if (_disposed || !_settings.MidiEnabled ||
+            !string.Equals(_settings.MidiTransportInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        try
+        {
+            await _midiTransport.OpenAsync(deviceName).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning("Could not open the MIDI transport input: " + ex.Message);
+        }
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        _midiTransportDeviceWasAvailable = _midiTransport.IsOpen;
+        _midiTransportOpenFailures = 0;
+        _midiTransportOpenRetryAtTicks = 0;
+        PublishSettings();
     }
 
     private async Task ConfigureMidiOutputAsync()
@@ -366,6 +427,129 @@ internal sealed partial class WebShellController
         PublishSettings();
     }
 
+    private void MonitorMidiTransportDevice()
+    {
+        string deviceName = _settings.MidiTransportInputDevice;
+        if (_disposed ||
+            !_settings.MidiEnabled ||
+            string.IsNullOrWhiteSpace(deviceName) ||
+            string.Equals(_settings.MidiInputDevice, deviceName, StringComparison.OrdinalIgnoreCase) ||
+            Interlocked.Exchange(ref _midiTransportMonitorBusy, 1) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                _midiTransport.RefreshDevices();
+                bool available = _midiTransport.Devices.Any(device =>
+                    string.Equals(device.Name, deviceName, StringComparison.OrdinalIgnoreCase));
+                try
+                {
+                    _ = _window.Dispatcher.BeginInvoke(new Action(() =>
+                        ApplyMidiTransportDeviceMonitor(deviceName, available)));
+                }
+                catch
+                {
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warning("MIDI transport device monitor failed: " + ex.Message);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _midiTransportMonitorBusy, 0);
+            }
+        });
+    }
+
+    private void ApplyMidiTransportDeviceMonitor(string deviceName, bool available)
+    {
+        if (_disposed ||
+            !_settings.MidiEnabled ||
+            !string.Equals(_settings.MidiTransportInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (!available)
+        {
+            if (_midiTransportDeviceWasAvailable)
+            {
+                _midiTransportDeviceWasAvailable = false;
+                _midiTransportOpenFailures = 0;
+                _midiTransportOpenRetryAtTicks = 0;
+                _ = CloseMidiTransportDeviceAsync(deviceName);
+            }
+
+            return;
+        }
+
+        if (_midiTransportDeviceWasAvailable || Environment.TickCount64 < _midiTransportOpenRetryAtTicks)
+        {
+            return;
+        }
+
+        _midiTransportDeviceWasAvailable = true;
+        _ = OpenMidiTransportDeviceAsync(deviceName);
+    }
+
+    private async Task OpenMidiTransportDeviceAsync(string deviceName)
+    {
+        try
+        {
+            await _midiTransport.OpenAsync(deviceName).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning("Could not open the MIDI transport input: " + ex.Message);
+        }
+
+        if (_disposed ||
+            !_settings.MidiEnabled ||
+            !string.Equals(_settings.MidiTransportInputDevice, deviceName, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (_midiTransport.IsOpen)
+        {
+            _midiTransportOpenFailures = 0;
+            _midiTransportOpenRetryAtTicks = 0;
+        }
+        else
+        {
+            _midiTransportOpenFailures = Math.Min(_midiTransportOpenFailures + 1, 6);
+            long backoffMs = Math.Min(60_000L, 5_000L << Math.Min(_midiTransportOpenFailures - 1, 4));
+            _midiTransportOpenRetryAtTicks = Environment.TickCount64 + backoffMs;
+        }
+
+        PublishSettings();
+    }
+
+    private async Task CloseMidiTransportDeviceAsync(string deviceName)
+    {
+        try
+        {
+            await _midiTransport.CloseAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning("Could not close the MIDI transport input: " + ex.Message);
+        }
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        _midiTransport.SetError($"MIDI transport input '{deviceName}' disconnected.");
+        PublishSettings();
+    }
+
     private string MidiDeviceSignature() =>
         string.Join("|", _midi.Devices.Select(device => device.Name));
 
@@ -374,12 +558,17 @@ internal sealed partial class WebShellController
         await Task.Run(() =>
         {
             _midi.RefreshDevices();
+            _midiTransport.RefreshDevices();
             _midiOut.RefreshDevices();
         }).ConfigureAwait(true);
         if (!_disposed)
         {
             _midiDeviceSignature = MidiDeviceSignature();
             PublishSettings();
+            if (!string.IsNullOrWhiteSpace(_settings.MidiTransportInputDevice))
+            {
+                await ConfigureMidiTransportAsync().ConfigureAwait(true);
+            }
             if (!string.IsNullOrWhiteSpace(_settings.MidiOutputDevice))
             {
                 await ConfigureMidiOutputAsync().ConfigureAwait(true);
@@ -389,7 +578,7 @@ internal sealed partial class WebShellController
 
     private void OnMidiMessageReceived(MidiInputEvent message)
     {
-        if (_disposed)
+        if (_disposed || IsMidiFeedbackEcho(message))
         {
             return;
         }
@@ -459,6 +648,98 @@ internal sealed partial class WebShellController
                 Interlocked.Exchange(ref _midiUiScheduled, 0);
             }
         }
+    }
+
+    private void OnMidiTransportMessageReceived(MidiInputEvent message)
+    {
+        if (_disposed || IsMidiFeedbackEcho(message))
+        {
+            return;
+        }
+
+        // The secondary input exists for MCU-style transport buttons. Only
+        // transport learning and bound transport actions consume its events,
+        // so it never doubles as a note source for an instrument.
+        if (Volatile.Read(ref _midiTransportLearnAction) == null &&
+            !TryFindMidiAction(message, out _))
+        {
+            return;
+        }
+
+        _midiTransportUiQueue.Enqueue(message);
+        if (Interlocked.Exchange(ref _midiTransportUiScheduled, 1) == 0)
+        {
+            try
+            {
+                _window.Dispatcher.BeginInvoke(
+                    DispatcherPriority.Background,
+                    new Action(DrainMidiTransportUiQueue));
+            }
+            catch
+            {
+                Interlocked.Exchange(ref _midiTransportUiScheduled, 0);
+            }
+        }
+    }
+
+    private void DrainMidiTransportUiQueue()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        int processed = 0;
+        while (processed < 256 && _midiTransportUiQueue.TryDequeue(out var message))
+        {
+            try
+            {
+                ApplyMidiTransportMessage(message);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warning("MIDI transport mapping failed: " + ex.Message);
+            }
+
+            processed++;
+        }
+
+        Interlocked.Exchange(ref _midiTransportUiScheduled, 0);
+        if (!_midiTransportUiQueue.IsEmpty &&
+            Interlocked.Exchange(ref _midiTransportUiScheduled, 1) == 0)
+        {
+            try
+            {
+                _window.Dispatcher.BeginInvoke(
+                    DispatcherPriority.Background,
+                    new Action(DrainMidiTransportUiQueue));
+            }
+            catch
+            {
+                Interlocked.Exchange(ref _midiTransportUiScheduled, 0);
+            }
+        }
+    }
+
+    private void ApplyMidiTransportMessage(MidiInputEvent message)
+    {
+        if (_midiLearnTarget is { Target: "transport" } target &&
+            target.Action is { } action)
+        {
+            if (message.Kind == MidiInputKind.Note && message.Value == 0)
+            {
+                return;
+            }
+
+            if (message.Kind is MidiInputKind.Note or MidiInputKind.ControlChange)
+            {
+                BindTransportAction(action, message);
+            }
+
+            return;
+        }
+
+        TryApplyTransportAction(message);
     }
 
     private void RouteMidiToVst3(MidiInputEvent message)
@@ -1165,7 +1446,7 @@ internal sealed partial class WebShellController
             return;
         }
 
-        if (!_midi.IsOpen)
+        if (!_midi.IsOpen && !_midiTransport.IsOpen)
         {
             SetStatus("No MIDI input is open. Check Settings > MIDI.", isError: true);
             return;
@@ -1485,6 +1766,55 @@ internal sealed partial class WebShellController
         {
             _midiOut.SendControlChange(binding.Channel, binding.Number, on);
         }
+        else
+        {
+            return;
+        }
+
+        // Remember our own feedback so a controller that echoes MIDI output
+        // back into its input cannot drive the transport in a loop.
+        long now = Environment.TickCount64;
+        _midiFeedbackSent[(
+            Math.Clamp(binding.Channel, 0, 15),
+            kind,
+            Math.Clamp(binding.Number, 0, 127),
+            on)] = now;
+        if (_midiFeedbackSent.Count > 32)
+        {
+            foreach (var entry in _midiFeedbackSent)
+            {
+                if (now - entry.Value > MidiFeedbackEchoMs * 4)
+                {
+                    _midiFeedbackSent.TryRemove(entry.Key, out _);
+                }
+            }
+        }
+    }
+
+    private bool IsMidiFeedbackEcho(MidiInputEvent message)
+    {
+        if (message.Kind is not (MidiInputKind.Note or MidiInputKind.ControlChange))
+        {
+            return false;
+        }
+
+        var key = (
+            Math.Clamp(message.Channel, 0, 15),
+            message.Kind,
+            Math.Clamp(message.Number, 0, 127),
+            message.Value > 0);
+        if (!_midiFeedbackSent.TryGetValue(key, out long sentAt))
+        {
+            return false;
+        }
+
+        if (Environment.TickCount64 - sentAt > MidiFeedbackEchoMs)
+        {
+            return false;
+        }
+
+        _midiFeedbackSent.TryRemove(key, out _);
+        return true;
     }
 
     private void StartMidiLearn(string nodeId, int processorIndex, int parameterIndex)

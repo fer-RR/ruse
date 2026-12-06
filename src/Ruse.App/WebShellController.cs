@@ -174,7 +174,11 @@ internal sealed partial class WebShellController : IDisposable
             RefreshDevicesIfChanged(force: true);
         };
         _midiDeviceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _midiDeviceTimer.Tick += (_, _) => MonitorMidiDevice();
+        _midiDeviceTimer.Tick += (_, _) =>
+        {
+            MonitorMidiDevice();
+            MonitorMidiTransportDevice();
+        };
         _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
         _updateTimer.Tick += (_, _) => _ = _updates.MaybeAutoCheckAsync();
     }
@@ -1269,6 +1273,11 @@ internal sealed partial class WebShellController : IDisposable
             MidiOpen = _midi.IsOpen,
             MidiError = _midi.LastError,
             MidiInputs = _midi.Devices.Select(device => new MidiInputDto { Name = device.Name }).ToList(),
+            MidiTransportInputDevice = _settings.MidiTransportInputDevice,
+            MidiTransportOpen = _midiTransport.IsOpen,
+            MidiTransportError = string.IsNullOrWhiteSpace(_settings.MidiTransportInputDevice)
+                ? null
+                : _midiTransport.LastError,
             MidiOutputDevice = _settings.MidiOutputDevice,
             MidiOutputOpen = _midiOut.IsOpen,
             MidiOutputError = _midiOut.LastError,
@@ -1636,8 +1645,10 @@ internal sealed partial class WebShellController : IDisposable
         _midi.MessageReceived -= OnMidiMessageReceived;
         _midi.ClockReceived -= OnMidiClockReceived;
         _midi.TransportReceived -= OnMidiTransportReceived;
+        _midiTransport.MessageReceived -= OnMidiTransportMessageReceived;
         PanicMidiTargets();
         _midi.Dispose();
+        _midiTransport.Dispose();
         _midiOut.Dispose();
         AbortTimelineRecording();
         AbortInstrumentTake();

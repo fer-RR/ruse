@@ -1490,4 +1490,7 @@ export const zhCN: Record<string, string> = {
   "Forward 5 seconds": "前进 5 秒",
   "Routing start / stop": "启动 / 停止路由",
   "Sends transport LED feedback to the controller.": "将传输 LED 反馈发送到控制器。",
+  "Transport input": "传输输入",
+  "Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.": "MCU 按钮的可选第二端口。在多端口控制器上通常是 MIDIIN2。",
+  "Same as device": "与设备相同",
 };

@@ -34,6 +34,7 @@ internal sealed partial class WebShellController
             AggressiveOutputCushion = true,
             MidiEnabled = true,
             MidiInputDevice = "Test MIDI",
+            MidiTransportInputDevice = "Test MCU",
             ClipGuard = false,
             LowLatencyWasapi = false,
             RawWasapiOutput = true,
@@ -216,6 +217,7 @@ internal sealed partial class WebShellController
             appSettingsBack.AggressiveOutputCushion &&
             appSettingsBack.MidiEnabled &&
             appSettingsBack.MidiInputDevice == "Test MIDI" &&
+            appSettingsBack.MidiTransportInputDevice == "Test MCU" &&
             !appSettingsBack.ClipGuard &&
             !appSettingsBack.LowLatencyWasapi &&
             appSettingsBack.RawWasapiOutput &&
@@ -254,6 +256,7 @@ internal sealed partial class WebShellController
             AggressiveOutputCushion = true,
             MidiEnabled = true,
             MidiInputDevice = "Test MIDI",
+            MidiTransportInputDevice = "Test MCU",
             ClipGuard = false,
             LowLatencyWasapi = false,
             RawWasapiOutput = true,
@@ -293,6 +296,7 @@ internal sealed partial class WebShellController
             settingsBack.AggressiveOutputCushion &&
             settingsBack.MidiEnabled &&
             settingsBack.MidiInputDevice == "Test MIDI" &&
+            settingsBack.MidiTransportInputDevice == "Test MCU" &&
             !settingsBack.ClipGuard &&
             !settingsBack.LowLatencyWasapi &&
             settingsBack.RawWasapiOutput &&

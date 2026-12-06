@@ -14,7 +14,10 @@ Keep this short. Nothing is started unless noted.
   Loop buttons without permanent toolbar badges.
 - [x] Add an optional MIDI output and MCU transport LED feedback for Play,
   Stop, Record and Loop, including a state snapshot when the output opens.
-- [ ] Add multi-device MIDI input so an MCU and a keyboard can be open at once.
+- [x] Allow a separate transport/MCU input so a keyboard can stay on the main
+  input port while the controller's DAW port handles transport buttons.
+- [ ] Add general multi-device input for more than one keyboard or controller
+  port at a time.
 - [ ] Add motorized fader, LCD/scribble-strip and meter feedback.
 
 ## Audiogram photo import — 2026-12-05

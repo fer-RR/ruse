@@ -1490,4 +1490,7 @@ export const de: Record<string, string> = {
   "Forward 5 seconds": "5 Sekunden vorwärts",
   "Routing start / stop": "Routing Start / Stopp",
   "Sends transport LED feedback to the controller.": "Sendet Transport-LED-Rückmeldung an den Controller.",
+  "Transport input": "Transport-Eingang",
+  "Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.": "Optionaler zweiter Port für MCU-Tasten. Bei Controllern mit mehreren Ports ist das oft MIDIIN2.",
+  "Same as device": "Wie Gerät",
 };

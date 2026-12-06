@@ -1466,6 +1466,12 @@ internal sealed partial class WebShellController
                 _settings.MidiInputDevice,
                 settings.MidiInputDevice ?? "",
                 StringComparison.OrdinalIgnoreCase);
+        bool midiTransportChanged =
+            midiChanged ||
+            !string.Equals(
+                _settings.MidiTransportInputDevice,
+                settings.MidiTransportInputDevice ?? "",
+                StringComparison.OrdinalIgnoreCase);
         bool midiOutputChanged =
             midiEnabledChanged ||
             !string.Equals(
@@ -1474,6 +1480,7 @@ internal sealed partial class WebShellController
                 StringComparison.OrdinalIgnoreCase);
         _settings.MidiEnabled = settings.MidiEnabled;
         _settings.MidiInputDevice = settings.MidiInputDevice ?? "";
+        _settings.MidiTransportInputDevice = settings.MidiTransportInputDevice ?? "";
         _settings.MidiOutputDevice = settings.MidiOutputDevice ?? "";
         if (gpuChanged)
         {
@@ -1506,6 +1513,10 @@ internal sealed partial class WebShellController
         if (midiChanged)
         {
             _ = ConfigureMidiAsync();
+        }
+        if (midiTransportChanged)
+        {
+            _ = ConfigureMidiTransportAsync();
         }
         if (midiOutputChanged)
         {

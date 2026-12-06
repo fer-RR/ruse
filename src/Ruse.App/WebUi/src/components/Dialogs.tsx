@@ -808,6 +808,13 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                 </select>
               </label>
               <label className="setting-row settings-row-tight">
+                <span><strong>{t('Transport input')}</strong><small>{t('Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.')}</small></span>
+                <select disabled={!settings.midiEnabled} value={settings.midiTransportInputDevice ?? ''} onChange={event => onChange({ ...settings, midiTransportInputDevice: event.target.value })}>
+                  <option value="">{t('Same as device')}</option>
+                  {(settings.midiInputs ?? []).map(input => <option key={input.name} value={input.name}>{input.name}</option>)}
+                </select>
+              </label>
+              <label className="setting-row settings-row-tight">
                 <span><strong>{t('Output device')}</strong><small>{t('Sends transport LED feedback to the controller.')}</small></span>
                 <select disabled={!settings.midiEnabled} value={settings.midiOutputDevice ?? ''} onChange={event => onChange({ ...settings, midiOutputDevice: event.target.value })}>
                   <option value="">{t('None')}</option>
@@ -819,6 +826,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                   ? (settings.midiOpen ? t('MIDI input is open.') : (settings.midiError ?? t('No MIDI input is open.')))
                   : t('MIDI is disabled.')}
                 <br />
+                {settings.midiEnabled && settings.midiTransportInputDevice && settings.midiTransportError ? <><br />{settings.midiTransportError}</> : null}
                 {t('Click the MIDI badge on an effect parameter, then move a control or press a note to bind it.')}
                 {settings.midiOutputDevice && settings.midiOutputError ? <><br />{settings.midiOutputError}</> : null}
               </p>

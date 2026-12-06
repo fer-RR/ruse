@@ -1490,4 +1490,7 @@ export const ptBR: Record<string, string> = {
   "Forward 5 seconds": "Avançar 5 segundos",
   "Routing start / stop": "Iniciar / parar roteamento",
   "Sends transport LED feedback to the controller.": "Envia feedback de LED de transporte ao controlador.",
+  "Transport input": "Entrada de transporte",
+  "Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.": "Segunda porta opcional para botões MCU. Em controladores com várias portas, geralmente é MIDIIN2.",
+  "Same as device": "Igual ao dispositivo",
 };
