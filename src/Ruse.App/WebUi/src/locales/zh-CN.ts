@@ -1493,4 +1493,6 @@ export const zhCN: Record<string, string> = {
   "Transport input": "传输输入",
   "Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.": "MCU 按钮的可选第二端口。在多端口控制器上通常是 MIDIIN2。",
   "Same as device": "与设备相同",
+  "Transport input is open.": "传输输入已打开。",
+  "Transport input is not open.": "传输输入未打开。",
 };

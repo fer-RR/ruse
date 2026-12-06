@@ -825,8 +825,17 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                 {settings.midiEnabled
                   ? (settings.midiOpen ? t('MIDI input is open.') : (settings.midiError ?? t('No MIDI input is open.')))
                   : t('MIDI is disabled.')}
+                {settings.midiEnabled &&
+                 settings.midiTransportInputDevice &&
+                 settings.midiTransportInputDevice !== settings.midiInputDevice ? (
+                  <>
+                    <br />
+                    {settings.midiTransportOpen
+                      ? t('Transport input is open.')
+                      : (settings.midiTransportError ?? t('Transport input is not open.'))}
+                  </>
+                ) : null}
                 <br />
-                {settings.midiEnabled && settings.midiTransportInputDevice && settings.midiTransportError ? <><br />{settings.midiTransportError}</> : null}
                 {t('Click the MIDI badge on an effect parameter, then move a control or press a note to bind it.')}
                 {settings.midiOutputDevice && settings.midiOutputError ? <><br />{settings.midiOutputError}</> : null}
               </p>

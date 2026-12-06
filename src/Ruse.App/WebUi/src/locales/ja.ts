@@ -1493,4 +1493,6 @@ export const ja: Record<string, string> = {
   "Transport input": "トランスポート入力",
   "Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.": "MCUボタン用のオプションの2番目のポート。マルチポートコントローラーでは通常MIDIIN2です。",
   "Same as device": "デバイスと同じ",
+  "Transport input is open.": "トランスポート入力は開いています。",
+  "Transport input is not open.": "トランスポート入力は開いていません。",
 };

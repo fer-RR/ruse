@@ -1493,4 +1493,6 @@ export const it: Record<string, string> = {
   "Transport input": "Ingresso trasporto",
   "Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.": "Seconda porta opzionale per i pulsanti MCU. Sui controller con più porte è spesso MIDIIN2.",
   "Same as device": "Come dispositivo",
+  "Transport input is open.": "L'ingresso trasporto è aperto.",
+  "Transport input is not open.": "L'ingresso trasporto non è aperto.",
 };

@@ -1493,4 +1493,6 @@ export const ptBR: Record<string, string> = {
   "Transport input": "Entrada de transporte",
   "Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.": "Segunda porta opcional para botões MCU. Em controladores com várias portas, geralmente é MIDIIN2.",
   "Same as device": "Igual ao dispositivo",
+  "Transport input is open.": "A entrada de transporte está aberta.",
+  "Transport input is not open.": "A entrada de transporte não está aberta.",
 };

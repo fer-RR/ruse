@@ -1493,4 +1493,6 @@ export const ko: Record<string, string> = {
   "Transport input": "전송 입력",
   "Optional second port for MCU buttons. On multi-port controllers this is often MIDIIN2.": "MCU 버튼용 선택적 두 번째 포트입니다. 멀티 포트 컨트롤러에서는 보통 MIDIIN2입니다.",
   "Same as device": "장치와 동일",
+  "Transport input is open.": "전송 입력이 열려 있습니다.",
+  "Transport input is not open.": "전송 입력이 열려 있지 않습니다.",
 };
