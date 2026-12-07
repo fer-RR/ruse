@@ -1,5 +1,5 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react';
-import { useStore, ViewportPortal } from '@xyflow/react';
+import { useViewportStore, ViewportPortal } from '@xyflow/react';
 import { useI18n } from '../i18n';
 import { useGlobalTelemetry } from '../telemetry';
 import type { LinkModel } from '../types';
@@ -20,9 +20,9 @@ export default function RouteHintOverlay({ nodes, links, sourceSignature }: {
   const dismissed = useRef(new Set<string>());
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
-  const width = useStore(state => state.width);
-  const height = useStore(state => state.height);
-  const transform = useStore(state => state.transform);
+  const width = useViewportStore(state => state.width);
+  const height = useViewportStore(state => state.height);
+  const transform = useViewportStore(state => state.transform);
 
   const connected = useMemo(() => {
     const ids = new Set<string>();

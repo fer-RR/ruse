@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background, BackgroundVariant, MiniMap, Panel, ReactFlow, ViewportPortal,
-  useReactFlow, useStore,
+  useNodesStore, useReactFlow, useViewportStore,
 } from '@xyflow/react';
-import type { Connection, Edge, EdgeChange, NodeChange } from '@xyflow/react';
+import type { Connection, Edge, EdgeChangeset, NodeChange, NodeChangeset } from '@xyflow/react';
 import { Maximize2, Minus, Plus, X } from 'lucide-react';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
@@ -132,16 +132,17 @@ export default function GraphCanvas({
     updateGraphNodes(current => applyNodeChangesIfNeeded(changes, current));
   }, []);
 
-  const onNodesChange = useCallback((changes: NodeChange<RuseFlowNode>[]) => {
-    if (changes.length === 0) {
+  const onNodesChange = useCallback((changes: NodeChangeset<RuseFlowNode>) => {
+    const incoming = changes.toArray();
+    if (incoming.length === 0) {
       return;
     }
 
     // Position changes arrive on every pointermove. Coalesce them to one
     // animation frame; selection/dimension/remove changes still apply now.
     let positionOnly = true;
-    for (let i = 0; i < changes.length; i++) {
-      if (changes[i].type !== 'position') {
+    for (const change of incoming) {
+      if (change.type !== 'position') {
         positionOnly = false;
         break;
       }
@@ -149,11 +150,11 @@ export default function GraphCanvas({
 
     if (!positionOnly) {
       flushPendingNodeChanges();
-      updateGraphNodes(current => applyNodeChangesIfNeeded(changes, current));
+      updateGraphNodes(current => applyNodeChangesIfNeeded(incoming, current));
       return;
     }
 
-    pendingNodeChanges.current.push(...changes);
+    pendingNodeChanges.current.push(...incoming);
     if (pendingNodeFrame.current) {
       return;
     }
@@ -355,7 +356,7 @@ export default function GraphCanvas({
     });
   }, [graph.links, edgeNodeById, rejectedLinkId, settings.cablePhysics, selectedEdgeIds]);
 
-  const onEdgesChange = (changes: EdgeChange<Edge>[]) => {
+  const onEdgesChange = (changes: EdgeChangeset<Edge>) => {
     for (const change of changes) {
       if (change.type === 'remove') {
         send('disconnect', { id: change.id });
@@ -542,14 +543,18 @@ export default function GraphCanvas({
     }
   };
 
-  const anyNodeOffscreen = useStore(state => {
-    if (!state.width || !state.height) return false;
-    const [tx, ty, zoomValue] = state.transform;
+  const viewportWidth = useViewportStore(state => state.width);
+  const viewportHeight = useViewportStore(state => state.height);
+  const viewportTransform = useViewportStore(state => state.transform);
+  const flowNodes = useNodesStore(state => state.nodes);
+  const anyNodeOffscreen = useMemo(() => {
+    if (!viewportWidth || !viewportHeight) return false;
+    const [tx, ty, zoomValue] = viewportTransform;
     const left = -tx / zoomValue;
     const top = -ty / zoomValue;
-    const right = (state.width - tx) / zoomValue;
-    const bottom = (state.height - ty) / zoomValue;
-    return state.nodes.some(node => {
+    const right = (viewportWidth - tx) / zoomValue;
+    const bottom = (viewportHeight - ty) / zoomValue;
+    return flowNodes.some(node => {
       const width = node.measured?.width ?? 204;
       const height = node.measured?.height ?? 140;
       return node.position.x + width < left ||
@@ -557,7 +562,7 @@ export default function GraphCanvas({
         node.position.y + height < top ||
         node.position.y > bottom;
     });
-  });
+  }, [viewportWidth, viewportHeight, viewportTransform, flowNodes]);
   const showMiniMap = graph.nodes.length > 0 && settings.minimapMode !== 1 && anyNodeOffscreen;
 
   return (

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { useStore, useUpdateNodeInternals } from '@xyflow/react';
+import { useEdgesStore, useNodesStore, useUpdateNodeInternals } from '@xyflow/react';
 import { Activity, X } from 'lucide-react';
 import { loadDiagnosticsLayout, saveDiagnosticsLayout } from '../diagnostics';
 import { useI18n } from '../i18n';
@@ -167,9 +167,9 @@ export default function DiagnosticsNode({ nodeId }: { nodeId: string }) {
   const telemetry = useGlobalTelemetry();
   const diagnostics = telemetry.diagnostics;
   const updateNodeInternals = useUpdateNodeInternals();
-  const nodeCount = useStore(state =>
+  const nodeCount = useNodesStore(state =>
     state.nodes.filter(node => !(node.data as { diagnostics?: boolean }).diagnostics).length);
-  const linkCount = useStore(state => state.edges.length);
+  const linkCount = useEdgesStore(state => state.edges.length);
   const rootRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(() => loadDiagnosticsLayout().scale);
   const [scaling, setScaling] = useState(false);

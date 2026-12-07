@@ -1,4 +1,4 @@
-import { applyNodeChanges } from '@xyflow/react';
+import { NodeChangeset } from '@xyflow/react';
 import type { NodeChange } from '@xyflow/react';
 import type { RuseFlowNode } from './flow';
 
@@ -35,5 +35,7 @@ export function applyNodeChangesIfNeeded(
     }
   }
 
-  return meaningful.length === 0 ? nodes : applyNodeChanges(meaningful, nodes);
+  return meaningful.length === 0
+    ? nodes
+    : new NodeChangeset<RuseFlowNode>(meaningful).applyTo(nodes);
 }
