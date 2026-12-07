@@ -484,6 +484,9 @@ public sealed partial class OutputNode : IDisposable
         }
     }
 
+    private bool ShouldCountUnderrun() =>
+        _renderedOnce || Environment.TickCount64 - _startedAt >= StartupUnderrunGraceMs;
+
     private void FillDirectMix(int frames)
     {
         const int channels = 2;
@@ -518,7 +521,7 @@ public sealed partial class OutputNode : IDisposable
                 fanOutRatio);
             if (produced < sampleCount / channels)
             {
-                if (_renderedOnce)
+                if (ShouldCountUnderrun())
                 {
                     Underruns++;
                     RegisterUnderrun();
@@ -570,7 +573,7 @@ public sealed partial class OutputNode : IDisposable
         if (shortRead)
         {
             FadeUnderrun(_directMix, read, channels);
-            if (_renderedOnce)
+            if (ShouldCountUnderrun())
             {
                 Underruns++;
                 RegisterUnderrun();
