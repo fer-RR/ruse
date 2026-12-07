@@ -2,6 +2,30 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Maintenance refactor — 2026-12-07
+
+- [x] Split `WebShellController.Graph.cs` (4,086 lines) into focused source,
+  VST3, node-control, connection and routing partials.
+- [x] Split `WebShellController.Persistence.cs` into preset, preset-apply,
+  session, settings, transcription, translation and maintenance partials.
+- [x] Split `WebShellController.Timeline.cs` into core, editing, transport,
+  recording, bounce and arrangement partials.
+- [x] Extract file-player, network, text-note and volume controls from
+  `RuseNode.tsx` into `NodeSourceControls.tsx`, with shared formatters in
+  `nodeFormat.ts`.
+- [x] Make transcription/translation disposal non-blocking: cancel, then
+  release the token from a worker continuation instead of waiting 1.5–3 s on
+  the caller thread.
+- [x] Upgrade Vite 6→8 (Rolldown), `@vitejs/plugin-react` 4→6,
+  TypeScript 5.7→7, React Flow 12→13 and lucide-react 0.468→1.88.
+- [x] Replace the TypeScript compiler API in `check-locales.mjs` with
+  `oxc-parser`; TypeScript 7 no longer ships the old AST API.
+- [ ] Split the remaining `App.tsx` shell and `TimelinePanel.tsx`. Both are
+  now mostly orchestration over already-extracted components and hooks.
+- [ ] `OutputNode.Stop` still joins its pump for up to 5 s on the caller
+  thread. Keep this until a safe cross-thread teardown/ownership handoff is
+  designed; failed stops already retry on the thread pool.
+
 ## MIDI transport control — 2026-12-06
 
 - [x] Add global MIDI bindings for timeline play/pause, stop, record,
