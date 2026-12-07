@@ -571,6 +571,7 @@ export default function GraphCanvas({
         nodes={nodes}
         edges={edges}
         tabIndex={0}
+        forceColorMode={settings.theme === 'light' ? 'light' : 'dark'}
         aria-label={t('Routing canvas')}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
