@@ -210,7 +210,9 @@ internal sealed partial class WebShellController
                 _translationDownloadCancel?.Cancel();
             }
 
-            TranslationRegistry.StopTranslationModel(modelId);
+            Task stopped = TranslationRegistry.StopTranslationModel(modelId);
+            // Let cancelled workers release the native model before deleting it.
+            await Task.WhenAny(stopped, Task.Delay(5000)).ConfigureAwait(true);
             TranslationModelCache.Drop(modelId);
             await TranslationModels.DeleteAsync(modelId).ConfigureAwait(true);
             TranslationModelProbe.Clear();

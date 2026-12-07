@@ -244,8 +244,12 @@ internal sealed partial class WebShellController
                 _modelDownloadCancel?.Cancel();
             }
 
-            TranscriptionRegistry.StopModel(modelId);
-            TranslationRegistry.StopSpeechModel(modelId);
+            Task transcriberStopped = TranscriptionRegistry.StopModel(modelId);
+            Task translatorStopped = TranslationRegistry.StopSpeechModel(modelId);
+            // Let cancelled workers release the native model before deleting it.
+            await Task.WhenAny(
+                Task.WhenAll(transcriberStopped, translatorStopped),
+                Task.Delay(5000)).ConfigureAwait(true);
             SpeechModelCache.Drop(modelId);
             await TranscriptionModels.DeleteAsync(modelId).ConfigureAwait(true);
             ModelProbe.Clear();

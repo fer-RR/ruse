@@ -503,7 +503,7 @@ internal static class TranscriptionRegistry
         foreach (var session in sessions) session.Dispose();
     }
 
-    public static void StopModel(string modelId)
+    public static Task StopModel(string modelId)
     {
         List<TranscriptionSession> sessions;
         lock (Lock)
@@ -516,6 +516,7 @@ internal static class TranscriptionRegistry
         }
 
         foreach (var session in sessions) session.Dispose();
+        return Task.WhenAll(sessions.Select(session => session.Completion));
     }
 }
 

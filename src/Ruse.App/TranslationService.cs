@@ -878,7 +878,7 @@ internal static class TranslationRegistry
         foreach (var session in sessions) session.Dispose();
     }
 
-    public static void StopSpeechModel(string modelId)
+    public static Task StopSpeechModel(string modelId)
     {
         List<TranslationSession> sessions;
         lock (Lock)
@@ -891,9 +891,10 @@ internal static class TranslationRegistry
         }
 
         foreach (var session in sessions) session.Dispose();
+        return Task.WhenAll(sessions.Select(session => session.Completion));
     }
 
-    public static void StopTranslationModel(string modelId)
+    public static Task StopTranslationModel(string modelId)
     {
         List<TranslationSession> sessions;
         lock (Lock)
@@ -906,5 +907,6 @@ internal static class TranslationRegistry
         }
 
         foreach (var session in sessions) session.Dispose();
+        return Task.WhenAll(sessions.Select(session => session.Completion));
     }
 }
