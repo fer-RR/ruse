@@ -1076,6 +1076,19 @@ internal sealed partial class WebShellController : IDisposable
 
                 bool sameDevice = string.Equals(
                     sourceEntry.SourceEndpointId, outputNode.DeviceId, StringComparison.OrdinalIgnoreCase);
+
+                // ASIO device ids are not Core Audio endpoint ids. Realtek ASIO
+                // still renders to the Realtek endpoint, so an application that
+                // is already playing there will be heard twice when routed to it.
+                if (!sameDevice && outputNode.IsAsioOutput)
+                {
+                    string driver = AsioIds.NameFromId(outputNode.DeviceId);
+                    string endpointName = sourceEntry.SourceEndpointName ?? string.Empty;
+                    sameDevice =
+                        driver.Contains("Realtek", StringComparison.OrdinalIgnoreCase) &&
+                        endpointName.Contains("Realtek", StringComparison.OrdinalIgnoreCase);
+                }
+
                 if (!sameDevice)
                 {
                     continue;
