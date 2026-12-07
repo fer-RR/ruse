@@ -943,11 +943,12 @@ speech lifecycle, then UI/performance. Audit bullets below remain the full list.
   endpoint. Ruse now refuses the configuration, blocks adding the second
   output, skips WASAPI recovery while ASIO runs, and faults a stalled ASIO
   callback.
-- Fix the native ONNX runtime copy: `Microsoft.ML.OnnxRuntime` 1.31.1 and
+- Native ONNX runtime copy is isolated: `Microsoft.ML.OnnxRuntime` 1.31.1 and
   `org.k2fsa.sherpa.onnx.runtime.win-x64` 2.0.1 both ship `onnxruntime.dll`
-  (1.31.1 vs 1.28.2) to the same output path. A clean build can pick either;
-  Silero VAD fails when the 1.28.2 native lands next to the 1.31.1 managed
-  assembly. Force one version or isolate the sherpa copy.
+  (1.31.1 vs 1.28.2). `BuildTtsHost` now removes the parent
+  `BaseOutputPath`/`OutputPath`/`OutDir` properties so the TTS host builds to
+  its own folder; the app root keeps 1.31.1 and `tts-host` keeps 1.28.2.
+  Alternate-output builds were verified after the change.
 - A 2.5 ms low-latency mode with a larger safety ring is available behind an
   experimental toggle; long soak tests, real-device validation and 128-frame
   device testing remain.

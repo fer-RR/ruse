@@ -45,8 +45,13 @@ internal static class ModelIntegrity
 
     public static void Verify(string actual, string? expected, string name)
     {
-        if (!string.IsNullOrEmpty(expected) &&
-            !string.Equals(actual, expected, StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(expected))
+        {
+            throw new InvalidDataException(
+                $"No SHA-256 is pinned for the downloaded {name}; refusing to install it.");
+        }
+
+        if (!string.Equals(actual, expected, StringComparison.Ordinal))
         {
             throw new InvalidDataException(
                 $"The downloaded {name} failed its SHA-256 check. Delete it and try again.");

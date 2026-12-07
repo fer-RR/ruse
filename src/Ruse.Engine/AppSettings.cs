@@ -409,8 +409,22 @@ public sealed class AppSettings
                 settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath), Options) ?? new AppSettings();
             }
         }
-        catch
+        catch (Exception ex)
         {
+            // Keep the broken file for support instead of silently replacing
+            // it, and tell the user why their preferences were reset.
+            try
+            {
+                string backup = SettingsPath + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                File.Copy(SettingsPath, backup, overwrite: true);
+                Diagnostics.AppLog.Warning(
+                    $"Could not read settings; starting with defaults. A copy was kept at {backup}. {ex.Message}");
+            }
+            catch
+            {
+                Diagnostics.AppLog.Warning(
+                    "Could not read settings; starting with defaults. " + ex.Message);
+            }
         }
 
         settings.IsFirstRun = !exists;

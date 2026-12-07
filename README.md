@@ -14,8 +14,9 @@ headphones, virtual cables, another computer or a recorder — all from one plac
 
 Ruse is a desktop audio router for Windows 10 and 11. Build a routing graph by
 dragging sources, effects and destinations onto a canvas and connecting them
-with cables. It is **not** a DAW, it does **not** install a kernel driver, and
-ASIO is temporarily unavailable in this build. It uses the audio devices you
+with cables. It is **not** a DAW and does **not** install a kernel driver. ASIO
+output and input are supported through the interface's own ASIO driver; ASIO is
+exclusive and Ruse currently runs it at 48 kHz. It uses the audio devices you
 already have, including virtual cables such as VB-CABLE and Voicemeeter.
 
 Everything runs on your PC. Ruse never uploads your audio. Optional

@@ -29,7 +29,9 @@ jobs:
 
       - name: Restore
         shell: pwsh
-        run: dotnet restore src\Ruse.App\Ruse.App.csproj
+        run: |
+          dotnet restore src\Ruse.App\Ruse.App.csproj
+          dotnet restore src\Ruse.TtsHost\Ruse.TtsHost.csproj
 
       - name: Build
         shell: pwsh
@@ -42,15 +44,12 @@ jobs:
           npm ci
           npm test
 
-      - name: Engine self-tests
+      - name: Full regression
         shell: pwsh
         run: |
-          $exe = "src\Ruse.App\bin\Release\net10.0-windows\Ruse.exe"
-          foreach ($test in @('--web-test', '--effects-test', '--dsp-test', '--chat-test')) {
-            & $exe $test
-            if ($LASTEXITCODE -ne 0) {
-              throw "Ruse $test failed with exit code $LASTEXITCODE"
-            }
+          powershell -ExecutionPolicy Bypass -File scripts\regress-ruse.ps1 -AppDir "src\Ruse.App\bin\Release\net10.0-windows" -TimeoutSeconds 300
+          if ($LASTEXITCODE -ne 0) {
+            throw "Ruse regression failed with exit code $LASTEXITCODE"
           }
 
       - name: Package

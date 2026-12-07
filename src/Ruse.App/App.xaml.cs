@@ -1,6 +1,7 @@
 using System.IO;
 using System.Threading;
 using System.Windows;
+using System.Windows.Threading;
 using Ruse.App.Audio;
 using Whisper.net;
 
@@ -88,6 +89,33 @@ public partial class App : Application
         return true;
     }
 
+    private void OnDispatcherUnhandledException(
+        object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Ruse.App.Diagnostics.AppLog.Error("Unhandled exception on the UI thread.", e.Exception);
+        e.Handled = true;
+
+        // Do not leave a half-broken UI running. Headless test modes have no
+        // window, so they exit without trying to show a message box.
+        if (MainWindow is { IsVisible: true })
+        {
+            try
+            {
+                MessageBox.Show(
+                    "Ruse hit an unexpected UI error and needs to close. " +
+                    "Details were written to the log.",
+                    "Ruse",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            catch
+            {
+            }
+        }
+
+        Shutdown(1);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         _activateRegistration?.Unregister(null);
@@ -113,6 +141,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
         int hostIndex = Array.FindIndex(e.Args, a => a.Equals("--vst3-host", StringComparison.OrdinalIgnoreCase));
         if (hostIndex >= 0 && hostIndex + 3 < e.Args.Length)
         {

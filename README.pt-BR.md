@@ -15,9 +15,10 @@ em um só lugar.
 
 Ruse é um roteador de áudio para Windows 10 e 11. Monte um grafo de roteamento
 arrastando fontes, efeitos e destinos para uma tela e ligando tudo com cabos. Ele
-**não** é uma DAW, **não** instala driver de kernel e o ASIO está indisponível
-nesta versão. Ele usa os dispositivos que você já tem, incluindo cabos virtuais
-como VB-CABLE e Voicemeeter.
+**não** é uma DAW e **não** instala driver de kernel. ASIO de saída e entrada é
+suportado pelo driver ASIO da própria interface; o ASIO é exclusivo e o Ruse
+atualmente o usa em 48 kHz. Ele usa os dispositivos que você já tem, incluindo
+cabos virtuais como VB-CABLE e Voicemeeter.
 
 Tudo roda no seu PC. O Ruse nunca envia seu áudio para a internet. Os modelos
 opcionais de transcrição, tradução e voz também rodam localmente depois do

@@ -288,6 +288,18 @@ internal sealed partial class WebShellController
                 "W/\"921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f\"") ==
             "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f" &&
             ModelIntegrity.NormalizeSha256("not-a-hash") == null);
+
+        bool missingHashRejected = false;
+        try
+        {
+            ModelIntegrity.Verify("abc", null, "test model");
+        }
+        catch (InvalidDataException)
+        {
+            missingHashRejected = true;
+        }
+
+        run.Check("model checksum required", missingHashRejected);
     
         var telemetryJson = JsonSerializer.Serialize(new NodeTelemetryDto { UsesGpu = false }, _json);
         run.Check("gpu telemetry contract", telemetryJson.Contains("\"usesGpu\":false", StringComparison.Ordinal));

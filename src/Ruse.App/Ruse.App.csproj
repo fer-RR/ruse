@@ -63,7 +63,7 @@
   </Target>
 
   <Target Name="BuildTtsHost" BeforeTargets="Build" Condition="'$(RuntimeIdentifier)' == '' And Exists('..\Ruse.TtsHost\Ruse.TtsHost.csproj')">
-    <MSBuild Projects="..\Ruse.TtsHost\Ruse.TtsHost.csproj" Targets="Build" Properties="Configuration=$(Configuration)" />
+    <MSBuild Projects="..\Ruse.TtsHost\Ruse.TtsHost.csproj" Targets="Build" Properties="Configuration=$(Configuration)" RemoveProperties="BaseOutputPath;OutputPath;OutDir" />
     <ItemGroup>
       <TtsHostFiles Include="..\Ruse.TtsHost\bin\$(Configuration)\net10.0-windows\**\*" />
     </ItemGroup>

@@ -30,7 +30,7 @@ public static class AtomicFile
                 Directory.CreateDirectory(directory);
             }
 
-            temp = path + ".tmp";
+            temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
             {
