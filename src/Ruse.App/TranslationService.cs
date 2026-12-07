@@ -734,18 +734,15 @@ internal sealed class TranslationSession : IDisposable
         }
 
         _cancel.Cancel();
-        try
-        {
-            // A large model probe can outlive the UI removal; leave the token
-            // alive rather than disposing it under the worker.
-            if (_worker.Wait(TimeSpan.FromMilliseconds(3000)))
-            {
-                _cancel.Dispose();
-            }
-        }
-        catch
-        {
-        }
+
+        // A large model probe can outlive the UI removal. Do not block the UI
+        // waiting for native inference to unwind; release the token when the
+        // worker actually exits.
+        _ = _worker.ContinueWith(
+            _ => _cancel.Dispose(),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 }
 

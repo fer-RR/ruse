@@ -380,21 +380,15 @@ internal sealed class TranscriptionSession : IDisposable
         }
 
         _cancel.Cancel();
-        bool finished = false;
-        try
-        {
-            finished = _worker.Wait(TimeSpan.FromMilliseconds(1500));
-        }
-        catch
-        {
-        }
 
-        // Leave the token alive if the worker is still unwinding; disposing it
-        // under a native inference call turns cancellation into a crash.
-        if (finished)
-        {
-            _cancel.Dispose();
-        }
+        // Do not block the UI while native inference unwinds. The worker owns
+        // the token until it exits; dispose it from a continuation instead of
+        // waiting 1.5 s on the caller thread.
+        _ = _worker.ContinueWith(
+            _ => _cancel.Dispose(),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 }
 
