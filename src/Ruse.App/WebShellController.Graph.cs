@@ -1032,6 +1032,20 @@ internal sealed partial class WebShellController
             output = new OutputNode(enumerator.GetDevice(id));
         }
 
+        var existingConflict = _nodes.Values
+            .Select(node => node.Output)
+            .Where(node => node != null && !node.IsFileRecorder && !node.IsNetworkOutput)
+            .FirstOrDefault(node => SamePhysicalEndpoint(output, node!));
+        if (existingConflict != null)
+        {
+            string newTitle = output.Title;
+            output.Dispose();
+            SetStatus(
+                $"Cannot add '{newTitle}': it shares the Realtek endpoint with " +
+                $"'{existingConflict.Title}'. Use only one of them.");
+            return null;
+        }
+
         var entry = RegisterOutput(output, x, y);
         SetStatus($"Added output: {output.Title}");
         return entry;
@@ -3444,6 +3458,13 @@ internal sealed partial class WebShellController
             }
 
             _routingFaultStopped = false;
+            string? endpointConflict = FindOutputEndpointConflict();
+            if (endpointConflict != null)
+            {
+                ShowError(endpointConflict);
+                return;
+            }
+
             ApplyAsioEngineTiming();
             _graph.AutoRun = true;
             _graph.StartEngine();
@@ -3606,6 +3627,69 @@ internal sealed partial class WebShellController
         }
     }
     private void StopRouting() => _ = StopRoutingAsync();
+
+    /// <summary>
+    /// Realtek ASIO is a WASAPI shim over the Realtek HD Audio endpoint. A
+    /// WASAPI output on that same endpoint (or the endpoint properties dialog)
+    /// reopens the device under the ASIO driver and has crashed
+    /// <c>rthdasio64.dll</c>. Keep one path per physical endpoint.
+    /// </summary>
+    private static bool SamePhysicalEndpoint(OutputNode a, OutputNode b)
+    {
+        if (ReferenceEquals(a, b) ||
+            a.IsFileRecorder || b.IsFileRecorder ||
+            a.IsNetworkOutput || b.IsNetworkOutput ||
+            a.IsAsioOutput == b.IsAsioOutput)
+        {
+            return false;
+        }
+
+        OutputNode asio = a.IsAsioOutput ? a : b;
+        OutputNode wasapi = a.IsAsioOutput ? b : a;
+        string driver = AsioIds.NameFromId(asio.DeviceId);
+        return driver.Contains("Realtek", StringComparison.OrdinalIgnoreCase) &&
+               wasapi.Title.Contains("Realtek", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string? FindOutputEndpointConflict()
+    {
+        var outputs = _nodes.Values
+            .Select(entry => entry.Output)
+            .Where(output => output != null && !output.IsFileRecorder && !output.IsNetworkOutput)
+            .Cast<OutputNode>()
+            .ToList();
+        for (int i = 0; i < outputs.Count; i++)
+        {
+            for (int j = i + 1; j < outputs.Count; j++)
+            {
+                if (!SamePhysicalEndpoint(outputs[i], outputs[j]))
+                {
+                    continue;
+                }
+
+                return $"'{outputs[i].Title}' and '{outputs[j].Title}' use the same physical Realtek endpoint. " +
+                       "Keep only one: Realtek ASIO takes the endpoint exclusively and the Realtek driver crashes " +
+                       "when a WASAPI output reopens it. Delete one of the two output nodes, then start routing again.";
+            }
+        }
+
+        return null;
+    }
+
+    private bool HasRunningAsioConflict(OutputNode output)
+    {
+        foreach (var entry in _nodes.Values)
+        {
+            var other = entry.Output;
+            if (other != null && other.IsAsioOutput && other.IsRunning &&
+                SamePhysicalEndpoint(other, output))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Aligns the graph block with the ASIO device buffer before the renderer

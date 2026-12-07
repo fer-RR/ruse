@@ -321,10 +321,21 @@ public sealed partial class OutputNode : IDisposable
 
     internal void NotifyStalled(string reason)
     {
-        if (_running)
+        if (!_running)
         {
-            Faulted?.Invoke(this, reason);
+            return;
         }
+
+        if (IsAsioOutput)
+        {
+            // The driver stopped calling the buffer callback. Mark the node
+            // stopped and release the driver off this thread; calling Stop from
+            // the watchdog could block on a wedged native callback.
+            _running = false;
+            ThreadPool.QueueUserWorkItem(_ => ReleaseAsio());
+        }
+
+        Faulted?.Invoke(this, reason);
     }
 
     private volatile bool _stopRequested;

@@ -13,6 +13,7 @@ public sealed class AsioCapture : IDisposable
     private const int PacketFrames = 480;      // 10 ms at 48 kHz
     private const int MaxBacklogFrames = 1920; // trim above 40 ms
     private const int KeepBacklogFrames = 480; // trim down to 10 ms
+    private const int TrimFadeFrames = 240;    // 5 ms fade after a trim
 
     private readonly AsioRunner _runner;
     private readonly Thread _feeder;
@@ -22,6 +23,7 @@ public sealed class AsioCapture : IDisposable
     private volatile bool _stop;
     private volatile bool _faulted;
     private int _disposed;
+    private int _fadeFrames;
 
     public event EventHandler<AudioPacketEventArgs>? DataAvailable;
     public event EventHandler<StoppedEventArgs>? RecordingStopped;
@@ -133,6 +135,7 @@ public sealed class AsioCapture : IDisposable
                 {
                     int dropped = ring.SkipOldest(available - KeepBacklogFrames);
                     SkippedFrames += dropped;
+                    _fadeFrames = TrimFadeFrames;
                     available = ring.AvailableFrames;
                 }
 
@@ -147,6 +150,22 @@ public sealed class AsioCapture : IDisposable
                 if (readFrames <= 0)
                 {
                     break;
+                }
+
+                if (_fadeFrames > 0)
+                {
+                    int fade = Math.Min(readFrames, _fadeFrames);
+                    for (int frame = 0; frame < fade; frame++)
+                    {
+                        float gain = 1f - ((_fadeFrames - frame) / (float)TrimFadeFrames);
+                        int index = frame * channels;
+                        for (int channel = 0; channel < channels; channel++)
+                        {
+                            _samples[index + channel] *= gain;
+                        }
+                    }
+
+                    _fadeFrames -= fade;
                 }
 
                 int floats = readFrames * channels;

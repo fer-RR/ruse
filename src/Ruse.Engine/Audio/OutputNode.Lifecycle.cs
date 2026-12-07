@@ -548,8 +548,7 @@ public sealed partial class OutputNode : IDisposable
 
     private void ReleaseAsio()
     {
-        var runner = _asioRunner;
-        _asioRunner = null;
+        var runner = Interlocked.Exchange(ref _asioRunner, null);
         _asioSink = null;
         MinimumEngineTargetFrames = 0;
         if (runner == null)

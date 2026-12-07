@@ -105,6 +105,13 @@ internal sealed partial class WebShellController
                 continue;
             }
 
+            if (HasRunningAsioConflict(output))
+            {
+                // The ASIO shim owns this endpoint. Reopening it from the WASAPI
+                // side resets the device under the driver and can crash it.
+                continue;
+            }
+
             MMDevice? device = null;
             bool rebound = false;
             try
