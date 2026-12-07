@@ -918,12 +918,17 @@ speech lifecycle, then UI/performance. Audit bullets below remain the full list.
 - Re-add ASIO only with a native, callback-safe host and real loopback testing.
   Plan: `docs/ASIO-PLAN-2026-12-06.md` (NAudio.Asio 3.3.0 duplex callback,
   shared `AsioHost`, output → duplex → 64-frame phases). Local blocker: the
-  only registered driver (`Realtek ASIO`) fails `ASIOInit`; ASIO4ALL and
-  FlexASIO are not actually installed.
-  Implemented: catalog, STA host, shared duplex runner, output/input backend,
-  device catalog/persistence, engine-block alignment, `--asio-test`. Pending:
-  real-device playback/loopback and Phase 3 (64-frame engine), gated on that
-  measurement.
+  only registered driver (`Realtek ASIO`) fails `ASIOInit` when the Realtek
+  endpoint is not the default; FlexASIO is installed but needs an active
+  Realtek/USB render endpoint. As of 2026-12-07 the Realtek and USB endpoints
+  enumerate `NotPresent` and only VB-Cable is active, so hardware re-validation
+  is pending.
+  Implemented: catalog (including unavailable drivers with their error),
+  bounded-wait STA host, shared duplex runner, output/input backend, device
+  catalog/persistence, engine-block alignment plus reset/buffer-change
+  re-alignment, `--asio-test` with fake-session lifecycle/reset/retry tests.
+  Pending: real-device playback/loopback and Phase 3 (64-frame engine), gated
+  on that measurement.
 - ASIO channel mapping is fixed to output pair 1/2 and input pair 1/2. Add
   selectable pairs and multi-channel routing. One ASIO output and one ASIO
   input node per driver (the driver is exclusive; route the existing node).

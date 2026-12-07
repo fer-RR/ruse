@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Runtime.ExceptionServices;
 using NAudio.Wave;
 using Ruse.App.Diagnostics;
 
@@ -13,8 +12,10 @@ namespace Ruse.App.Audio;
 /// </summary>
 internal static class AsioThread
 {
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
     private static readonly BlockingCollection<Action> Queue = new();
     private static readonly Thread Host;
+    private static int _abandoned;
 
     static AsioThread()
     {
@@ -40,46 +41,64 @@ internal static class AsioThread
 
     public static bool IsHostThread => Thread.CurrentThread == Host;
 
-    public static T Invoke<T>(Func<T> action)
+    public static T Invoke<T>(Func<T> action, TimeSpan? timeout = null)
     {
         if (IsHostThread)
         {
             return action();
         }
 
-        T result = default!;
-        Exception? error = null;
-        using var done = new ManualResetEventSlim(false);
-        Queue.Add(() =>
+        if (Volatile.Read(ref _abandoned) != 0)
         {
-            try
-            {
-                result = action();
-            }
-            catch (Exception ex)
-            {
-                error = ex;
-            }
-            finally
-            {
-                done.Set();
-            }
-        });
-
-        done.Wait();
-        if (error != null)
-        {
-            ExceptionDispatchInfo.Capture(error).Throw();
+            throw new AsioHostTimeoutException(
+                "The ASIO host thread was abandoned after a driver stopped responding. Restart Ruse to use ASIO again.");
         }
 
-        return result;
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            Queue.Add(() =>
+            {
+                try
+                {
+                    completion.TrySetResult(action());
+                }
+                catch (Exception ex)
+                {
+                    completion.TrySetException(ex);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException("Could not queue an ASIO host command.", ex);
+        }
+
+        TimeSpan wait = timeout ?? DefaultTimeout;
+        try
+        {
+            return completion.Task.WaitAsync(wait).GetAwaiter().GetResult();
+        }
+        catch (TimeoutException)
+        {
+            if (Interlocked.Exchange(ref _abandoned, 1) == 0)
+            {
+                AppLog.Error(
+                    $"The ASIO host did not respond within {wait.TotalSeconds:0.#} s; " +
+                    "abandoning it. Restart Ruse to use ASIO again.");
+            }
+
+            throw new AsioHostTimeoutException(
+                $"The ASIO host did not respond within {wait.TotalSeconds:0.#} s.");
+        }
     }
 
-    public static void Invoke(Action action) => Invoke<object?>(() =>
-    {
-        action();
-        return null;
-    });
+    public static void Invoke(Action action, TimeSpan? timeout = null) =>
+        Invoke<object?>(() =>
+        {
+            action();
+            return null;
+        }, timeout);
 
     public static void Post(Action action)
     {
@@ -89,7 +108,19 @@ internal static class AsioThread
             return;
         }
 
-        Queue.Add(action);
+        if (Volatile.Read(ref _abandoned) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Queue.Add(action);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning("Could not queue an ASIO reset command: " + ex.Message);
+        }
     }
 
     private static void Loop()
@@ -105,6 +136,14 @@ internal static class AsioThread
                 AppLog.Warning("ASIO host command failed: " + ex.Message);
             }
         }
+    }
+}
+
+internal sealed class AsioHostTimeoutException : TimeoutException
+{
+    public AsioHostTimeoutException(string message)
+        : base(message)
+    {
     }
 }
 
@@ -125,15 +164,17 @@ public sealed record AsioStartInfo(
 public sealed class AsioRunner : IDisposable
 {
     private static readonly object Gate = new();
+    private static readonly TimeSpan TeardownTimeout = TimeSpan.FromSeconds(3);
     private static readonly Dictionary<string, AsioRunner> Runners =
         new(StringComparer.OrdinalIgnoreCase);
 
     private readonly string _driverName;
     private readonly AsioDriverDescriptor _descriptor;
     private readonly int _requestedBufferFrames;
+    private readonly Func<string, IAsioSession> _sessionFactory;
     private readonly object _faultGate = new();
 
-    private AsioDevice? _device;
+    private IAsioSession? _device;
     private AsioOutputSink? _output;
     private AsioInputRing? _input;
     private object? _outputOwner;
@@ -145,11 +186,16 @@ public sealed class AsioRunner : IDisposable
     private int _recoveryAttempts;
     private long _lastRecoveryTick;
 
-    private AsioRunner(string driverName, AsioDriverDescriptor descriptor, int requestedBufferFrames)
+    private AsioRunner(
+        string driverName,
+        AsioDriverDescriptor descriptor,
+        int requestedBufferFrames,
+        Func<string, IAsioSession>? sessionFactory = null)
     {
         _driverName = driverName;
         _descriptor = descriptor;
         _requestedBufferFrames = requestedBufferFrames;
+        _sessionFactory = sessionFactory ?? (name => new NaudioAsioSession(name));
         StartInfo = new AsioStartInfo(
             AsioBufferPolicy.Choose(descriptor, requestedBufferFrames),
             48000,
@@ -157,6 +203,13 @@ public sealed class AsioRunner : IDisposable
             descriptor.InputLatencySamples,
             descriptor.OutputLatencySamples);
     }
+
+    /// <summary>Creates an unregistered runner with a fake session for tests.</summary>
+    internal static AsioRunner CreateForTest(
+        AsioDriverDescriptor descriptor,
+        Func<string, IAsioSession> sessionFactory,
+        int requestedBufferFrames = AsioBufferPolicy.DefaultRequestedFrames) =>
+        new(descriptor.Name, descriptor, requestedBufferFrames, sessionFactory);
 
     public string DriverName => _driverName;
     public AsioDriverDescriptor Descriptor => _descriptor;
@@ -395,12 +448,7 @@ public sealed class AsioRunner : IDisposable
     private void OpenLocked()
     {
         ThrowIfDisposed();
-        int[] inputChannels = _descriptor.InputChannels switch
-        {
-            >= 2 => new[] { 0, 1 },
-            1 => new[] { 0 },
-            _ => Array.Empty<int>(),
-        };
+        int[] inputChannels = AsioChannelMap.Inputs(_descriptor);
         int requestedBuffer = AsioBufferPolicy.Choose(_descriptor, _requestedBufferFrames);
 
         if (inputChannels.Length > 0)
@@ -459,89 +507,50 @@ public sealed class AsioRunner : IDisposable
         }
     }
 
-    private sealed class AsioBufferRangeException : Exception
-    {
-        public AsioBufferRangeException(int min, int max, Exception inner)
-            : base(inner.Message, inner)
-        {
-            Min = min;
-            Max = max;
-        }
-
-        public int Min { get; }
-        public int Max { get; }
-    }
-
     private void OpenDeviceLocked(int[] inputChannels, int requestedBuffer)
     {
-        var device = AsioDevice.Open(_driverName);
+        IAsioSession session = _sessionFactory(_driverName);
         try
         {
-            device.Stopped += OnDeviceStopped;
-            device.DriverResetRequest += OnDriverResetRequest;
-            device.ResyncOccurred += OnResyncOccurred;
-            device.LatenciesChanged += OnLatenciesChanged;
+            session.Stopped += OnDeviceStopped;
+            session.ResetRequested += OnDriverResetRequest;
+            session.ResyncRequested += OnResyncOccurred;
+            session.LatenciesChanged += OnLatenciesChanged;
 
-            var options = new AsioDuplexOptions
-            {
-                OutputChannels = new[] { 0, 1 },
-                InputChannels = inputChannels,
-                SampleRate = 48000,
-                // The driver may change its buffer bounds when it applies the
-                // requested sample rate. Try the catalog value first, then the
-                // post-rate minimum on a fresh device (see TryOpenWithBufferRetry).
-                BufferSize = requestedBuffer > 0 ? requestedBuffer : null,
-                Processor = Process,
-            };
+            var config = new AsioSessionConfig(
+                _driverName,
+                AsioChannelMap.Outputs(_descriptor),
+                inputChannels,
+                48000,
+                requestedBuffer > 0 ? requestedBuffer : null);
 
-            device.InitDuplex(options);
-
-            int frames = device.FramesPerBuffer > 0
-                ? device.FramesPerBuffer
-                : requestedBuffer;
-            int rate = device.CurrentSampleRate > 0 ? device.CurrentSampleRate : 48000;
+            AsioStartInfo info = session.Configure(config, Process);
+            _device = session;
             _input = inputChannels.Length > 0
-                ? new AsioInputRing(inputChannels.Length, rate, frames)
+                ? new AsioInputRing(inputChannels.Length, info.SampleRate, info.FramesPerBuffer)
                 : null;
-            _device = device;
-            StartInfo = new AsioStartInfo(
-                frames,
-                rate,
-                inputChannels.Length,
-                device.InputLatencySamples,
-                device.OutputLatencySamples);
-            _output?.Prepare(frames);
+            StartInfo = info;
+            _output?.Prepare(info.FramesPerBuffer);
+            _input?.Prepare(info.FramesPerBuffer);
 
-            device.Start();
+            session.Start();
             _started = true;
             _recoveryAttempts = 0;
             AppLog.Info(
-                $"ASIO '{_driverName}': started at {rate} Hz, {frames} frames " +
-                $"({frames * 1000.0 / rate:0.00} ms), channels {inputChannels.Length} in / 2 out, " +
-                $"latency {StartInfo.InputLatencyFrames}/{StartInfo.OutputLatencyFrames} frames.");
-        }
-        catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "requestedBufferSize")
-        {
-            int min = device.Capabilities.BufferMinSize;
-            int max = device.Capabilities.BufferMaxSize;
-            Cleanup();
-            throw new AsioBufferRangeException(min, max, ex);
+                $"ASIO '{_driverName}': started at {info.SampleRate} Hz, {info.FramesPerBuffer} frames " +
+                $"({info.FramesPerBuffer * 1000.0 / Math.Max(1, info.SampleRate):0.00} ms), " +
+                $"channels {inputChannels.Length} in / 2 out, " +
+                $"latency {info.InputLatencyFrames}/{info.OutputLatencyFrames} frames.");
         }
         catch
         {
-            Cleanup();
-            throw;
-        }
-
-        void Cleanup()
-        {
-            device.Stopped -= OnDeviceStopped;
-            device.DriverResetRequest -= OnDriverResetRequest;
-            device.ResyncOccurred -= OnResyncOccurred;
-            device.LatenciesChanged -= OnLatenciesChanged;
+            session.Stopped -= OnDeviceStopped;
+            session.ResetRequested -= OnDriverResetRequest;
+            session.ResyncRequested -= OnResyncOccurred;
+            session.LatenciesChanged -= OnLatenciesChanged;
             try
             {
-                device.Dispose();
+                session.Dispose();
             }
             catch
             {
@@ -549,6 +558,7 @@ public sealed class AsioRunner : IDisposable
 
             _device = null;
             _input = null;
+            throw;
         }
     }
 
@@ -568,18 +578,18 @@ public sealed class AsioRunner : IDisposable
         }
     }
 
-    private void OnDeviceStopped(object? sender, StoppedEventArgs e)
+    private void OnDeviceStopped(string message)
     {
+        _started = false;
         if (_stopping)
         {
             return;
         }
 
-        _started = false;
-        RaiseFault(e.Exception?.Message ?? "The ASIO driver stopped.");
+        RaiseFault(message);
     }
 
-    private void OnDriverResetRequest(object? sender, EventArgs e)
+    private void OnDriverResetRequest()
     {
         if (_stopping)
         {
@@ -589,15 +599,15 @@ public sealed class AsioRunner : IDisposable
         AsioThread.Post(() => Recover("driver reset request"));
     }
 
-    private void OnResyncOccurred(object? sender, EventArgs e)
+    private void OnResyncOccurred()
     {
-        // The driver lost its clock alignment. The engine ring already trims
-        // overfill with a crossfade; count the event through the fault log's
-        // deferred path instead of touching the audio callback.
+        // The driver lost its clock alignment. Drop pre-resync capture audio;
+        // the engine ring already trims overfill with a crossfade.
+        _input?.RequestReset();
         AppLog.Info($"ASIO '{_driverName}': driver requested a resync.");
     }
 
-    private void OnLatenciesChanged(object? sender, EventArgs e)
+    private void OnLatenciesChanged()
     {
         if (_device == null)
         {
@@ -611,11 +621,37 @@ public sealed class AsioRunner : IDisposable
                 InputLatencyFrames = _device.InputLatencySamples,
                 OutputLatencyFrames = _device.OutputLatencySamples,
             };
-            LatencyChanged?.Invoke();
+            RaiseLatencyChanged();
         }
         catch
         {
         }
+    }
+
+    /// <summary>
+    /// Latency handlers touch the engine config and may recompile, so they must
+    /// not run on the ASIO host thread. A handler that waits for the host while
+    /// the host waits for a graph lock would deadlock.
+    /// </summary>
+    private void RaiseLatencyChanged()
+    {
+        Action? handler = LatencyChanged;
+        if (handler == null)
+        {
+            return;
+        }
+
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                handler();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                AppLog.Warning($"ASIO '{_driverName}' latency handler failed: {ex.Message}");
+            }
+        });
     }
 
     private void Recover(string reason)
@@ -648,21 +684,53 @@ public sealed class AsioRunner : IDisposable
             int frames = _device.FramesPerBuffer > 0
                 ? _device.FramesPerBuffer
                 : StartInfo.FramesPerBuffer;
-            int rate = _device.CurrentSampleRate > 0 ? _device.CurrentSampleRate : StartInfo.SampleRate;
+            int rate = _device.SampleRate > 0 ? _device.SampleRate : StartInfo.SampleRate;
             StartInfo = new AsioStartInfo(
                 frames,
                 rate,
                 StartInfo.InputChannels,
                 _device.InputLatencySamples,
                 _device.OutputLatencySamples);
+
+            // A reset can change the granted buffer size. Pre-size the callback
+            // scratches and drop any pre-reset capture audio before restarting.
+            _output?.Prepare(frames);
+            _input?.Prepare(frames);
+            _input?.RequestReset();
             _device.Start();
             _started = true;
-            LatencyChanged?.Invoke();
+            RaiseLatencyChanged();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _started = false;
-            RaiseFault($"ASIO '{_driverName}' could not recover: {ex.Message}");
+            // Reinitialize reuses the old buffer request. If the driver changed
+            // its range, reopen the device so the normal buffer retry applies.
+            AppLog.Warning(
+                $"ASIO '{_driverName}': reinitialize failed ({ex.Message}); reopening.");
+            try
+            {
+                var old = _device;
+                _device = null;
+                _started = false;
+                _input?.RequestReset();
+                try
+                {
+                    old?.Dispose();
+                }
+                catch
+                {
+                }
+
+                OpenLocked();
+                RaiseLatencyChanged();
+                return;
+            }
+            catch (Exception reopenEx) when (reopenEx is not OutOfMemoryException)
+            {
+                _started = false;
+                RaiseFault($"ASIO '{_driverName}' could not recover: {reopenEx.Message}");
+                return;
+            }
         }
     }
 
@@ -703,30 +771,43 @@ public sealed class AsioRunner : IDisposable
         }
 
         _stopping = true;
-        AsioThread.Invoke(() =>
+        try
         {
-            device.Stopped -= OnDeviceStopped;
-            device.DriverResetRequest -= OnDriverResetRequest;
-            device.ResyncOccurred -= OnResyncOccurred;
-            device.LatenciesChanged -= OnLatenciesChanged;
-            try
+            AsioThread.Invoke(() =>
             {
-                device.Stop();
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warning($"ASIO '{_driverName}' stop failed: {ex.Message}");
-            }
+                device.Stopped -= OnDeviceStopped;
+                device.ResetRequested -= OnDriverResetRequest;
+                device.ResyncRequested -= OnResyncOccurred;
+                device.LatenciesChanged -= OnLatenciesChanged;
+                try
+                {
+                    device.Stop();
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warning($"ASIO '{_driverName}' stop failed: {ex.Message}");
+                }
 
-            try
-            {
-                device.Dispose();
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warning($"ASIO '{_driverName}' dispose failed: {ex.Message}");
-            }
-        });
+                try
+                {
+                    device.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warning($"ASIO '{_driverName}' dispose failed: {ex.Message}");
+                }
+            }, TeardownTimeout);
+        }
+        catch (AsioHostTimeoutException ex)
+        {
+            // The host is wedged in native code. Do not block the caller or
+            // touch the device again; the driver stays loaded until exit.
+            AppLog.Error($"ASIO '{_driverName}' was left running: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning($"ASIO '{_driverName}' teardown failed: {ex.Message}");
+        }
     }
 }
 
@@ -763,7 +844,11 @@ public sealed class AsioOutputSink
         int needed = frames * 2;
         if (_interleaved.Length < needed)
         {
-            _interleaved = new float[needed];
+            // Prepare() sizes this before Start. If a driver ever hands back a
+            // larger block anyway, skip the copy (NAudio clears the output
+            // float buffers first, so this is silence) instead of allocating
+            // on the realtime callback thread.
+            return;
         }
 
         var interleaved = _interleaved.AsSpan(0, needed);
@@ -797,6 +882,7 @@ public sealed class AsioInputRing
     private readonly FloatRingBuffer _ring;
     private readonly AutoResetEvent _signal = new(false);
     private float[] _scratch = Array.Empty<float>();
+    private int _resetRequested;
 
     internal AsioInputRing(int channels, int sampleRate, int framesPerBuffer)
     {
@@ -826,7 +912,9 @@ public sealed class AsioInputRing
         int needed = frames * Channels;
         if (_scratch.Length < needed)
         {
-            _scratch = new float[needed * 2];
+            // Prepare() sizes this before Start; never allocate on the ASIO
+            // callback thread. Dropping one block is better than an RT alloc.
+            return;
         }
 
         if (channels == 1)
@@ -866,9 +954,19 @@ public sealed class AsioInputRing
 
     public bool Wait(int milliseconds) => _signal.WaitOne(milliseconds);
 
-    public void Reset()
+    /// <summary>Asks the capture feeder to drop pre-reset audio at the live edge.</summary>
+    public void RequestReset() => Interlocked.Exchange(ref _resetRequested, 1);
+
+    /// <summary>True once per request; consumed on the capture feeder thread.</summary>
+    public bool ConsumeResetRequest() => Interlocked.Exchange(ref _resetRequested, 0) != 0;
+
+    /// <summary>Pre-sizes the conversion scratch after a driver buffer change.</summary>
+    public void Prepare(int frames)
     {
-        _ring.Clear();
-        _signal.Set();
+        int needed = Math.Max(1, frames) * Channels;
+        if (_scratch.Length < needed)
+        {
+            _scratch = new float[needed];
+        }
     }
 }

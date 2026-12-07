@@ -70,15 +70,60 @@ public static class AsioBufferPolicy
             max);
 
         int granularity = descriptor.BufferGranularity;
-        if (granularity > 1)
+        if (granularity == -1)
+        {
+            // ASIO uses -1 to mean "power-of-two sizes starting at minSize,
+            // doubling up to maxSize" (asio.h). That is not always an absolute
+            // power of two when the driver's minimum is not one.
+            value = ChoosePowerOfTwo(value, min, max);
+        }
+        else if (granularity > 1)
         {
             int lower = (value / granularity) * granularity;
-            int upper = lower + granularity;
-            value = value - lower < upper - value ? lower : upper;
+            int upper = lower == value ? value : lower + granularity;
+            if (lower < min)
+            {
+                // The grid starts below the driver's minimum; use the first
+                // valid step above it, or the minimum if the range is tiny.
+                value = upper <= max ? upper : min;
+            }
+            else if (upper > max)
+            {
+                value = lower;
+            }
+            else
+            {
+                value = value - lower <= upper - value ? lower : upper;
+            }
+
             value = Math.Clamp(value, min, max);
         }
 
         return value;
+    }
+
+    private static int ChoosePowerOfTwo(int value, int min, int max)
+    {
+        // Valid sizes are min, min*2, min*4, ... <= max. Pick the closest.
+        int best = min;
+        int bestDelta = Math.Abs(min - value);
+        for (long size = min; size <= max && size <= int.MaxValue; size *= 2)
+        {
+            int candidate = (int)size;
+            int delta = Math.Abs(candidate - value);
+            if (delta < bestDelta)
+            {
+                best = candidate;
+                bestDelta = delta;
+            }
+
+            if (size > int.MaxValue / 2)
+            {
+                break;
+            }
+        }
+
+        return Math.Clamp(best, min, max);
     }
 }
 
@@ -132,7 +177,7 @@ public static class AsioCatalog
             {
                 lock (ProbeGate)
                 {
-                    var list = AsioThread.Invoke(ProbeAll);
+                    var list = AsioThread.Invoke(ProbeAll, TimeSpan.FromSeconds(10));
                     lock (CacheGate)
                     {
                         _cache = list;
@@ -168,7 +213,7 @@ public static class AsioCatalog
                 }
             }
 
-            var list = AsioThread.Invoke(ProbeAll);
+            var list = AsioThread.Invoke(ProbeAll, TimeSpan.FromSeconds(10));
             lock (CacheGate)
             {
                 _cache = list;

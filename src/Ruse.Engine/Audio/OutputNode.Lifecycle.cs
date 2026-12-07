@@ -493,30 +493,7 @@ public sealed partial class OutputNode : IDisposable
                                1000.0 / Math.Max(1, info.SampleRate);
             _lowLatency = true;
             _exclusiveStream = true;
-            MinimumEngineTargetFrames = info.FramesPerBuffer;
-
-            // The catalog was probed before the driver applied 48 kHz, so its
-            // buffer range can differ from the granted size. If routing start
-            // aligned the block to the old value, align again and recompile
-            // rather than carrying a two-block ring.
-            int configuredBlock = AudioEngineConfig.BlockFrames;
-            if (info.FramesPerBuffer >= AudioEngineConfig.MinBlockFrames &&
-                info.FramesPerBuffer <= AudioEngineConfig.MaxBlockFrames &&
-                AsioAlignedBlockFrames > 0 &&
-                configuredBlock == AsioAlignedBlockFrames &&
-                configuredBlock != info.FramesPerBuffer)
-            {
-                AudioEngineConfig.Configure(
-                    info.FramesPerBuffer,
-                    info.FramesPerBuffer,
-                    AudioEngineConfig.OutputBufferPeriods,
-                    AudioEngineConfig.OutputBufferManualMs);
-                AsioAlignedBlockFrames = info.FramesPerBuffer;
-                EngineInvalidate?.Invoke();
-                Ruse.App.Diagnostics.AppLog.Info(
-                    $"Output '{Title}': ASIO granted {info.FramesPerBuffer} frames; " +
-                    $"engine block re-aligned from {configuredBlock}.");
-            }
+            AlignAsioEngineBlock(info.FramesPerBuffer);
 
             RefreshRoutes();
 
@@ -587,6 +564,39 @@ public sealed partial class OutputNode : IDisposable
 
         _outputLatencyMs = Math.Max(runner.OutputLatencyFrames, runner.FramesPerBuffer) *
                            1000.0 / Math.Max(1, runner.SampleRate);
+
+        // A driver reset can change the granted buffer size, which changes the
+        // ring target and, if routing start aligned it, the engine block.
+        AlignAsioEngineBlock(runner.FramesPerBuffer);
+    }
+
+    /// <summary>
+    /// Sets the ASIO ring floor and re-aligns/recompiles the engine block when
+    /// the driver grants a different size than routing start selected.
+    /// </summary>
+    private void AlignAsioEngineBlock(int frames)
+    {
+        MinimumEngineTargetFrames = frames;
+        int configuredBlock = AudioEngineConfig.BlockFrames;
+        if (frames < AudioEngineConfig.MinBlockFrames ||
+            frames > AudioEngineConfig.MaxBlockFrames ||
+            AsioAlignedBlockFrames <= 0 ||
+            configuredBlock != AsioAlignedBlockFrames ||
+            configuredBlock == frames)
+        {
+            return;
+        }
+
+        AudioEngineConfig.Configure(
+            frames,
+            frames,
+            AudioEngineConfig.OutputBufferPeriods,
+            AudioEngineConfig.OutputBufferManualMs);
+        AsioAlignedBlockFrames = frames;
+        EngineInvalidate?.Invoke();
+        Ruse.App.Diagnostics.AppLog.Info(
+            $"Output '{Title}': ASIO granted {frames} frames; " +
+            $"engine block re-aligned from {configuredBlock}.");
     }
 
     private sealed class DirectGraphProvider : IWaveProvider

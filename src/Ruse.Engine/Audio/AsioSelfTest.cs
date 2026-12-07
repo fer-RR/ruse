@@ -1,4 +1,5 @@
 using System.Text;
+using NAudio.Wave;
 
 namespace Ruse.App.Audio;
 
@@ -48,6 +49,61 @@ public static class AsioSelfTest
         Check(AsioBufferPolicy.Choose(descriptor, 100) == 128, "buffer granularity", notes, ref ok);
         Check(AsioBufferPolicy.Choose(descriptor, 0) == 128, "buffer default", notes, ref ok);
 
+        var powerOfTwo = new AsioDriverDescriptor
+        {
+            Name = "policy-pow2",
+            BufferMinSize = 64,
+            BufferMaxSize = 2048,
+            BufferPreferredSize = 256,
+            BufferGranularity = -1,
+            Supports48k = true,
+            OutputChannels = 2,
+        };
+        Check(AsioBufferPolicy.Choose(powerOfTwo, 100) == 128, "buffer power-of-two", notes, ref ok);
+        Check(AsioBufferPolicy.Choose(powerOfTwo, 300) == 256, "buffer power-of-two 300", notes, ref ok);
+        var oddMinimum = new AsioDriverDescriptor
+        {
+            Name = "policy-pow2-odd",
+            BufferMinSize = 48,
+            BufferMaxSize = 1536,
+            BufferPreferredSize = 192,
+            BufferGranularity = -1,
+            Supports48k = true,
+            OutputChannels = 2,
+        };
+        Check(AsioBufferPolicy.Choose(oddMinimum, 100) == 96, "buffer power-of-two min base", notes, ref ok);
+        Check(AsioBufferPolicy.Choose(oddMinimum, 300) == 384, "buffer power-of-two min base 300", notes, ref ok);
+        var narrowGrid = new AsioDriverDescriptor
+        {
+            Name = "policy-grid",
+            BufferMinSize = 100,
+            BufferMaxSize = 120,
+            BufferPreferredSize = 100,
+            BufferGranularity = 64,
+            Supports48k = true,
+            OutputChannels = 2,
+        };
+        Check(AsioBufferPolicy.Choose(narrowGrid, 100) == 100, "buffer grid below min", notes, ref ok);
+        var grid = new AsioDriverDescriptor
+        {
+            Name = "policy-grid2",
+            BufferMinSize = 100,
+            BufferMaxSize = 1000,
+            BufferPreferredSize = 100,
+            BufferGranularity = 64,
+            Supports48k = true,
+            OutputChannels = 2,
+        };
+        Check(AsioBufferPolicy.Choose(grid, 100) == 128, "buffer grid first step", notes, ref ok);
+
+        Check(AsioChannelMap.Outputs(descriptor).Length == 2, "channel outputs stereo", notes, ref ok);
+        Check(AsioChannelMap.Inputs(descriptor).Length == 0, "channel inputs none", notes, ref ok);
+        var monoDescriptor = new AsioDriverDescriptor { InputChannels = 1, OutputChannels = 1 };
+        Check(AsioChannelMap.Inputs(monoDescriptor).SequenceEqual(new[] { 0 }), "channel mono input", notes, ref ok);
+        Check(AsioChannelMap.Outputs(monoDescriptor).Length == 0, "channel mono output rejected", notes, ref ok);
+        var stereoDescriptor = new AsioDriverDescriptor { InputChannels = 8, OutputChannels = 8 };
+        Check(AsioChannelMap.Inputs(stereoDescriptor).SequenceEqual(new[] { 0, 1 }), "channel stereo input", notes, ref ok);
+
         // The planar copy path used by the ASIO callback, without a driver.
         var node = OutputNode.CreateForAsio("surface-test", "ASIO surface");
         try
@@ -65,6 +121,82 @@ public static class AsioSelfTest
         finally
         {
             node.Dispose();
+        }
+
+        // Fake-session lifecycle: buffer retry, reset, duplex input, teardown.
+        var fakeDescriptor = new AsioDriverDescriptor
+        {
+            Name = "Fake ASIO",
+            OutputChannels = 2,
+            InputChannels = 2,
+            SampleRate = 48000,
+            BufferMinSize = 128,
+            BufferMaxSize = 512,
+            BufferPreferredSize = 256,
+            BufferGranularity = 1,
+            Supports48k = true,
+        };
+        var fake = new FakeAsioSession { Frames = 256 };
+        var fakeRunner = AsioRunner.CreateForTest(fakeDescriptor, _ => fake);
+        var fakeNode = OutputNode.CreateForAsio("Fake ASIO", "Fake ASIO");
+        try
+        {
+            var info = fakeRunner.EnsureOutput(new AsioOutputSink(fakeNode));
+            Check(info.FramesPerBuffer == 256 && fake.ConfigureCount == 1 &&
+                  fake.StartCount == 1, "fake output start", notes, ref ok);
+
+            var inputInfo = fakeRunner.EnsureInput();
+            Check(fakeRunner.Input != null && inputInfo.InputChannels == 2,
+                "fake duplex input", notes, ref ok);
+
+            fake.RaiseReset();
+            AsioThread.Invoke(() => { });
+            Check(fake.ReinitializeCount == 1 && fake.StartCount == 2,
+                "fake driver reset", notes, ref ok);
+
+            fake.RaiseResync();
+            Check(fakeRunner.Input!.ConsumeResetRequest(),
+                "fake resync input reset", notes, ref ok);
+            fake.RaiseLatency();
+        }
+        finally
+        {
+            fakeRunner.Dispose();
+            fakeNode.Dispose();
+        }
+
+        Check(fake.DisposeCount == 1 && fake.StopCount >= 2,
+            "fake session teardown", notes, ref ok);
+
+        var retrySessions = new List<FakeAsioSession>();
+        FakeAsioSession RetryFactory(string _)
+        {
+            bool first = retrySessions.Count == 0;
+            var session = new FakeAsioSession
+            {
+                Frames = first ? 256 : 192,
+                ThrowRangeOnce = first,
+                RangeMin = 192,
+            };
+            retrySessions.Add(session);
+            return session;
+        }
+
+        var retryRunner = AsioRunner.CreateForTest(fakeDescriptor, RetryFactory);
+        var retryNode = OutputNode.CreateForAsio("Fake ASIO retry", "Fake ASIO retry");
+        try
+        {
+            var retryInfo = retryRunner.EnsureOutput(new AsioOutputSink(retryNode));
+            Check(retrySessions.Count == 2 &&
+                  retrySessions[0].DisposeCount == 1 &&
+                  retrySessions[1].StartCount == 1 &&
+                  retryInfo.FramesPerBuffer == 192,
+                "fake buffer retry", notes, ref ok);
+        }
+        finally
+        {
+            retryRunner.Dispose();
+            retryNode.Dispose();
         }
 
         return (ok, ok ? "ASIO surface OK" : "ASIO surface failed: " + string.Join(", ", notes));

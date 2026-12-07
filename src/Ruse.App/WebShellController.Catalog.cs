@@ -385,6 +385,7 @@ internal sealed partial class WebShellController
         AsioCatalog.WarmUp();
         foreach (var driver in AsioCatalog.Snapshot())
         {
+            bool added = false;
             string details = driver.Available
                 ? $"ASIO driver - {driver.OutputChannels} out / {driver.InputChannels} in, " +
                   $"{driver.SampleRate} Hz, preferred buffer {driver.BufferPreferredSize} frames. " +
@@ -407,6 +408,7 @@ internal sealed partial class WebShellController
                     Provider = "ASIO",
                     Badge = "ASIO",
                 });
+                added = true;
             }
 
             if (driver.InputChannels >= 1)
@@ -419,6 +421,25 @@ internal sealed partial class WebShellController
                     Subtitle = subtitle,
                     Details = details,
                     Direction = "capture",
+                    Provider = "ASIO",
+                    Badge = "ASIO",
+                });
+                added = true;
+            }
+
+            if (!added && driver.Error != null)
+            {
+                // A failed probe has no channel counts, but hiding the driver
+                // also hides the reason (for example the Realtek default-
+                // endpoint hint, or a bad FlexASIO TOML).
+                outputs.Add(new CatalogItemDto
+                {
+                    Id = driver.Id,
+                    Kind = "output",
+                    Name = driver.Name,
+                    Subtitle = subtitle,
+                    Details = driver.Error,
+                    Direction = "playback",
                     Provider = "ASIO",
                     Badge = "ASIO",
                 });

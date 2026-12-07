@@ -122,6 +122,15 @@ public sealed class AsioCapture : IDisposable
                 break;
             }
 
+            if (ring.ConsumeResetRequest())
+            {
+                // A driver reset/reinitialize invalidates the audio already in
+                // the ring. The feeder is the consumer, so it can safely drop
+                // the stale head and fade back in.
+                ring.SkipOldest(ring.AvailableFrames);
+                _fadeFrames = TrimFadeFrames;
+            }
+
             while (!_stop)
             {
                 int channels = ring.Channels;
