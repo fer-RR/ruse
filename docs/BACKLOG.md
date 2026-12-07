@@ -932,6 +932,12 @@ speech lifecycle, then UI/performance. Audit bullets below remain the full list.
   Measured with the correct default: 304-frame buffer (6.33 ms), ~14 ms output
   latency, one startup underrun in 30 s. Surface the hint in the UI and prefer
   FlexASIO or a native USB interface for sub-10 ms testing.
+- Never keep a WASAPI Realtek output and Realtek ASIO on the same endpoint:
+  Windows Error Reporting recorded `APPCRASH` in `rthdasio64.dll` 3.1.15.3
+  (`c0000005` at `0x74d9`) after the WASAPI recovery/property dialog reset the
+  endpoint. Ruse now refuses the configuration, blocks adding the second
+  output, skips WASAPI recovery while ASIO runs, and faults a stalled ASIO
+  callback.
 - Fix the native ONNX runtime copy: `Microsoft.ML.OnnxRuntime` 1.31.1 and
   `org.k2fsa.sherpa.onnx.runtime.win-x64` 2.0.1 both ship `onnxruntime.dll`
   (1.31.1 vs 1.28.2) to the same output path. A clean build can pick either;
