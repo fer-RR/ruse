@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import { parseSync } from 'oxc-parser';
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = path.join(webRoot, 'src');
@@ -14,77 +14,81 @@ function walk(directory) {
   });
 }
 
+function parse(file) {
+  return parseSync(file, fs.readFileSync(file, 'utf8')).program;
+}
+
+function visit(node, callback, parent = null) {
+  if (!node || typeof node !== 'object') return;
+  if (typeof node.type === 'string') callback(node, parent);
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'parent') continue;
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, callback, node);
+    } else if (value && typeof value === 'object' && typeof value.type === 'string') {
+      visit(value, callback, node);
+    }
+  }
+}
+
 function textOf(node) {
-  return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
-    ? node.text
-    : null;
+  if (!node) return null;
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
+    return node.quasis[0]?.value?.cooked ?? null;
+  }
+  return null;
 }
 
 function sourceKeys() {
   const keys = new Set();
   for (const file of walk(sourceRoot)) {
     if (!/\.tsx?$/.test(file) || file.startsWith(localeRoot + path.sep)) continue;
-    const source = ts.createSourceFile(
-      file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true,
-      file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-    const visit = node => {
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-        const arg = node.expression.text === 't'
+    visit(parse(file), (node, parent) => {
+      if (node.type === 'CallExpression' && node.callee?.type === 'Identifier') {
+        const arg = node.callee.name === 't'
           ? node.arguments[0]
-          : node.expression.text === 'translate'
+          : node.callee.name === 'translate'
             ? node.arguments[1]
             : undefined;
-        if (arg) {
-          const key = textOf(arg);
-          if (key !== null) keys.add(key);
-        }
+        const key = textOf(arg);
+        if (key !== null) keys.add(key);
       }
 
       // SettingsSection translates its title internally, so raw JSX titles
       // are keys even though they do not appear in a t(...) call.
-      if (ts.isJsxAttribute(node) &&
-          node.name.getText() === 'title' &&
-          node.initializer &&
-          ts.isStringLiteral(node.initializer)) {
-        const opening = node.parent?.parent;
-        const tag = opening && (ts.isJsxOpeningElement(opening) ||
-          ts.isJsxSelfClosingElement(opening))
-          ? opening.tagName
-          : null;
-        if (tag && ts.isIdentifier(tag) && tag.text === 'SettingsSection') {
-          keys.add(node.initializer.text);
-        }
+      if (node.type === 'JSXAttribute' &&
+          node.name?.name === 'title' &&
+          parent?.type === 'JSXOpeningElement' &&
+          parent.name?.name === 'SettingsSection') {
+        const key = textOf(node.value);
+        if (key !== null) keys.add(key);
       }
-
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
+    });
   }
   return keys;
 }
 
 function localeEntries(file) {
-  const source = ts.createSourceFile(
-    file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const entries = new Map();
   const duplicates = [];
-  const visit = node => {
-    if (ts.isVariableDeclaration(node) && node.initializer &&
-        ts.isObjectLiteralExpression(node.initializer)) {
-      for (const property of node.initializer.properties) {
-        if (!ts.isPropertyAssignment(property)) continue;
-        const key = ts.isStringLiteral(property.name) || ts.isIdentifier(property.name)
-          ? property.name.text
-          : null;
-        const value = textOf(property.initializer);
+  visit(parse(file), node => {
+    if (node.type !== 'VariableDeclaration') return;
+    for (const declarator of node.declarations) {
+      const init = declarator.init;
+      if (!init || init.type !== 'ObjectExpression') continue;
+      for (const property of init.properties) {
+        if (property.type !== 'Property' || property.computed) continue;
+        const key = property.key.type === 'Identifier'
+          ? property.key.name
+          : textOf(property.key);
+        const value = textOf(property.value);
         if (key === null || value === null) continue;
         if (entries.has(key)) duplicates.push(key);
         else entries.set(key, value);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+  });
   return { entries, duplicates };
 }
 

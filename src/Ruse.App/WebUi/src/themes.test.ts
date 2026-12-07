@@ -12,7 +12,7 @@ const themeCss = Object.fromEntries(
     readFileSync(new URL(`./themes/${theme.id}.css`, import.meta.url), 'utf8'),
   ]),
 ) as Record<string, string>;
-const persistence = readFileSync(new URL('../../WebShellController.Persistence.cs', import.meta.url), 'utf8');
+const settings = readFileSync(new URL('../../WebShellController.Settings.cs', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../../WebShellController.cs', import.meta.url), 'utf8');
 const managedThemes = THEME_OPTIONS.filter(theme => theme.id !== 'dark');
 
@@ -39,7 +39,7 @@ describe('theme registry parity', () => {
 
   it.each(managedThemes)('$id has its own CSS file and settings whitelist', theme => {
     expect(themeCss[theme.id]).toContain(`[data-theme="${theme.id}"]`);
-    expect(persistence).toContain(`"${theme.id}"`);
+    expect(settings).toContain(`"${theme.id}"`);
     expect(controller).toContain(`"${theme.id}"`);
   });
 
@@ -64,7 +64,7 @@ describe('theme registry parity', () => {
   it('does not expose the removed Receiver theme', () => {
     expect(THEME_OPTIONS.some(theme => (theme.id as string) === 'receiver')).toBe(false);
     expect(themeOption('receiver').id).toBe('dark');
-    expect(persistence).toContain('"receiver" => "dark"');
+    expect(settings).toContain('"receiver" => "dark"');
     expect(controller).toContain('"receiver" => "dark"');
   });
 
