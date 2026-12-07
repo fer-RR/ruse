@@ -26,6 +26,7 @@ internal sealed class TranscriptionSession : IDisposable
     private readonly List<SubtitleCue> _segments = new();
     private readonly StringBuilder _transcriptBuilder = new();
     private readonly Task _worker;
+    private readonly Task? _waitFor;
     private readonly long _startedAt = Environment.TickCount64;
     private string _baseStatus = "Starting";
     private string _transcript = "";
@@ -39,12 +40,15 @@ internal sealed class TranscriptionSession : IDisposable
     private long _generation;
     private int _disposed;
 
-    public TranscriptionSession(int tapId, string modelId)
+    public TranscriptionSession(int tapId, string modelId, Task? waitFor = null)
     {
         _tapId = tapId;
         ModelId = modelId;
+        _waitFor = waitFor;
         _worker = Task.Run(RunAsync);
     }
+
+    internal Task Completion => _worker;
 
     public string ModelId { get; }
 
@@ -101,6 +105,15 @@ internal sealed class TranscriptionSession : IDisposable
 
     private async Task RunAsync()
     {
+        // Hand off from a replaced reader without blocking the UI. The old
+        // worker is cancelled first; give it the same grace the previous
+        // synchronous Dispose used, then continue if native inference is
+        // still unwinding so transcription cannot stay dead.
+        if (_waitFor != null && !_waitFor.IsCompleted)
+        {
+            await Task.WhenAny(_waitFor, Task.Delay(1500, _cancel.Token));
+        }
+
         WhisperProcessor? processor = null;
         bool speechAcquired = false;
         try
@@ -417,18 +430,23 @@ internal static class TranscriptionRegistry
                 previous = current;
                 Sessions.Remove(tapId);
             }
-
-            TranscriptionProcessor.ClearTap(tapId);
         }
 
-        // Stop the old reader before the replacement starts draining the tap.
+        Replace(tapId, modelId, previous);
+    }
+
+    private static void Replace(int tapId, string modelId, TranscriptionSession? previous)
+    {
+        // Cancel the old reader first. The replacement's worker waits briefly
+        // for it to exit, but this call never blocks the dispatcher.
         previous?.Dispose();
+        TranscriptionProcessor.ClearTap(tapId);
 
         lock (Lock)
         {
             if (!Sessions.ContainsKey(tapId))
             {
-                Sessions[tapId] = new TranscriptionSession(tapId, modelId);
+                Sessions[tapId] = new TranscriptionSession(tapId, modelId, previous?.Completion);
             }
         }
     }
@@ -453,8 +471,13 @@ internal static class TranscriptionRegistry
 
     public static void Restart(int tapId, string modelId)
     {
-        Stop(tapId);
-        Ensure(tapId, modelId);
+        TranscriptionSession? previous;
+        lock (Lock)
+        {
+            Sessions.Remove(tapId, out previous);
+        }
+
+        Replace(tapId, modelId, previous);
     }
 
     public static void Stop(int tapId)

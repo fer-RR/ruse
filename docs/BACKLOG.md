@@ -15,7 +15,9 @@ Keep this short. Nothing is started unless noted.
   `nodeFormat.ts`.
 - [x] Make transcription/translation disposal non-blocking: cancel, then
   release the token from a worker continuation instead of waiting 1.5–3 s on
-  the caller thread.
+  the caller thread. A replacement reader waits up to the same grace period
+  before draining the tap, so the dispatcher never blocks and the old reader
+  still exits first in the normal case.
 - [x] Upgrade Vite 6→8 (Rolldown), `@vitejs/plugin-react` 4→6,
   TypeScript 5.7→7, React Flow 12→13 and lucide-react 0.468→1.88.
 - [x] Replace the TypeScript compiler API in `check-locales.mjs` with

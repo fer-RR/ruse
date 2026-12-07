@@ -42,6 +42,7 @@ internal sealed class TranslationSession : IDisposable
     private readonly StringBuilder _sourceTextBuilder = new();
     private readonly StringBuilder _translatedTextBuilder = new();
     private readonly Task _worker;
+    private readonly Task? _waitFor;
     private readonly long _startedAt = Environment.TickCount64;
 
     private StatelessExecutor? _translator;
@@ -62,7 +63,7 @@ internal sealed class TranslationSession : IDisposable
     private bool _processing;
     private int _disposed;
 
-    public TranslationSession(int tapId, string speechModelId, string translationModelId, string targetCode, string translationProvider = "qwen")
+    public TranslationSession(int tapId, string speechModelId, string translationModelId, string targetCode, string translationProvider = "qwen", Task? waitFor = null)
     {
         _tapId = tapId;
         _speechModelId = speechModelId;
@@ -70,8 +71,11 @@ internal sealed class TranslationSession : IDisposable
         _targetCode = TranslationLanguages.Normalize(targetCode);
         _provider = string.Equals(translationProvider, "opus", StringComparison.OrdinalIgnoreCase)
             ? "opus" : "qwen";
+        _waitFor = waitFor;
         _worker = Task.Run(RunAsync);
     }
+
+    internal Task Completion => _worker;
 
     public string SpeechModelId => _speechModelId;
     public string TranslationModelId => _translationModelId;
@@ -142,6 +146,14 @@ internal sealed class TranslationSession : IDisposable
 
     private async Task RunAsync()
     {
+        // Hand off from a replaced reader without blocking the UI. A large
+        // model probe can outlive the old session; wait the same grace the
+        // previous synchronous Dispose used, then continue.
+        if (_waitFor != null && !_waitFor.IsCompleted)
+        {
+            await Task.WhenAny(_waitFor, Task.Delay(3000, _cancel.Token));
+        }
+
         WhisperProcessor? processor = null;
         bool speechAcquired = false;
         bool translationAcquired = false;
@@ -780,19 +792,31 @@ internal static class TranslationRegistry
                 previous = current;
                 Sessions.Remove(tapId);
             }
-
-            TranscriptionProcessor.ClearTap(tapId);
         }
 
-        // Stop the old reader before the replacement starts draining the tap.
+        Replace(tapId, speechModelId, translationModelId, targetCode, translationProvider, previous);
+    }
+
+    private static void Replace(
+        int tapId,
+        string speechModelId,
+        string translationModelId,
+        string targetCode,
+        string translationProvider,
+        TranslationSession? previous)
+    {
+        // Cancel the old reader first. The replacement's worker waits briefly
+        // for it to exit, but this call never blocks the dispatcher.
         previous?.Dispose();
+        TranscriptionProcessor.ClearTap(tapId);
 
         lock (Lock)
         {
             if (!Sessions.ContainsKey(tapId))
             {
                 Sessions[tapId] = new TranslationSession(
-                    tapId, speechModelId, translationModelId, targetCode, translationProvider);
+                    tapId, speechModelId, translationModelId, targetCode, translationProvider,
+                    previous?.Completion);
             }
         }
     }
@@ -822,8 +846,13 @@ internal static class TranslationRegistry
         string targetCode,
         string translationProvider = "qwen")
     {
-        Stop(tapId);
-        Ensure(tapId, speechModelId, translationModelId, targetCode, translationProvider);
+        TranslationSession? previous;
+        lock (Lock)
+        {
+            Sessions.Remove(tapId, out previous);
+        }
+
+        Replace(tapId, speechModelId, translationModelId, targetCode, translationProvider, previous);
     }
 
     public static void Stop(int tapId)

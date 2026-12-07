@@ -21,24 +21,30 @@ internal sealed partial class WebShellController
 
             foreach (var transcriber in entry.Modifier.Processors.OfType<TranscriptionProcessor>())
             {
-                TranscriptionRegistry.Stop(transcriber.TapId);
                 if (!string.IsNullOrEmpty(entry.TranscriberModel))
                 {
-                    TranscriptionRegistry.Ensure(transcriber.TapId, entry.TranscriberModel);
+                    TranscriptionRegistry.Restart(transcriber.TapId, entry.TranscriberModel);
+                }
+                else
+                {
+                    TranscriptionRegistry.Stop(transcriber.TapId);
                 }
             }
 
             foreach (var translator in entry.Modifier.Processors.OfType<TranslatorProcessor>())
             {
-                TranslationRegistry.Stop(translator.TapId);
                 if (!string.IsNullOrEmpty(entry.TranscriberModel))
                 {
-                    TranslationRegistry.Ensure(
+                    TranslationRegistry.Restart(
                         translator.TapId,
                         entry.TranscriberModel,
                         entry.TranslatorModel ?? "",
                         entry.TranslatorTarget ?? TranslationLanguages.DefaultCode,
                         _settings.TranslationProvider);
+                }
+                else
+                {
+                    TranslationRegistry.Stop(translator.TapId);
                 }
             }
         }
@@ -58,24 +64,30 @@ internal sealed partial class WebShellController
         entry.TranscriberModel = hasTranslator ? translatorSpeechModel : modelId;
         foreach (var transcriber in entry.Modifier.Processors.OfType<TranscriptionProcessor>())
         {
-            TranscriptionRegistry.Stop(transcriber.TapId);
             if (!string.IsNullOrEmpty(modelId))
             {
-                TranscriptionRegistry.Ensure(transcriber.TapId, modelId);
+                TranscriptionRegistry.Restart(transcriber.TapId, modelId);
+            }
+            else
+            {
+                TranscriptionRegistry.Stop(transcriber.TapId);
             }
         }
 
         foreach (var translator in entry.Modifier.Processors.OfType<TranslatorProcessor>())
         {
-            TranslationRegistry.Stop(translator.TapId);
             if (!string.IsNullOrEmpty(translatorSpeechModel))
             {
-                TranslationRegistry.Ensure(
+                TranslationRegistry.Restart(
                     translator.TapId,
                     translatorSpeechModel,
                     entry.TranslatorModel ?? "",
                     entry.TranslatorTarget ?? TranslationLanguages.DefaultCode,
                     _settings.TranslationProvider);
+            }
+            else
+            {
+                TranslationRegistry.Stop(translator.TapId);
             }
         }
     }
@@ -96,15 +108,18 @@ internal sealed partial class WebShellController
 
         foreach (var translator in entry.Modifier.Processors.OfType<TranslatorProcessor>())
         {
-            TranslationRegistry.Stop(translator.TapId);
             if (!string.IsNullOrEmpty(speechModel))
             {
-                TranslationRegistry.Ensure(
+                TranslationRegistry.Restart(
                     translator.TapId,
                     speechModel,
                     entry.TranslatorModel ?? "",
                     entry.TranslatorTarget,
                     _settings.TranslationProvider);
+            }
+            else
+            {
+                TranslationRegistry.Stop(translator.TapId);
             }
         }
 
