@@ -527,6 +527,67 @@ internal sealed partial class WebShellController
         {
             TranscriptionProcessor.RemoveTap(segmentedTap);
         }
+
+        int idleTap = TranscriptionProcessor.NextTapId();
+        TranscriptionProcessor.EnsureTap(idleTap);
+        try
+        {
+            // A source that stops without a trailing silence frame must still
+            // commit the in-progress speech segment instead of waiting forever.
+            var idleInput = new float[48000 * 2];
+            for (int frame = 0; frame < 48000; frame++)
+            {
+                float sample = 0.05f * MathF.Sin(2f * MathF.PI * 180f * frame / 48000f);
+                idleInput[frame * 2] = sample;
+                idleInput[frame * 2 + 1] = sample;
+            }
+
+            TranscriptionProcessor.WriteTap(idleTap, idleInput, 48000);
+            using var idleSegmenter = new VadSegmenter(idleTap, silero: null);
+            using var idleCancel = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            // Run off the UI thread: ReadAsync awaits the tap and would
+            // otherwise deadlock this synchronous self-test.
+            var idleSegment = Task.Run(async () =>
+                await idleSegmenter.ReadAsync(idleCancel.Token)).GetAwaiter().GetResult();
+            run.Check("vad idle flush",
+                idleSegment != null && idleSegment.Samples.Length >= 16000 / 2);
+        }
+        finally
+        {
+            TranscriptionProcessor.RemoveTap(idleTap);
+        }
+
+        int shortPauseTap = TranscriptionProcessor.NextTapId();
+        TranscriptionProcessor.EnsureTap(shortPauseTap);
+        try
+        {
+            // 2 s speech, 200 ms pause, 2 s speech. A short pause must commit
+            // the first phrase instead of waiting for the 500 ms fallback.
+            const int shortPauseFrames = (48000 * 4) + 9600;
+            var shortPauseInput = new float[shortPauseFrames * 2];
+            for (int frame = 0; frame < shortPauseFrames; frame++)
+            {
+                float sample = frame is >= 96000 and < 105600
+                    ? 0f
+                    : 0.05f * MathF.Sin(2f * MathF.PI * 180f * frame / 48000f);
+                shortPauseInput[frame * 2] = sample;
+                shortPauseInput[frame * 2 + 1] = sample;
+            }
+
+            TranscriptionProcessor.WriteTap(shortPauseTap, shortPauseInput, shortPauseFrames);
+            using var shortPauseSegmenter = new VadSegmenter(shortPauseTap, silero: null);
+            using var shortPauseCancel = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var shortPauseSegment = Task.Run(async () =>
+                await shortPauseSegmenter.ReadAsync(shortPauseCancel.Token)).GetAwaiter().GetResult();
+            run.Check("vad short pause",
+                shortPauseSegment != null &&
+                shortPauseSegment.Samples.Length > 16000 &&
+                shortPauseSegment.Samples.Length < 16000 * 3);
+        }
+        finally
+        {
+            TranscriptionProcessor.RemoveTap(shortPauseTap);
+        }
     
         float vadProbability = -1f;
         using (var silero = SileroVad.TryCreate())

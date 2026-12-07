@@ -1413,6 +1413,17 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
   const selectedModel = installedModels.some(model => model.id === data.transcriberModel)
     ? data.transcriberModel
     : installedModels[0]?.id ?? '';
+  const selectedModelInfo = installedModels.find(model => model.id === selectedModel);
+  const transcriberModelHints: string[] = [];
+  if (selectedModelInfo) {
+    if (selectedModelInfo.language === 'English') {
+      transcriberModelHints.push(t('English-only model. Choose a Multilingual model for non-English audio.'));
+    }
+    if ((selectedModelInfo.tier === 'Medium' || selectedModelInfo.tier === 'Large') &&
+        telemetry?.usesGpu === false) {
+      transcriberModelHints.push(t('Medium and large models are slow on CPU for live audio. Use Base or Small for live transcription.'));
+    }
+  }
   const spectrumFloor = data.parameters.find(parameter => parameter.name === 'Floor')?.value ?? -100;
   const spectrumCeiling = data.parameters.find(parameter => parameter.name === 'Ceiling')?.value ?? -30;
   const spectrumBars = (data.parameters.find(parameter => parameter.name === 'Mode')?.value ?? 0) >= 1;
@@ -1654,6 +1665,11 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
                 <span>{t('No speech models installed.')}</span>
                 <button className="small-button" onClick={() => window.dispatchEvent(new CustomEvent('ruse-open-settings', { detail: { tab: 'speech' } }))}>{t('Open Settings')}</button>
               </div>)}
+          {data.isTranscriber && transcriberModelHints.length > 0 && (
+            <div className="transcriber-model-hints nodrag">
+              {transcriberModelHints.map(hint => <span key={hint}>{hint}</span>)}
+            </div>
+          )}
           {data.isTranscriber && <TranscriptionView
             id={data.id}
             status={telemetry?.transcriptionStatus}

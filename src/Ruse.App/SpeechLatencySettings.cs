@@ -11,13 +11,13 @@ internal static class SpeechLatencySettings
 
     public const int BalancedPreRollFrames = 10;   // 320 ms
     public const int BalancedMinSpeechFrames = 6;  // 192 ms
-    public const int BalancedHangoverFrames = 16;  // 512 ms
-    public const int BalancedMaxSegmentSeconds = 15;
+    public const int BalancedHangoverFrames = 5;   // 160 ms: commit on short pauses
+    public const int BalancedMaxSegmentSeconds = 8;
 
     public const int DubbingPreRollFrames = 8;     // 256 ms
     public const int DubbingMinSpeechFrames = 5;   // 160 ms
-    public const int DubbingHangoverFrames = 8;    // 256 ms
-    public const int DubbingMaxSegmentSeconds = 10;
+    public const int DubbingHangoverFrames = 3;    // 96 ms
+    public const int DubbingMaxSegmentSeconds = 6;
 
     public static int PreRollFrames => Dubbing ? DubbingPreRollFrames : BalancedPreRollFrames;
     public static int MinSpeechFrames => Dubbing ? DubbingMinSpeechFrames : BalancedMinSpeechFrames;

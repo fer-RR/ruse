@@ -345,6 +345,8 @@ export const ko: Record<string, string> = {
   "Model": "모델",
   "Manage speech models": "음성 모델 관리",
   "No speech models installed.": "설치된 음성 모델이 없습니다.",
+  "English-only model. Choose a Multilingual model for non-English audio.": "영어 전용 모델입니다. 다른 언어 오디오에는 다국어 모델을 선택하세요.",
+  "Medium and large models are slow on CPU for live audio. Use Base or Small for live transcription.": "중형 및 대형 모델은 CPU에서 라이브 오디오 처리 속도가 느립니다. 라이브 전사에는 Base 또는 Small을 사용하세요.",
   "Open Settings": "설정 열기",
   "Bypass effect": "효과 바이패스",
   "Enable effect": "효과 활성화",

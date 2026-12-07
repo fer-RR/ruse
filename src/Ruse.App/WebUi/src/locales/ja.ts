@@ -345,6 +345,8 @@ export const ja: Record<string, string> = {
   "Model": "モデル",
   "Manage speech models": "音声モデルを管理",
   "No speech models installed.": "音声モデルがインストールされていません。",
+  "English-only model. Choose a Multilingual model for non-English audio.": "英語専用モデルです。他の言語の音声には多言語モデルを選択してください。",
+  "Medium and large models are slow on CPU for live audio. Use Base or Small for live transcription.": "中・大モデルはCPUでのライブ音声処理が遅くなります。ライブ文字起こしにはBaseまたはSmallを使用してください。",
   "Open Settings": "設定を開く",
   "Bypass effect": "エフェクトをバイパス",
   "Enable effect": "エフェクトを有効化",

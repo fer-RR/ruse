@@ -1363,6 +1363,7 @@ internal sealed partial class WebShellController
     private void ApplySettings(SettingsDto settings)
     {
         string oldModel = _settings.TranscriberModel;
+        string oldResolvedModel = TranscriptionModels.Resolve(oldModel);
         string oldTranslatorModel = _settings.TranslatorModel;
         string oldTranslatorTarget = _settings.TranslatorTarget;
         string oldTranslationProvider = _settings.TranslationProvider;
@@ -1563,13 +1564,17 @@ internal sealed partial class WebShellController
         }
 
         string newModel = TranscriptionModels.Resolve(_settings.TranscriberModel);
-        if (!string.Equals(oldModel, newModel, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(oldResolvedModel, newModel, StringComparison.OrdinalIgnoreCase))
         {
+            // A node that was following the previous default should follow the
+            // new default too. Compare against the resolved model, not the raw
+            // setting, so a node that fell back to another installed model is
+            // not left behind when the user picks a new default.
             foreach (var entry in _nodes.Values.Where(entry =>
                          (entry.Modifier?.Processors.OfType<TranscriptionProcessor>().Any() == true ||
                           entry.Modifier?.Processors.OfType<TranslatorProcessor>().Any() == true) &&
                          (string.IsNullOrEmpty(entry.TranscriberModel) ||
-                          string.Equals(entry.TranscriberModel, oldModel, StringComparison.OrdinalIgnoreCase))))
+                          string.Equals(entry.TranscriberModel, oldResolvedModel, StringComparison.OrdinalIgnoreCase))))
             {
                 ApplyTranscriberModel(entry, newModel);
             }
@@ -1611,7 +1616,7 @@ internal sealed partial class WebShellController
         }
 
         bool graphSettingsChanged =
-            !string.Equals(oldModel, newModel, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(oldResolvedModel, newModel, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(oldTranslatorModel, newTranslatorModel, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(oldTranslatorTarget, newTranslatorTarget, StringComparison.OrdinalIgnoreCase) ||
             providerChanged ||
@@ -1799,10 +1804,16 @@ internal sealed partial class WebShellController
                 ApplyTranscriberModel(entry, modelId);
             }
 
+            bool otherNodes = _nodes.Values.Any(entry =>
+                entry.Modifier?.Processors.OfType<TranscriptionProcessor>().Any() == true &&
+                !string.Equals(entry.TranscriberModel, modelId, StringComparison.OrdinalIgnoreCase));
+
             PublishSettings();
             PublishGraph();
             PublishTelemetry(force: true);
-            SetStatus($"{model.Name} installed.");
+            SetStatus(otherNodes
+                ? $"{model.Name} installed. Select it in the Transcriber node to use it."
+                : $"{model.Name} installed.");
         }
         catch (OperationCanceledException)
         {

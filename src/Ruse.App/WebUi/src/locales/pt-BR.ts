@@ -345,6 +345,8 @@ export const ptBR: Record<string, string> = {
   "Model": "Modelo",
   "Manage speech models": "Gerenciar modelos de voz",
   "No speech models installed.": "Nenhum modelo de fala instalado.",
+  "English-only model. Choose a Multilingual model for non-English audio.": "Modelo apenas em inglês. Escolha um modelo Multilíngue para áudio em português ou outros idiomas.",
+  "Medium and large models are slow on CPU for live audio. Use Base or Small for live transcription.": "Modelos Médio e Grande são lentos na CPU para áudio ao vivo. Use Base ou Pequeno para transcrição ao vivo.",
   "Open Settings": "Abrir configurações",
   "Bypass effect": "Bypass do efeito",
   "Enable effect": "Ativar efeito",

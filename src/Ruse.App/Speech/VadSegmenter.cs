@@ -31,6 +31,7 @@ internal sealed class VadSegmenter : IDisposable
     private long _segmentStartSample;
     private int _voicedFrames;
     private int _silentFrames;
+    private int _idleReads;
     private bool _speaking;
     private float _noiseFloor = 0.0001f;
     private long _tapGeneration;
@@ -72,10 +73,34 @@ internal sealed class VadSegmenter : IDisposable
                 int read = _tap.Read(_frame.AsSpan(_frameFill, FrameSamples - _frameFill));
                 if (read <= 0)
                 {
+                    // If the source stopped or went quiet without a detected
+                    // pause, commit what we already have instead of waiting
+                    // forever for the next block. 25 * 20 ms = 500 ms.
+                    if (_speaking && _segment.Count > 0)
+                    {
+                        if (++_idleReads >= 25)
+                        {
+                            _idleReads = 0;
+                            _frameFill = 0;
+                            _preRoll.Clear();
+                            var idleSegment = EndSegment();
+                            if (idleSegment != null)
+                            {
+                                SpeechEnded?.Invoke();
+                                return idleSegment;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        _idleReads = 0;
+                    }
+
                     await Task.Delay(20, token);
                     break;
                 }
 
+                _idleReads = 0;
                 _frameFill += read;
             }
 
@@ -244,6 +269,7 @@ internal sealed class VadSegmenter : IDisposable
         _segmentStartSample = 0;
         _voicedFrames = 0;
         _silentFrames = 0;
+        _idleReads = 0;
         _speaking = false;
         _noiseFloor = 0.0001f;
         _preRoll.Clear();

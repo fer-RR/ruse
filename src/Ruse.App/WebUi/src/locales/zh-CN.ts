@@ -345,6 +345,8 @@ export const zhCN: Record<string, string> = {
   "Model": "型号",
   "Manage speech models": "管理语音模型",
   "No speech models installed.": "未安装语音模型。",
+  "English-only model. Choose a Multilingual model for non-English audio.": "仅英语模型。非英语音频请选择多语言模型。",
+  "Medium and large models are slow on CPU for live audio. Use Base or Small for live transcription.": "中型和大型模型在 CPU 上进行实时音频处理较慢。实时转录请使用 Base 或 Small。",
   "Open Settings": "打开设置",
   "Bypass effect": "旁通效果",
   "Enable effect": "启用效果",

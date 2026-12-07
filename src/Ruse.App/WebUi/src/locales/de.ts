@@ -345,6 +345,8 @@ export const de: Record<string, string> = {
   "Model": "Modell",
   "Manage speech models": "Sprachmodelle verwalten",
   "No speech models installed.": "Keine Sprachmodelle installiert.",
+  "English-only model. Choose a Multilingual model for non-English audio.": "Nur-Englisch-Modell. Wählen Sie für Audio in anderen Sprachen ein mehrsprachiges Modell.",
+  "Medium and large models are slow on CPU for live audio. Use Base or Small for live transcription.": "Mittlere und große Modelle sind auf der CPU für Live-Audio langsam. Verwenden Sie für Live-Transkription Base oder Small.",
   "Open Settings": "Einstellungen öffnen",
   "Bypass effect": "Effekt bypassen",
   "Enable effect": "Effekt aktivieren",
