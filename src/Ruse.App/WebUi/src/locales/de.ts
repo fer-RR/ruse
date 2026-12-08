@@ -1511,4 +1511,7 @@ export const de: Record<string, string> = {
   "Choose a node to connect to.": "Wähle einen Knoten zum Verbinden.",
   "There are no compatible nodes to connect to.": "Es gibt keine kompatiblen Knoten zum Verbinden.",
   "Connect to": "Verbinden mit",
+  "Overflowed frames": "Verworfene Frames (?berlauf)",
+  "Elastic cushion": "Elastischer Puffer",
+  "Elastic growths": "Elastische Vergr??erungen",
 };

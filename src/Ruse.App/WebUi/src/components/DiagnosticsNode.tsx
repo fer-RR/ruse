@@ -41,11 +41,14 @@ function metricValue(
     case 'sources': return diagnostics?.sourcesRunning ?? null;
     case 'outputs': return diagnostics?.outputsRunning ?? null;
     case 'latency': return diagnostics?.worstLatencyMs ?? null;
+    case 'round-trip': return diagnostics?.roundTripLatencyMs ?? null;
     case 'engine-block': return diagnostics?.engineBlockMs ?? null;
     case 'output-cushion': return diagnostics?.outputTargetMs ?? null;
     case 'endpoint-latency': return diagnostics?.endpointLatencyMs ?? null;
     case 'render-buffer': return diagnostics?.outputBufferedMs ?? null;
     case 'engine-queue': return diagnostics?.engineQueueMs ?? null;
+    case 'elastic-cushion': return diagnostics?.elasticCushionMs ?? null;
+    case 'elastic-growths': return diagnostics?.elasticGrowths ?? null;
     case 'capture-backlog': return diagnostics?.worstBacklogMs ?? null;
     case 'source-fill': return diagnostics?.sourceFillRateMsPerSec ?? null;
     case 'output-ring': return diagnostics?.outputRingFillPercent ?? null;
@@ -56,6 +59,7 @@ function metricValue(
     case 'drift': return diagnostics?.estimatedDriftPpm ?? null;
     case 'chain-delay': return diagnostics?.chainLatencyMs ?? null;
     case 'skipped-frames': return diagnostics?.skippedFrames ?? null;
+    case 'overflowed-frames': return diagnostics?.overflowedFrames ?? null;
     case 'short-read-frames': return diagnostics?.shortReadFrames ?? null;
     case 'output-underruns': return diagnostics?.outputUnderruns ?? null;
     case 'endpoint-starved-frames': return diagnostics?.endpointStarvedFrames ?? null;
@@ -311,11 +315,14 @@ export default function DiagnosticsNode({ nodeId }: { nodeId: string }) {
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Sources')} value={diagnostics ? `${diagnostics.sourcesRunning}/${diagnostics.sourceCount}` : DASH} metric="sources" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Outputs')} value={diagnostics ? `${diagnostics.outputsRunning}/${diagnostics.outputCount}` : DASH} metric="outputs" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Worst latency')} value={formatMs(diagnostics?.worstLatencyMs)} metric="latency" />
+          <DiagRow {...rowProps} color="var(--cyan)" label={t('Estimated round trip')} value={formatMs(diagnostics?.roundTripLatencyMs)} metric="round-trip" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Engine block')} value={formatMs(diagnostics?.engineBlockMs)} metric="engine-block" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Output cushion')} value={formatMs(diagnostics?.outputTargetMs)} metric="output-cushion" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Endpoint latency')} value={formatMs(diagnostics?.endpointLatencyMs)} metric="endpoint-latency" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Render buffer')} value={formatMs(diagnostics?.outputBufferedMs)} metric="render-buffer" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Engine queue')} value={formatMs(diagnostics?.engineQueueMs)} metric="engine-queue" />
+          <DiagRow {...rowProps} color="var(--cyan)" label={t('Elastic cushion')} value={formatMs(diagnostics?.elasticCushionMs)} metric="elastic-cushion" />
+          <DiagRow {...rowProps} color="var(--cyan)" label={t('Elastic growths')} value={diagnostics?.elasticGrowths ?? DASH} metric="elastic-growths" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Capture backlog')} value={formatMs(diagnostics?.worstBacklogMs)} metric="capture-backlog" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Source fill')} value={diagnostics ? `${formatSigned(diagnostics.sourceFillRateMsPerSec)} ms per second` : DASH} metric="source-fill" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Output ring')} value={diagnostics ? `${diagnostics.outputRingFillPercent.toFixed(1)}%` : DASH} metric="output-ring" />
@@ -325,6 +332,7 @@ export default function DiagnosticsNode({ nodeId }: { nodeId: string }) {
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Estimated drift')} value={diagnostics ? `${formatSigned(diagnostics.estimatedDriftPpm)} ppm` : DASH} metric="drift" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Chain delay')} value={formatMs(diagnostics?.chainLatencyMs)} metric="chain-delay" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Skipped frames')} value={diagnostics?.skippedFrames ?? DASH} metric="skipped-frames" />
+          <DiagRow {...rowProps} color="var(--cyan)" label={t('Overflowed frames')} value={diagnostics?.overflowedFrames ?? DASH} metric="overflowed-frames" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Short-read frames (steady)')} value={diagnostics?.shortReadFrames ?? DASH} metric="short-read-frames" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Output underruns')} value={diagnostics?.outputUnderruns ?? DASH} metric="output-underruns" />
           <DiagRow {...rowProps} color="var(--cyan)" label={t('Endpoint starved frames')} value={diagnostics?.endpointStarvedFrames ?? DASH} metric="endpoint-starved-frames" />

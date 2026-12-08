@@ -62,6 +62,7 @@ internal sealed partial class WebShellController
 
         double worstBacklog = 0;
         long skippedFrames = 0;
+        long overflowedFrames = 0;
         long captureAllocated = 0;
         double captureBuffer = 0;
         double worstInputLatency = 0;
@@ -71,6 +72,7 @@ internal sealed partial class WebShellController
             captureBuffer = Math.Max(captureBuffer, source.CaptureBufferMs);
             worstInputLatency = Math.Max(worstInputLatency, source.CaptureLatencyMs);
             skippedFrames += source.SkippedFrames;
+            overflowedFrames += source.OverflowedFrames;
             captureAllocated += source.CaptureAllocatedBytes;
         }
 
@@ -80,6 +82,8 @@ internal sealed partial class WebShellController
         double outputBuffered = 0;
         double endpointLatency = 0;
         double engineQueue = 0;
+        double elasticCushion = 0;
+        int elasticGrowths = 0;
         double outputRingFill = 0;
         long shortReads = 0;
         long outputUnderruns = 0;
@@ -111,6 +115,7 @@ internal sealed partial class WebShellController
                     output.IsAsioOutput ? output.EngineQueueMs : output.BufferedMs);
                 endpointLatency = Math.Max(endpointLatency, output.EndpointLatencyMs);
                 engineQueue = Math.Max(engineQueue, output.EngineQueueMs);
+                elasticCushion = Math.Max(elasticCushion, output.ElasticCushionMs);
                 outputRingFill = Math.Max(outputRingFill, output.EngineQueuePercent);
                 asioBufferFrames = Math.Max(asioBufferFrames, output.AsioBufferFrames);
                 lowLatency |= output.LowLatencyActive;
@@ -123,6 +128,7 @@ internal sealed partial class WebShellController
             endpointStarved += output.EndpointStarvedFrames;
             endpointStarvedReads += output.EndpointStarvedReads;
             endpointDropped += output.EndpointDroppedFrames;
+            elasticGrowths += output.ElasticGrowths;
         }
 
         if (!_diagnosticsPrimed)
@@ -168,6 +174,7 @@ internal sealed partial class WebShellController
 
         diagnostics.WorstBacklogMs = worstBacklog;
         diagnostics.SkippedFrames = skippedFrames;
+        diagnostics.OverflowedFrames = overflowedFrames;
         diagnostics.WorstLatencyMs = worstLatency;
         diagnostics.InputLatencyMs = worstInputLatency;
         diagnostics.RoundTripLatencyMs = worstInputLatency + worstLatency;
@@ -178,6 +185,8 @@ internal sealed partial class WebShellController
         diagnostics.OutputBufferedMs = outputBuffered;
         diagnostics.EndpointLatencyMs = endpointLatency;
         diagnostics.EngineQueueMs = engineQueue;
+        diagnostics.ElasticCushionMs = elasticCushion;
+        diagnostics.ElasticGrowths = elasticGrowths;
         diagnostics.AsioBufferFrames = asioBufferFrames;
         diagnostics.AsioBufferMs = asioBufferFrames * 1000.0 / 48000;
         diagnostics.CaptureBufferMs = captureBuffer;

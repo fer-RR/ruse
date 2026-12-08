@@ -1511,4 +1511,7 @@ export const zhCN: Record<string, string> = {
   "Choose a node to connect to.": "选择要连接的节点。",
   "There are no compatible nodes to connect to.": "没有可连接的兼容节点。",
   "Connect to": "连接到",
+  "Overflowed frames": "???",
+  "Elastic cushion": "????",
+  "Elastic growths": "??????",
 };

@@ -210,6 +210,19 @@ public sealed partial class OutputNode : IDisposable
     internal long ElasticUnderrunMark { get; set; }
     internal long ElasticLastAdjust { get; set; }
 
+    private int _elasticGrowths;
+
+    /// <summary>Current elastic render cushion, in ms (diagnostics).</summary>
+    public double ElasticCushionMs =>
+        ElasticTargetFrames > 0 ? ElasticTargetFrames * 1000.0 / 48000 : 0;
+
+    /// <summary>How many times the elastic queue grew since the last start.</summary>
+    public int ElasticGrowths => Volatile.Read(ref _elasticGrowths);
+
+    internal void NoteElasticGrowth() => Interlocked.Increment(ref _elasticGrowths);
+
+    internal void ResetElasticStats() => Volatile.Write(ref _elasticGrowths, 0);
+
     /// <summary>Audio queued by the graph renderer for this output, in frames.</summary>
     internal double EngineBufferedFrames => _engineBuffer.AvailableToRead / 2.0;
 

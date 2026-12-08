@@ -1511,4 +1511,7 @@ export const ptBR: Record<string, string> = {
   "Choose a node to connect to.": "Escolha um nó para conectar.",
   "There are no compatible nodes to connect to.": "Não há nós compatíveis para conectar.",
   "Connect to": "Conectar a",
+  "Overflowed frames": "Frames descartados por overflow",
+  "Elastic cushion": "Folga el?stica",
+  "Elastic growths": "Crescimentos el?sticos",
 };

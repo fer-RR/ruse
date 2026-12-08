@@ -124,6 +124,28 @@ public sealed partial class SourceNode : IDisposable
         }
     }
 
+    /// <summary>Frames dropped because a producer outran its consumer ring (diagnostics).</summary>
+    public long OverflowedFrames
+    {
+        get
+        {
+            long total = 0;
+            var subscriptions = Volatile.Read(ref _subscriptionSnapshot);
+            for (int i = 0; i < subscriptions.Length; i++)
+            {
+                total += subscriptions[i].OverflowedFrames;
+            }
+
+            var native = Volatile.Read(ref _nativeSnapshot);
+            for (int i = 0; i < native.Length; i++)
+            {
+                total += native[i].OverflowedFrames;
+            }
+
+            return total;
+        }
+    }
+
     /// <summary>Injects samples directly into every consumer (latency self-test).</summary>
     internal void PublishTimelineBlock(ReadOnlySpan<float> samples)
     {

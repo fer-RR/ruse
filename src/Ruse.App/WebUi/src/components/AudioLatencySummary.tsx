@@ -33,7 +33,7 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
             ? t('Low (1 device period)')
             : t('Balanced (2 device periods)');
   const configuredCapture = lowLatencyEffective
-    ? `${Math.min(settings.captureBufferMs ?? 20, 5)} ms`
+    ? t('Automatic')
     : settings.captureBufferMode === 'manual'
       ? `${settings.captureBufferMs ?? 20} ms`
       : t('Automatic');

@@ -1511,4 +1511,7 @@ export const es: Record<string, string> = {
   "Choose a node to connect to.": "Elige un nodo al que conectarse.",
   "There are no compatible nodes to connect to.": "No hay nodos compatibles a los que conectarse.",
   "Connect to": "Conectar con",
+  "Overflowed frames": "Fotogramas desbordados",
+  "Elastic cushion": "Colch?n el?stico",
+  "Elastic growths": "Crecimientos el?sticos",
 };

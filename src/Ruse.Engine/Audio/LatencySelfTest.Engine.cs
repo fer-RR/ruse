@@ -254,6 +254,17 @@ public static partial class LatencySelfTest
         }
     }
 
+    public static bool TestSubscriptionOverflowCounter()
+    {
+        using var source = new SourceNode("overflow counter", SourceKind.Tone);
+        using var subscription = source.Subscribe();
+        // Capacity is 192000 floats; one larger write must drop the tail and
+        // report it instead of silently losing samples.
+        subscription.Write(new float[200_000]);
+        return subscription.OverflowedFrames > 0 &&
+            source.OverflowedFrames == subscription.OverflowedFrames;
+    }
+
     public static bool TestCaptureBufferFloor()
     {
         // A manual target below the capture packet must be raised: otherwise

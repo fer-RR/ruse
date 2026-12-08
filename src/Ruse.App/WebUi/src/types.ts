@@ -487,6 +487,7 @@ export interface DiagnosticInfo {
   latencyStdDevMs: number;
   estimatedDriftPpm: number;
   skippedFrames: number;
+  overflowedFrames: number;
   outputCount: number;
   outputsRunning: number;
   worstLatencyMs: number;
@@ -499,6 +500,8 @@ export interface DiagnosticInfo {
   outputBufferedMs: number;
   endpointLatencyMs: number;
   engineQueueMs: number;
+  elasticCushionMs: number;
+  elasticGrowths: number;
   asioBufferFrames: number;
   asioBufferMs: number;
   chainLatencyMs: number;

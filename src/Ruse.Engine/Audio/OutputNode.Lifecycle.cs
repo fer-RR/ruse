@@ -119,6 +119,7 @@ public sealed partial class OutputNode : IDisposable
         ElasticVersion = -1;
         ElasticUnderrunMark = 0;
         ElasticLastAdjust = 0;
+        ResetElasticStats();
         ClearEngineAudio();
         if (_testSink == null)
         {

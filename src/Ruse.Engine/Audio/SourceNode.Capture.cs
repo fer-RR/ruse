@@ -583,6 +583,9 @@ public sealed partial class SourceNode : IDisposable
         _driftReady = false;
         if (formatChanged)
         {
+            // One-time format repair (mainly the first process-loopback
+            // packet). The packet path never reaches this once the format
+            // matches, so it does not allocate per packet.
             InvalidateNativeSubscriptions();
         }
     }

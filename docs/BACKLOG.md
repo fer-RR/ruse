@@ -1023,8 +1023,8 @@ speech lifecycle, then UI/performance. Audit bullets below remain the full list.
   `BaseOutputPath`/`OutputPath`/`OutDir` properties so the TTS host builds to
   its own folder; the app root keeps 1.31.1 and `tts-host` keeps 1.28.2.
   Alternate-output builds were verified after the change.
-- A 2.5 ms low-latency mode with a larger safety ring is available behind an
-  experimental toggle; long soak tests, real-device validation and 128-frame
+- A 2.5 ms low-latency mode with the smallest render cushion is available behind
+  an experimental toggle; long soak tests, real-device validation and 128-frame
   device testing remain.
 - Realtime residuals: graph render faults are logged by a deferred
   `AudioFaultLog`; isolated VST3 uses a lock-free slot handoff; output rings

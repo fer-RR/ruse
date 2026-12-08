@@ -218,7 +218,12 @@ internal sealed partial class GraphEngine : IDisposable
             if (output.Underruns > output.ElasticUnderrunMark)
             {
                 output.ElasticUnderrunMark = output.Underruns;
+                int previous = target;
                 target = Math.Min(max, target + _blockFrames);
+                if (target > previous)
+                {
+                    output.NoteElasticGrowth();
+                }
                 output.ElasticLastAdjust = now;
             }
             else if (target > floor && now - output.ElasticLastAdjust >= 10_000)
@@ -590,6 +595,7 @@ internal sealed partial class GraphEngine : IDisposable
                         output.ElasticTargetFrames = _blockFrames;
                         output.ElasticUnderrunMark = output.Underruns;
                         output.ElasticLastAdjust = Environment.TickCount64;
+                        output.ResetElasticStats();
                     }
                 }
                 else

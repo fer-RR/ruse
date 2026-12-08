@@ -203,7 +203,7 @@ public sealed class AppSettings
     /// <summary>Use automatic audio timing choices (5 ms blocks, balanced buffer).</summary>
     public bool AudioAutoMode { get; set; } = true;
 
-    /// <summary>Experimental 2.5 ms block mode with a larger safety ring.</summary>
+    /// <summary>Experimental 2.5 ms block mode with the smallest render cushion.</summary>
     public bool LowLatencyMode { get; set; }
 
     /// <summary>Manual engine block size in ms (2.5/5/7.5/10).</summary>

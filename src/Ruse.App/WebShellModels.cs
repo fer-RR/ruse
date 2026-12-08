@@ -612,6 +612,7 @@ internal sealed class DiagnosticsDto
     public double LatencyStdDevMs { get; set; }
     public double EstimatedDriftPpm { get; set; }
     public long SkippedFrames { get; set; }
+    public long OverflowedFrames { get; set; }
     public int OutputCount { get; set; }
     public int OutputsRunning { get; set; }
     public double WorstLatencyMs { get; set; }
@@ -624,6 +625,8 @@ internal sealed class DiagnosticsDto
     public double OutputBufferedMs { get; set; }
     public double EndpointLatencyMs { get; set; }
     public double EngineQueueMs { get; set; }
+    public double ElasticCushionMs { get; set; }
+    public int ElasticGrowths { get; set; }
     public int AsioBufferFrames { get; set; }
     public double AsioBufferMs { get; set; }
     public double ChainLatencyMs { get; set; }

@@ -16,16 +16,23 @@ public sealed partial class SourceNode : IDisposable
         /// <summary>How much audio is kept when the stale head is dropped.</summary>
         private const double KeepMs = 50;
 
-        // One second of stereo audio is over six times the 150 ms stale limit
-        // and keeps each consumer's buffer off the large-object heap.
+        // Two seconds of stereo audio at 48 kHz is over six times the 150 ms
+        // stale limit and keeps each consumer's buffer off the large-object
+        // heap.
         private FloatRingBuffer _buffer = new(192_000, 2);
         private int _fadeRemaining;
+        private int _fadeOnOverflow;
+        private long _overflowedFrames;
+        private long _lastOverflowLog;
         private bool _primed;
         private float _lastLeft;
         private float _lastRight;
         private SourceNode? _owner;
 
         internal Subscription(SourceNode owner) => _owner = owner;
+
+        /// <summary>Frames dropped because the producer outran the consumer (diagnostics).</summary>
+        public long OverflowedFrames => Volatile.Read(ref _overflowedFrames);
 
         /// <summary>Frames dropped because the consumer fell behind (diagnostics).</summary>
         public long SkippedFrames { get; private set; }
@@ -38,12 +45,34 @@ public sealed partial class SourceNode : IDisposable
             // Replace the ring instead of clearing indices under a live reader.
             Volatile.Write(ref _buffer, new FloatRingBuffer(192_000, 2));
             _fadeRemaining = 0;
+            Volatile.Write(ref _fadeOnOverflow, 0);
             _primed = false;
             _lastLeft = 0;
             _lastRight = 0;
         }
 
-        internal void Write(ReadOnlySpan<float> samples) => Volatile.Read(ref _buffer).Write(samples);
+        internal void Write(ReadOnlySpan<float> samples)
+        {
+            FloatRingBuffer buffer = Volatile.Read(ref _buffer);
+            int written = buffer.Write(samples);
+            if (written < samples.Length)
+            {
+                int droppedFrames = (samples.Length - written) / 2;
+                if (droppedFrames > 0)
+                {
+                    Interlocked.Add(ref _overflowedFrames, droppedFrames);
+                    Volatile.Write(ref _fadeOnOverflow, 1);
+                    long now = Environment.TickCount64;
+                    if (now - Interlocked.Read(ref _lastOverflowLog) >= 5000)
+                    {
+                        Interlocked.Exchange(ref _lastOverflowLog, now);
+                        AudioFaultLog.ReportWarning(
+                            $"Capture ring for '{_owner?.Title ?? "source"}' overflowed; " +
+                            $"{droppedFrames} frames were dropped.");
+                    }
+                }
+            }
+        }
 
         internal void RequestFadeIn() => _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
 
@@ -55,6 +84,15 @@ public sealed partial class SourceNode : IDisposable
             // Cache the fade length: the property is configuration, not a
             // per-sample value, and this loop runs on the audio path.
             int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
+            if (Volatile.Read(ref _fadeOnOverflow) != 0)
+            {
+                Volatile.Write(ref _fadeOnOverflow, 0);
+                if (_primed)
+                {
+                    _fadeRemaining = crossfadeFrames;
+                }
+            }
+
             if (_fadeRemaining > crossfadeFrames)
             {
                 _fadeRemaining = crossfadeFrames;
@@ -156,6 +194,9 @@ public sealed partial class SourceNode : IDisposable
         private bool _primed;
         private bool _starved;
         private int _fadeRemaining;
+        private int _fadeOnOverflow;
+        private long _overflowedFrames;
+        private long _lastOverflowLog;
         private float _lastLeft;
         private float _lastRight;
 
@@ -171,10 +212,32 @@ public sealed partial class SourceNode : IDisposable
         public int SampleRate { get; }
         public int Channels { get; }
         public bool Invalidated => _invalidated;
+        public long OverflowedFrames => Volatile.Read(ref _overflowedFrames);
         public double BufferedMs => Volatile.Read(ref _buffer).AvailableToRead / (double)Math.Max(1, Channels) * 1000.0 / SampleRate;
         internal FloatRingBuffer Buffer => Volatile.Read(ref _buffer);
 
-        internal void Write(ReadOnlySpan<float> samples) => Volatile.Read(ref _buffer).Write(samples);
+        internal void Write(ReadOnlySpan<float> samples)
+        {
+            FloatRingBuffer buffer = Volatile.Read(ref _buffer);
+            int written = buffer.Write(samples);
+            if (written < samples.Length)
+            {
+                int droppedFrames = (samples.Length - written) / Math.Max(1, Channels);
+                if (droppedFrames > 0)
+                {
+                    Interlocked.Add(ref _overflowedFrames, droppedFrames);
+                    Volatile.Write(ref _fadeOnOverflow, 1);
+                    long now = Environment.TickCount64;
+                    if (now - Interlocked.Read(ref _lastOverflowLog) >= 5000)
+                    {
+                        Interlocked.Exchange(ref _lastOverflowLog, now);
+                        AudioFaultLog.ReportWarning(
+                            $"Native capture ring for '{_owner?.Title ?? "source"}' overflowed; " +
+                            $"{droppedFrames} frames were dropped.");
+                    }
+                }
+            }
+        }
 
         internal void RequestFadeIn()
         {
@@ -224,6 +287,15 @@ public sealed partial class SourceNode : IDisposable
                 ? basePrefillMs + NativePrefillExtraMs
                 : 0) * SampleRate / 1000.0);
             int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
+            if (Volatile.Read(ref _fadeOnOverflow) != 0)
+            {
+                Volatile.Write(ref _fadeOnOverflow, 0);
+                if (_primed)
+                {
+                    _fadeRemaining = crossfadeFrames;
+                }
+            }
+
             if (_fadeRemaining > crossfadeFrames)
             {
                 _fadeRemaining = crossfadeFrames;
@@ -325,6 +397,7 @@ public sealed partial class SourceNode : IDisposable
             _primed = false;
             _starved = false;
             _fadeRemaining = 0;
+            Volatile.Write(ref _fadeOnOverflow, 0);
             _lastLeft = 0f;
             _lastRight = 0f;
         }

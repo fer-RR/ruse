@@ -1511,4 +1511,7 @@ export const ko: Record<string, string> = {
   "Choose a node to connect to.": "연결할 노드를 선택하세요.",
   "There are no compatible nodes to connect to.": "연결할 수 있는 호환 노드가 없습니다.",
   "Connect to": "연결 대상",
+  "Overflowed frames": "???? ???",
+  "Elastic cushion": "?? ??",
+  "Elastic growths": "?? ?? ??",
 };
