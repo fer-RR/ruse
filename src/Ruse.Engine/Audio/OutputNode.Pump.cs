@@ -102,6 +102,16 @@ public sealed partial class OutputNode : IDisposable
             {
                 _watchdog?.Beat();
                 var buffer = _buffer;
+                if (buffer != null)
+                {
+                    long starved = buffer.StarvedReads;
+                    if (starved > _endpointStarvedMark)
+                    {
+                        _endpointStarvedMark = starved;
+                        RegisterEndpointUnderrun();
+                    }
+                }
+
                 if (buffer != null && buffer.BufferedDuration.TotalMilliseconds < RenderTargetBufferMs)
                 {
                     if (_renderedOnce && buffer.BufferedBytes == 0)
@@ -170,7 +180,10 @@ public sealed partial class OutputNode : IDisposable
     private long _startedAt;
     private long _lastUnderrunTick;
     private long _lastPenaltyDecayTick;
-    private int _underrunBurst;
+    private long _lastEngineUnderrunLogTick;
+    private long _endpointStarvedMark;
+    private long _lastEndpointUnderrunTick;
+    private int _endpointUnderrunBurst;
     private int _latencyDowngrades;
     private double _latencyPenaltyMs;
 
@@ -628,35 +641,46 @@ public sealed partial class OutputNode : IDisposable
 
     private void RegisterUnderrun()
     {
+        long now = Environment.TickCount64;
+        if (now - _startedAt < 2000 || now - _lastEngineUnderrunLogTick < 30_000)
+        {
+            return;
+        }
+
+        _lastEngineUnderrunLogTick = now;
+        AudioFaultLog.ReportEngineUnderrun(Title);
+    }
+
+    private void RegisterEndpointUnderrun()
+    {
         if (_latencyDowngrades >= 3)
         {
             return;
         }
 
         long now = Environment.TickCount64;
-
-        // Ignore the prefill at start: the first few blocks are silence by design.
         if (now - _startedAt < 2000)
         {
             return;
         }
 
-        if (now - _lastUnderrunTick < 1000)
+        if (now - _lastEndpointUnderrunTick < 2000)
         {
-            _underrunBurst++;
+            _endpointUnderrunBurst++;
         }
         else
         {
-            _underrunBurst = 1;
+            _endpointUnderrunBurst = 1;
         }
 
-        _lastUnderrunTick = now;
-        if (_underrunBurst < 3)
+        _lastEndpointUnderrunTick = now;
+        if (_endpointUnderrunBurst < 2)
         {
             return;
         }
 
-        _underrunBurst = 0;
+        _endpointUnderrunBurst = 0;
+        _lastUnderrunTick = now;
         _latencyDowngrades++;
         _latencyPenaltyMs += 4;
         AudioFaultLog.ReportUnderrun(Title, (int)_latencyPenaltyMs, _latencyDowngrades);

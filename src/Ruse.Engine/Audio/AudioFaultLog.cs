@@ -26,6 +26,7 @@ internal static class AudioFaultLog
         public bool OutputPump;
         public bool Graph;
         public bool Underrun;
+        public bool Engine;
         public int PenaltyMs;
         public int Step;
     }
@@ -50,6 +51,9 @@ internal static class AudioFaultLog
             PenaltyMs = penaltyMs,
             Step = step,
         });
+
+    public static void ReportEngineUnderrun(string title) =>
+        Enqueue(new Entry { Title = title, Underrun = true, Engine = true });
 
     public static void ReportGraphFault(Exception exception) =>
         Enqueue(new Entry { Title = "Audio graph", Exception = exception, Graph = true });
@@ -151,9 +155,10 @@ internal static class AudioFaultLog
                 }
                 else if (entry.Underrun)
                 {
-                    AppLog.Warning(
-                        $"Output '{entry.Title}' is underrunning; adding 4 ms of latency cushion " +
-                        $"(total +{entry.PenaltyMs} ms, step {entry.Step}/3).");
+                    AppLog.Warning(entry.Engine
+                        ? $"Output '{entry.Title}' starved; check the capture buffer and render queue settings."
+                        : $"Output '{entry.Title}' is underrunning; adding 4 ms of latency cushion " +
+                          $"(total +{entry.PenaltyMs} ms, step {entry.Step}/3).");
                 }
                 else
                 {

@@ -210,7 +210,7 @@ internal sealed partial class GraphEngine : IDisposable
                 return floor;
             }
 
-            int max = floor;
+            int max = floor + _blockFrames * 3;
             int target = output.ElasticTargetFrames <= 0 ? floor : output.ElasticTargetFrames;
             target = Math.Clamp(target, floor, max);
             long now = Environment.TickCount64;
@@ -221,7 +221,7 @@ internal sealed partial class GraphEngine : IDisposable
                 target = Math.Min(max, target + _blockFrames);
                 output.ElasticLastAdjust = now;
             }
-            else if (target > floor && now - output.ElasticLastAdjust >= 2000)
+            else if (target > floor && now - output.ElasticLastAdjust >= 10_000)
             {
                 target = Math.Max(floor, target - _blockFrames);
                 output.ElasticLastAdjust = now;

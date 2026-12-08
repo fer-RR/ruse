@@ -109,7 +109,10 @@ public sealed partial class OutputNode : IDisposable
         _startedAt = Environment.TickCount64;
         _lastUnderrunTick = 0;
         _lastPenaltyDecayTick = 0;
-        _underrunBurst = 0;
+        _lastEngineUnderrunLogTick = 0;
+        _endpointStarvedMark = 0;
+        _lastEndpointUnderrunTick = 0;
+        _endpointUnderrunBurst = 0;
         _latencyDowngrades = 0;
         _latencyPenaltyMs = 0;
         ClearEngineAudio();
@@ -187,7 +190,7 @@ public sealed partial class OutputNode : IDisposable
             {
                 // Keep only a small cushion so we don't add latency. DiscardOnBufferOverflow
                 // makes the render pull fresh audio instead of falling further behind.
-                _buffer = new OutputWaveBuffer(format, 40);
+                _buffer = new OutputWaveBuffer(format, 80);
                 provider = _buffer;
             }
 

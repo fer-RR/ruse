@@ -93,6 +93,14 @@ public sealed partial class OutputNode : IDisposable
                     Ruse.App.Diagnostics.AppLog.Info(
                         $"Output '{Title}': exclusive WASAPI stream opened at {player.LatencyMilliseconds} ms.");
                 }
+                else if (LowLatencyWasapi &&
+                         !player.LowLatencyActive &&
+                         !string.IsNullOrWhiteSpace(player.LowLatencyUnavailableReason))
+                {
+                    Ruse.App.Diagnostics.AppLog.Warning(
+                        $"Output '{Title}': WASAPI low-latency shared mode was unavailable; " +
+                        $"using standard shared mode. {player.LowLatencyUnavailableReason}");
+                }
 
                 if (raw)
                 {

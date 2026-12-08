@@ -45,10 +45,10 @@ public static class AudioConfigOptimizer
         new Candidate("2.5 ms / low", 2.5, "low", 0, 2.5, true),
         new Candidate("5 ms / low", 5.0, "low", 0, 5.0, true),
         new Candidate("5 ms / manual 3 ms", 5.0, "manual", 3, 5.0, false),
-        new Candidate("5 ms / balanced", 5.0, "balanced", 0, 5.0, true),
+        new Candidate("5 ms / balanced", 5.0, "balanced", 0, 10.0, true),
         new Candidate("5 ms / manual 4 ms", 5.0, "manual", 4, 5.0, false),
-        new Candidate("7.5 ms / balanced", 7.5, "balanced", 0, 7.5, true),
-        new Candidate("10 ms / safe", 10.0, "safe", 0, 10.0, false),
+        new Candidate("7.5 ms / balanced", 7.5, "balanced", 0, 15.0, true),
+        new Candidate("10 ms / safe", 10.0, "safe", 0, 20.0, false),
     };
 
     public static Result Run(Action<double, string>? progress = null)
@@ -110,7 +110,7 @@ public static class AudioConfigOptimizer
             graph.StartEngine();
 
             // Let capture, the engine and the device settle before measuring.
-            Thread.Sleep(400);
+            Thread.Sleep(500);
             long baselineUnderruns = output.Underruns;
             long baselineShortReads = output.ShortReadFrames;
             long baselineSkipped = source.SkippedFrames;
@@ -119,7 +119,7 @@ public static class AudioConfigOptimizer
             long baselineEndpointDropped = output.EndpointDroppedFrames;
             double maxLatency = 0;
             double lastLatency = 0;
-            for (int sample = 0; sample < 10; sample++)
+            for (int sample = 0; sample < 20; sample++)
             {
                 Thread.Sleep(100);
                 lastLatency = output.EstimatedLatencyMs;
