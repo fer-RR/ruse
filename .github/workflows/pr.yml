@@ -2,18 +2,16 @@ name: pr
 
 on:
   pull_request:
-    paths:
-      - 'src/Ruse.App/WebUi/**'
-      - '.github/workflows/pr.yml'
   push:
     branches:
       - main
-    paths:
-      - 'src/Ruse.App/WebUi/**'
-      - '.github/workflows/pr.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   web:
@@ -41,3 +39,47 @@ jobs:
       - name: Tests
         working-directory: src/Ruse.App/WebUi
         run: npm test
+
+  dotnet:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        shell: pwsh
+        run: |
+          dotnet restore src\Ruse.App\Ruse.App.csproj
+          dotnet restore src\Ruse.TtsHost\Ruse.TtsHost.csproj
+
+      - name: Build with analyzers
+        shell: pwsh
+        run: |
+          dotnet build src\Ruse.App\Ruse.App.csproj -c Debug --no-restore --nologo `
+            -p:SkipWebUiBuild=true `
+            -p:EnableNETAnalyzers=true `
+            -p:AnalysisLevel=latest `
+            -p:TreatWarningsAsErrors=true
+
+      - name: Dependency audit
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($project in @(
+            'src\Ruse.App\Ruse.App.csproj',
+            'src\Ruse.Engine\Ruse.Engine.csproj',
+            'src\Ruse.TtsHost\Ruse.TtsHost.csproj'
+          )) {
+            $output = dotnet list $project package --vulnerable --include-transitive 2>&1
+            $output | Write-Host
+            if ($output -match 'has the following vulnerable packages') {
+              $failed = $true
+            }
+          }
+          if ($failed) { throw 'Vulnerable NuGet packages were found.' }
