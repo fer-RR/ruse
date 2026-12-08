@@ -16,18 +16,25 @@ public sealed partial class AudioGraph : IDisposable
             WithEngineLock(() =>
             {
                 int ready = 0;
-                foreach (var output in Outputs)
-                {
-                    if (output.ClockPpmReady)
-                    {
-                        ready++;
-                    }
-                }
-
-                long signature = (long)ready * 397 ^
-                    ((long)Sources.Count << 8) ^
+                long signature = (long)Sources.Count << 8 ^
                     ((long)Outputs.Count << 20) ^
                     ((long)Modifiers.Count << 32);
+                foreach (var output in Outputs)
+                {
+                    if (!output.ClockPpmReady)
+                    {
+                        continue;
+                    }
+
+                    ready++;
+                    // Include a quarter-ppm bucket so the per-source clock
+                    // follows the filtered measurement instead of latching the
+                    // first value.
+                    signature = (signature * 397) ^
+                        (long)Math.Round(output.ClockPpm * 4);
+                }
+
+                signature ^= (long)ready * 7919;
                 bool dirty = Interlocked.Exchange(ref _sourceClocksDirty, 0) != 0;
                 if (!dirty && signature == _sourceClockSignature)
                 {
