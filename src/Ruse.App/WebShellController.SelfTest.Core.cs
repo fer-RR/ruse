@@ -696,6 +696,37 @@ internal sealed partial class WebShellController
             lrcLines[1].EndMs == 3150 &&
             lrcLines[2].Text == "World");
 
+        var enhancedLrc = LrcParser.Parse(
+            "[00:01.00]<00:01.00>Hello <00:02.00>world\n[00:03.00]Next\n");
+        run.Check("lrc word timing",
+            enhancedLrc.Count == 2 &&
+            enhancedLrc[0].Text == "Hello world" &&
+            enhancedLrc[0].Words is { Count: 2 } enhancedWords &&
+            enhancedWords[0].StartMs == 1000 &&
+            enhancedWords[1].StartMs == 2000 &&
+            enhancedWords[1].EndMs == 3000);
+
+        var lyricsFile = LyricsFileParser.Parse(
+            "version: '1.0'\n" +
+            "metadata:\n" +
+            "  title: Hello\n" +
+            "lines:\n" +
+            "- text: Hello world\n" +
+            "  start_ms: 1000\n" +
+            "  end_ms: 3000\n" +
+            "  words:\n" +
+            "  - text: 'Hello '\n" +
+            "    start_ms: 1000\n" +
+            "  - text: world\n" +
+            "    start_ms: 2000\n", 50);
+        run.Check("lyricsfile word timing",
+            lyricsFile.Count == 1 &&
+            lyricsFile[0].StartMs == 1050 &&
+            lyricsFile[0].Words is { Count: 2 } yamlWords &&
+            yamlWords[0].Text == "Hello " &&
+            yamlWords[1].StartMs == 2050 &&
+            yamlWords[1].EndMs == 3050);
+
         var stemMetadata = LyricsService.DescribeForTest(
             Path.Combine(Path.GetTempPath(), "Queen - Bohemian Rhapsody", "Karaoke.wav"), 355);
         run.Check("lyrics stem metadata",

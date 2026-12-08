@@ -1523,4 +1523,5 @@ export const ko: Record<string, string> = {
   "No lyrics found.": "??? ?? ? ????.",
   "Import lyrics": "?? ????",
   "Offset": "???",
+  "Move lyrics panel": "가사 패널 이동",
 };

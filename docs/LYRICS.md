@@ -14,8 +14,14 @@ the background.
    position. If only plain lyrics exist, they are shown without fake timing.
 5. Use the offset buttons to nudge the timing if a particular copy of the track
    starts slightly differently.
+6. Drag the panel by its header to move it, or focus the grip button and use the
+   arrow keys. Double-click the header to return it to the default corner.
 
 The button also works on ordinary file players, not only karaoke stems.
+
+When LRCLIB has a word-synced **Lyricsfile** or the imported `.lrc` is enhanced
+LRC (`[00:12.00]<00:12.00>word <00:12.30>word`), the current line highlights one
+word at a time. Records without word timing keep line-level highlighting.
 
 ## Import and cache
 
@@ -47,8 +53,9 @@ Ruse identifies itself in HTTP requests and honours LRCLIB's rate limits and
 
 ## Limitations
 
-- Line-level timing is supported first. Word-level timing from enhanced LRC or
-  LRCLIB's word-synced records is not shown yet.
+- Word-level timing is shown when LRCLIB returns a word-synced **Lyricsfile**
+  (`hasWordSync`) or the imported LRC contains enhanced word tags. Not every
+  track has this data, so many tracks remain line-synced.
 - Plain lyrics have no timing.
 - Automatic alignment of plain lyrics with the vocals stem (Whisper) is a
   future experimental step.

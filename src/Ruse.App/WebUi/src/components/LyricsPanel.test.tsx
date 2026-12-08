@@ -13,7 +13,17 @@ const state: LyricsState = {
   offsetMs: 0,
   instrumental: false,
   lines: [
-    { startMs: 0, endMs: 7000, text: 'Is this the real life?' },
+    {
+      startMs: 0,
+      endMs: 7000,
+      text: 'Is this the real life?',
+      words: [
+        { startMs: 0, endMs: 800, text: 'Is ' },
+        { startMs: 800, endMs: 1600, text: 'this ' },
+        { startMs: 1600, endMs: 4200, text: 'the real ' },
+        { startMs: 4200, endMs: 7000, text: 'life?' },
+      ],
+    },
     { startMs: 7000, endMs: 14000, text: 'Is this just fantasy?' },
   ],
 };
@@ -32,8 +42,11 @@ describe('LyricsPanel', () => {
     );
 
     expect(html).toContain('Bohemian Rhapsody');
-    expect(html).toContain('Is this the real life?');
+    expect(html).toContain('lyrics-word active');
+    expect(html).toContain('this ');
+    expect(html).toContain('WORD');
     expect(html).toContain('LRCLIB');
     expect(html).toContain('Offset');
+    expect(html).toContain('Move lyrics panel');
   });
 });

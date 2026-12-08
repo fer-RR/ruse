@@ -1523,4 +1523,5 @@ export const zhCN: Record<string, string> = {
   "No lyrics found.": "??????",
   "Import lyrics": "????",
   "Offset": "??",
+  "Move lyrics panel": "移动歌词面板",
 };

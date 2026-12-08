@@ -1,8 +1,24 @@
-import { useMemo } from 'react';
-import { RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GripVertical, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useNodeTelemetry } from '../telemetry';
 import type { LyricsState } from '../types';
+
+const POSITION_KEY = 'ruse.lyrics-panel-position';
+
+type PanelPosition = { x: number; y: number };
+
+function readPosition(): PanelPosition | null {
+  try {
+    const raw = window.localStorage.getItem(POSITION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PanelPosition>;
+    if (typeof parsed.x !== 'number' || typeof parsed.y !== 'number') return null;
+    return { x: parsed.x, y: parsed.y };
+  } catch {
+    return null;
+  }
+}
 
 export default function LyricsPanel({
   state,
@@ -21,7 +37,43 @@ export default function LyricsPanel({
 }) {
   const { t } = useI18n();
   const telemetry = useNodeTelemetry(state.nodeId);
-  const positionMs = Math.round((telemetry?.filePositionSeconds ?? 0) * 1000 + state.offsetMs);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const dragRef = useRef<{ pointerId: number; dx: number; dy: number } | null>(null);
+  const [position, setPosition] = useState<PanelPosition | null>(readPosition);
+  const positionMs = Math.round((telemetry?.filePositionSeconds ?? 0) * 1000);
+
+  const clamp = useCallback((x: number, y: number) => {
+    const panel = panelRef.current;
+    const width = panel?.offsetWidth ?? 620;
+    const height = panel?.offsetHeight ?? 360;
+    const margin = 8;
+    const maxX = Math.max(margin, window.innerWidth - width - margin);
+    const maxY = Math.max(margin, window.innerHeight - height - margin);
+    return {
+      x: Math.min(Math.max(margin, x), maxX),
+      y: Math.min(Math.max(margin, y), maxY),
+    };
+  }, []);
+
+  useEffect(() => {
+    const keepVisible = () =>
+      setPosition(current => current ? clamp(current.x, current.y) : current);
+    keepVisible();
+    window.addEventListener('resize', keepVisible);
+    return () => window.removeEventListener('resize', keepVisible);
+  }, [clamp]);
+
+  useEffect(() => {
+    try {
+      if (position) {
+        window.localStorage.setItem(POSITION_KEY, JSON.stringify(position));
+      } else {
+        window.localStorage.removeItem(POSITION_KEY);
+      }
+    } catch {
+      // Storage is optional; dragging still works without persistence.
+    }
+  }, [position]);
 
   const currentIndex = useMemo(() => {
     if (state.lines.length === 0) return -1;
@@ -40,19 +92,110 @@ export default function LyricsPanel({
   const current = currentIndex >= 0 ? state.lines[currentIndex] : state.lines[0];
   const next = state.lines[currentIndex >= 0 ? currentIndex + 1 : 1];
   const previous = currentIndex > 0 ? state.lines[currentIndex - 1] : undefined;
+  const currentWordIndex = useMemo(() => {
+    if (!current?.words?.length) return -1;
+    let index = -1;
+    for (let i = 0; i < current.words.length; i++) {
+      if (current.words[i].startMs <= positionMs) {
+        index = i;
+      } else {
+        break;
+      }
+    }
+
+    return index;
+  }, [current, positionMs]);
+
+  const startDrag = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0) return;
+    if ((event.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+    const rect = panelRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragRef.current = {
+      pointerId: event.pointerId,
+      dx: event.clientX - rect.left,
+      dy: event.clientY - rect.top,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const moveDrag = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    setPosition(clamp(event.clientX - drag.dx, event.clientY - drag.dy));
+  };
+
+  const endDrag = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // The pointer may already be released.
+    }
+  };
+
+  const resetPosition = (event: React.MouseEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).closest('button')) return;
+    setPosition(null);
+  };
+
+  const nudgePosition = (event: React.KeyboardEvent<HTMLElement>) => {
+    const step = event.shiftKey ? 32 : 8;
+    const rect = panelRef.current?.getBoundingClientRect();
+    const base = position ?? (rect ? { x: rect.left, y: rect.top } : { x: 8, y: 8 });
+    let x = base.x;
+    let y = base.y;
+    switch (event.key) {
+      case 'ArrowLeft': x -= step; break;
+      case 'ArrowRight': x += step; break;
+      case 'ArrowUp': y -= step; break;
+      case 'ArrowDown': y += step; break;
+      default: return;
+    }
+
+    event.preventDefault();
+    setPosition(clamp(x, y));
+  };
 
   return (
-    <section className="lyrics-panel" aria-label={t('Lyrics')}>
-      <header className="lyrics-panel-head">
+    <section
+      ref={panelRef}
+      className="lyrics-panel"
+      style={position
+        ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' }
+        : undefined}
+      aria-label={t('Lyrics')}
+    >
+      <header
+        className="lyrics-panel-head"
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onDoubleClick={resetPosition}
+      >
         <div className="lyrics-panel-title">
           <strong>{state.title || t('Lyrics')}</strong>
           <small>
             {state.artist}
             {state.provider ? ` · ${state.provider}` : ''}
-            {state.status === 'synced' ? ' · LRC' : state.status === 'plain' ? ' · TXT' : ''}
+            {state.status === 'synced'
+              ? current?.words?.length ? ' · WORD' : ' · LRC'
+              : state.status === 'plain' ? ' · TXT' : ''}
           </small>
         </div>
         <div className="lyrics-panel-actions">
+          <button
+            type="button"
+            className="icon-button compact lyrics-drag-handle"
+            title={t('Move lyrics panel')}
+            aria-label={t('Move lyrics panel')}
+            onKeyDown={nudgePosition}
+          >
+            <GripVertical size={12} />
+          </button>
           <button
             type="button"
             className="icon-button compact"
@@ -110,7 +253,24 @@ export default function LyricsPanel({
           <div className="lyrics-lines">
             {previous && <p className="lyrics-line previous">{previous.text}</p>}
             {current
-              ? <p className="lyrics-line current">{current.text}</p>
+              ? (
+                <p className="lyrics-line current">
+                  {current.words?.length
+                    ? current.words.map((word, index) => (
+                      <span
+                        key={`${word.startMs}-${index}`}
+                        className={[
+                          'lyrics-word',
+                          index < currentWordIndex ? 'sung' : '',
+                          index === currentWordIndex ? 'active' : '',
+                        ].filter(Boolean).join(' ')}
+                      >
+                        {word.text}
+                      </span>
+                    ))
+                    : current.text}
+                </p>
+              )
               : <p className="lyrics-line current">{state.lines[0]?.text}</p>}
             {next && <p className="lyrics-line next">{next.text}</p>}
           </div>

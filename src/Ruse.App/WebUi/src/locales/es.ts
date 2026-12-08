@@ -1523,4 +1523,5 @@ export const es: Record<string, string> = {
   "No lyrics found.": "No se encontr? la letra.",
   "Import lyrics": "Importar letra",
   "Offset": "Desfase",
+  "Move lyrics panel": "Mover panel de letras",
 };

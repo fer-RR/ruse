@@ -1523,4 +1523,5 @@ export const de: Record<string, string> = {
   "No lyrics found.": "Kein Songtext gefunden.",
   "Import lyrics": "Songtext importieren",
   "Offset": "Versatz",
+  "Move lyrics panel": "Songtextfenster verschieben",
 };

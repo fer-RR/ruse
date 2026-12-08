@@ -21,6 +21,14 @@ internal sealed class LyricsLineDto
     public long StartMs { get; set; }
     public long EndMs { get; set; }
     public string Text { get; set; } = "";
+    public List<LyricsWordDto> Words { get; set; } = new();
+}
+
+internal sealed class LyricsWordDto
+{
+    public long StartMs { get; set; }
+    public long EndMs { get; set; }
+    public string Text { get; set; } = "";
 }
 
 internal sealed class LyricsState
@@ -69,6 +77,7 @@ internal static class LyricsService
         public bool Instrumental { get; set; }
         public string? SyncedLyrics { get; set; }
         public string? PlainLyrics { get; set; }
+        public string? LyricsFile { get; set; }
         public DateTimeOffset FetchedAtUtc { get; set; }
     }
 
@@ -79,7 +88,8 @@ internal static class LyricsService
         double Duration,
         bool Instrumental,
         string? SyncedLyrics,
-        string? PlainLyrics);
+        string? PlainLyrics,
+        string? LyricsFile);
 
     public static async Task<LyricsState> FindAsync(
         string nodeId,
@@ -121,6 +131,7 @@ internal static class LyricsService
                 Instrumental = record.Instrumental,
                 SyncedLyrics = record.SyncedLyrics,
                 PlainLyrics = record.PlainLyrics,
+                LyricsFile = record.LyricsFile,
                 FetchedAtUtc = DateTimeOffset.UtcNow,
             };
             SaveCache(filePath, cache);
@@ -210,18 +221,43 @@ internal static class LyricsService
 
     private static LyricsState BuildState(string nodeId, CacheEntry cache, string? error)
     {
-        var lines = new List<LyricsLineDto>();
-        if (!string.IsNullOrWhiteSpace(cache.SyncedLyrics))
+        IReadOnlyList<ParsedLyricLine> parsed =
+            LyricsFileParser.Parse(cache.LyricsFile ?? "", cache.OffsetMs);
+        if (parsed.Count == 0 || !parsed.Any(line => line.Words is { Count: > 0 }))
         {
-            foreach (ParsedLyricLine line in LrcParser.Parse(cache.SyncedLyrics, cache.OffsetMs))
+            // Fall back to line-synced LRC when the Lyricsfile has no word timing.
+            IReadOnlyList<ParsedLyricLine> synced =
+                LrcParser.Parse(cache.SyncedLyrics ?? "", cache.OffsetMs);
+            if (synced.Count > 0)
             {
-                lines.Add(new LyricsLineDto
-                {
-                    StartMs = line.StartMs,
-                    EndMs = line.EndMs,
-                    Text = line.Text,
-                });
+                parsed = synced;
             }
+        }
+
+        var lines = new List<LyricsLineDto>(parsed.Count);
+        foreach (ParsedLyricLine line in parsed)
+        {
+            var words = new List<LyricsWordDto>();
+            if (line.Words is { Count: > 0 } parsedWords)
+            {
+                foreach (ParsedLyricWord word in parsedWords)
+                {
+                    words.Add(new LyricsWordDto
+                    {
+                        StartMs = word.StartMs,
+                        EndMs = word.EndMs,
+                        Text = word.Text,
+                    });
+                }
+            }
+
+            lines.Add(new LyricsLineDto
+            {
+                StartMs = line.StartMs,
+                EndMs = line.EndMs,
+                Text = line.Text,
+                Words = words,
+            });
         }
 
         string status = lines.Count > 0
@@ -325,7 +361,8 @@ internal static class LyricsService
 
             if (!record.Instrumental &&
                 string.IsNullOrWhiteSpace(record.SyncedLyrics) &&
-                string.IsNullOrWhiteSpace(record.PlainLyrics))
+                string.IsNullOrWhiteSpace(record.PlainLyrics) &&
+                string.IsNullOrWhiteSpace(record.LyricsFile))
             {
                 continue;
             }
@@ -334,7 +371,10 @@ internal static class LyricsService
         }
 
         return candidates
-            .OrderByDescending(record => !string.IsNullOrWhiteSpace(record.SyncedLyrics))
+            .OrderByDescending(record =>
+                !string.IsNullOrWhiteSpace(record.SyncedLyrics) ||
+                !string.IsNullOrWhiteSpace(record.LyricsFile))
+            .ThenByDescending(record => record.LyricsFile?.Contains("words:", StringComparison.Ordinal) == true)
             .ThenBy(record => record.Instrumental ? 1 : 0)
             .ThenBy(record => Math.Abs(record.Duration - metadata.DurationSeconds))
             .FirstOrDefault();
@@ -409,6 +449,7 @@ internal static class LyricsService
         bool instrumental = GetBool(element, "instrumental");
         string? synced = GetString(element, "syncedLyrics");
         string? plain = GetString(element, "plainLyrics");
+        string? lyricsFile = GetString(element, "lyricsfile");
         if (string.IsNullOrWhiteSpace(synced))
         {
             synced = null;
@@ -419,7 +460,13 @@ internal static class LyricsService
             plain = null;
         }
 
-        return new LrclibRecord(title, artist, album, duration, instrumental, synced, plain);
+        if (string.IsNullOrWhiteSpace(lyricsFile))
+        {
+            lyricsFile = null;
+        }
+
+        return new LrclibRecord(
+            title, artist, album, duration, instrumental, synced, plain, lyricsFile);
     }
 
     private static string? GetString(JsonElement element, string name) =>

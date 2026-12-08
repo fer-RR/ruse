@@ -1523,4 +1523,5 @@ export const it: Record<string, string> = {
   "No lyrics found.": "Nessun testo trovato.",
   "Import lyrics": "Importa testo",
   "Offset": "Offset",
+  "Move lyrics panel": "Sposta il pannello dei testi",
 };

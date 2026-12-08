@@ -28,9 +28,11 @@ Keep this short. Nothing is started unless noted.
   metadata, exact-duration matching, local cache, line-synced panel tied to the
   file player position, offset nudging, `.lrc` import and remove. Docs:
   `docs/LYRICS.md`.
-- [ ] Lyrics refinement: choose between multiple LRCLIB matches, word-level
-  highlighting from enhanced LRC/Lyricsfile, and optional Whisper alignment for
-  plain lyrics.
+- [x] Lyrics refinement (2026-12-08): movable/resizable-position panel with
+  persisted placement, word-level highlighting from enhanced LRC and LRCLIB
+  word-synced Lyricsfiles, and word-sync preference in search results.
+- [ ] Lyrics refinement next: choose between multiple LRCLIB matches and
+  optional Whisper alignment for plain lyrics.
 
 ## Maintenance refactor — 2026-12-07
 

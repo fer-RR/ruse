@@ -395,10 +395,17 @@ export interface FirstRouteResult {
   severity?: 'warning' | 'info' | string;
 }
 
+export interface LyricsWord {
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
 export interface LyricsLine {
   startMs: number;
   endMs: number;
   text: string;
+  words?: LyricsWord[];
 }
 
 export interface LyricsState {
