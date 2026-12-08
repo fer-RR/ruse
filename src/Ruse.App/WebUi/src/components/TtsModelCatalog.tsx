@@ -108,7 +108,7 @@ export default function TtsModelCatalog({ models, selectedModel, download, onSel
         </div>
       </section>
       <div className="settings-actions">
-        <button className="tool-button" onClick={() => send('tts-open-folder')}><FolderOpen size={14} /> {t('Open TTS models folder')}</button>
+        <button className="tool-button" onClick={() => send('tts-open-folder')}><FolderOpen size={24} /> {t('Open TTS models folder')}</button>
       </div>
       <p className="settings-note">
         {t('Text-to-speech models download once and then work offline. Supertonic 3 supports many languages; Kokoro provides English and Chinese voices.')}

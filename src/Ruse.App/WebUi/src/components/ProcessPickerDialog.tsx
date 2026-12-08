@@ -30,7 +30,7 @@ export default function ProcessPickerDialog({ nodeId, nodeTitle, processName, pr
         <p className="modal-copy">{t('Choose which process {name} should follow.', { name: nodeTitle })}</p>
         <div className="process-picker-head">
           <span className="eyebrow">{t('Application')}</span>
-          <button type="button" className="icon-button compact" title={t('Refresh applications')} aria-label={t('Refresh applications')} onClick={() => send('refresh')}><RefreshCw size={14} /></button>
+          <button type="button" className="icon-button compact" title={t('Refresh applications')} aria-label={t('Refresh applications')} onClick={() => send('refresh')}><RefreshCw size={24} /></button>
         </div>
         {matches.length === 0
           ? <p className="first-route-empty">{t('No applications found. Start playback, then refresh.')}</p>

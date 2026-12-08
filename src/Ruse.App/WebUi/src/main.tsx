@@ -1,7 +1,8 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { ReactFlowProvider } from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
+import { LucideProvider } from 'lucide-react';
+import '@xyflow/react/style.css';
 import App from './App';
 import AppErrorBoundary from './components/AppErrorBoundary';
 import './themes/dark.css';
@@ -36,11 +37,13 @@ function render(theme: ThemeId) {
   document.documentElement.dataset.theme = theme;
   root.render(
     <React.StrictMode>
-      <ReactFlowProvider>
-        <AppErrorBoundary>
-          <App />
-        </AppErrorBoundary>
-      </ReactFlowProvider>
+      <LucideProvider size={14} strokeWidth={1.8}>
+        <ReactFlowProvider>
+          <AppErrorBoundary>
+            <App />
+          </AppErrorBoundary>
+        </ReactFlowProvider>
+      </LucideProvider>
     </React.StrictMode>,
   );
 }

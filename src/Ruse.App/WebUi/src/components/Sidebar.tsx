@@ -143,7 +143,7 @@ const LibraryItem = memo(function LibraryItem({ item, name, onAdd, onEdit, onRen
         </span>
       </span>
       {onCanvas
-        ? <span className="library-actions"><span className="library-add library-added" title={t('Already on the canvas')}><Check size={14} /></span>{onHide && <button className="library-add" title={hidden ? t('Unhide {name}', { name }) : t('Hide {name}', { name })} aria-label={hidden ? t('Unhide {name}', { name }) : t('Hide {name}', { name })} onClick={event => { event.stopPropagation(); onHide(item); }}>{hidden ? <EyeOff size={13} /> : <Eye size={13} />}</button>}</span>
+        ? <span className="library-actions"><span className="library-add library-added" title={t('Already on the canvas')}><Check size={24} /></span>{onHide && <button className="library-add" title={hidden ? t('Unhide {name}', { name }) : t('Hide {name}', { name })} aria-label={hidden ? t('Unhide {name}', { name }) : t('Hide {name}', { name })} onClick={event => { event.stopPropagation(); onHide(item); }}>{hidden ? <EyeOff size={13} /> : <Eye size={13} />}</button>}</span>
         : <span className="library-actions">
             {onEdit && <button className="library-add" title={t('Edit {name}', { name })} aria-label={t('Edit {name}', { name })} onClick={event => { event.stopPropagation(); onEdit(item); }}>
               <Layers3 size={13} />
@@ -156,7 +156,7 @@ const LibraryItem = memo(function LibraryItem({ item, name, onAdd, onEdit, onRen
             </button>}
             {onHide && <button className="library-add" title={hidden ? t('Unhide {name}', { name }) : t('Hide {name}', { name })} aria-label={hidden ? t('Unhide {name}', { name }) : t('Hide {name}', { name })} onClick={event => { event.stopPropagation(); onHide(item); }}>{hidden ? <EyeOff size={13} /> : <Eye size={13} />}</button>}
             <button className="library-add" title={t('Add {name}', { name })} aria-label={t('Add {name}', { name })} onClick={event => { event.stopPropagation(); onAdd(item); }}>
-              <Plus size={14} />
+              <Plus size={24} />
             </button>
           </span>}
     </div>

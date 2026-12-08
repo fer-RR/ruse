@@ -165,9 +165,9 @@ export default function FirstRouteDialog({ catalog, result, onClose }: {
             {sourceMode === 'app' && (
               <div className="first-route-picker">
                 <div className="first-route-search">
-                  <Search size={14} />
+                  <Search size={24} />
                   <input autoFocus value={appQuery} aria-label={t('Search applications')} onChange={event => setAppQuery(event.target.value)} placeholder={t('Search applications')} />
-                  <button type="button" className="icon-button compact" title={t('Refresh applications')} aria-label={t('Refresh applications')} onClick={() => send('refresh')}><RefreshCw size={14} /></button>
+                  <button type="button" className="icon-button compact" title={t('Refresh applications')} aria-label={t('Refresh applications')} onClick={() => send('refresh')}><RefreshCw size={24} /></button>
                 </div>
                 {filteredApps.length === 0
                   ? <p className="first-route-empty">{t('No applications found. Start playback, then refresh.')}</p>
@@ -187,7 +187,7 @@ export default function FirstRouteDialog({ catalog, result, onClose }: {
               <div className="first-route-picker">
                 <div className="first-route-picker-head">
                   <span>{t('Microphones & inputs')}</span>
-                  <button type="button" className="icon-button compact" title={t('Refresh inputs')} aria-label={t('Refresh inputs')} onClick={() => send('refresh')}><RefreshCw size={14} /></button>
+                  <button type="button" className="icon-button compact" title={t('Refresh inputs')} aria-label={t('Refresh inputs')} onClick={() => send('refresh')}><RefreshCw size={24} /></button>
                 </div>
                 {catalog.inputs.length === 0
                   ? <p className="first-route-empty">{t('No capture devices found.')}</p>
@@ -235,7 +235,7 @@ export default function FirstRouteDialog({ catalog, result, onClose }: {
               </div>
             )}
             <div className="settings-actions">
-              <button type="button" className="tool-button" onClick={() => send('refresh')}><RefreshCw size={14} /> {t('Refresh devices')}</button>
+              <button type="button" className="tool-button" onClick={() => send('refresh')}><RefreshCw size={24} /> {t('Refresh devices')}</button>
             </div>
           </>
         )}
@@ -296,14 +296,14 @@ export default function FirstRouteDialog({ catalog, result, onClose }: {
       <div className="modal-actions first-route-actions">
         {step === 0 && <>
           <button type="button" className="tool-button" onClick={onClose}>{t('Cancel')}</button>
-          <button type="button" className="primary-button" disabled={!sourceReady} onClick={() => setStep(1)}>{t('Next')} <ChevronRight size={14} /></button>
+          <button type="button" className="primary-button" disabled={!sourceReady} onClick={() => setStep(1)}>{t('Next')} <ChevronRight size={24} /></button>
         </>}
         {step === 1 && <>
-          <button type="button" className="tool-button" onClick={() => setStep(0)}><ChevronLeft size={14} /> {t('Back')}</button>
-          <button type="button" className="primary-button" disabled={!selectedOutput} onClick={() => setStep(2)}>{t('Next')} <ChevronRight size={14} /></button>
+          <button type="button" className="tool-button" onClick={() => setStep(0)}><ChevronLeft size={24} /> {t('Back')}</button>
+          <button type="button" className="primary-button" disabled={!selectedOutput} onClick={() => setStep(2)}>{t('Next')} <ChevronRight size={24} /></button>
         </>}
         {step === 2 && <>
-          <button type="button" className="tool-button" onClick={() => setStep(1)} disabled={creating}><ChevronLeft size={14} /> {t('Back')}</button>
+          <button type="button" className="tool-button" onClick={() => setStep(1)} disabled={creating}><ChevronLeft size={24} /> {t('Back')}</button>
           <button type="button" className="tool-button" onClick={onClose} disabled={creating}>{t('Skip the tour')}</button>
           <button type="button" className="primary-button" onClick={createRoute} disabled={creating || !sourceReady || !selectedOutput}>
             {creating ? t('Creating route\u2026') : t('Create route')}

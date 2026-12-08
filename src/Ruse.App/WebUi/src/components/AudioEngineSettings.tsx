@@ -50,7 +50,7 @@ export default function AudioEngineSettings({ settings, onChange }: {
           <small>{t('Pauses routing and plays a quiet test tone on the default Windows output for about 8-12 seconds, then applies the most stable profile and turns Automatic off. Routing resumes afterward if it was running. Other outputs may behave differently.')}</small>
         </span>
         <button className="tool-button" onClick={optimizer.run} disabled={optimizerBusy}>
-          <Gauge size={14} /> {optimizerBusy ? t('Testing audio...') : t('Test and apply')}
+          <Gauge size={24} /> {optimizerBusy ? t('Testing audio...') : t('Test and apply')}
         </button>
       </div>
       {optimizerBusy && (

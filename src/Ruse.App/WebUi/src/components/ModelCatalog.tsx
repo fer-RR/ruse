@@ -140,7 +140,7 @@ export default function ModelCatalog({ models, selectedModel, download, onSelect
         );
       })}
       <div className="settings-actions">
-        <button className="tool-button" onClick={() => send('transcriber-open-folder')}><FolderOpen size={14} /> {t('Open models folder')}</button>
+        <button className="tool-button" onClick={() => send('transcriber-open-folder')}><FolderOpen size={24} /> {t('Open models folder')}</button>
       </div>
       <p className="settings-note">{t('Whisper models download once and then work offline. Larger models need more RAM and disk space; start with Base or Small. Deleting a model stops any node that uses it and falls back to another installed model.')}</p>
     </div>

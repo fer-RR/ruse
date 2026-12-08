@@ -66,7 +66,7 @@ export function SettingsSection({ title, summary, children }: {
           return !value;
         })}
       >
-        <ChevronRight size={14} className="settings-collapse-chevron" />
+        <ChevronRight className="settings-collapse-chevron" size={24} />
         <span className="eyebrow">{t(title)}</span>
         {summary != null && <span className="settings-summary">{summary}</span>}
       </button>

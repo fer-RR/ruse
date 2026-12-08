@@ -537,7 +537,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
               </p>
               <div className="settings-actions">
                 <button className="tool-button" onClick={() => send('vosk-download')} disabled={settings.voskInstalled || settings.voskDownload?.phase === 'downloading'}>
-                  <Download size={14} /> {t('Install Vosk model')}
+                  <Download size={24} /> {t('Install Vosk model')}
                 </button>
                 {settings.voskInstalled && <button className="tool-button" onClick={() => send('vosk-delete')}>{t('Delete')}</button>}
               </div>
@@ -558,7 +558,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                   onClick={() => send('deepfilternet-download')}
                   disabled={settings.deepFilterNetInstalled || settings.deepFilterNetDownload?.phase === 'downloading'}
                 >
-                  <Download size={14} /> {t('Install DeepFilterNet model')}
+                  <Download size={24} /> {t('Install DeepFilterNet model')}
                 </button>
                 {settings.deepFilterNetInstalled && (
                   <button className="tool-button" onClick={() => send('deepfilternet-delete')}>{t('Delete')}</button>
@@ -701,7 +701,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                         aria-label={showToken ? t('Hide token') : t('Show token')}
                         onClick={() => setShowToken(value => !value)}
                       >
-                        {showToken ? <EyeOff size={14} /> : <Eye size={14} />}
+                        {showToken ? <EyeOff size={24} /> : <Eye size={24} />}
                       </button>
                     </span>
                   </div>
@@ -713,7 +713,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
             <SettingsSection title="Help">
               <div className="settings-actions">
                 <button className="tool-button" onClick={() => send('show-splash')}>{t('Show welcome screen')}</button>
-                <button className="tool-button" onClick={() => send('create-desktop-shortcut')}><MonitorDown size={14} /> {t('Add desktop shortcut')}</button>
+                <button className="tool-button" onClick={() => send('create-desktop-shortcut')}><MonitorDown size={24} /> {t('Add desktop shortcut')}</button>
                 <button className="tool-button" onClick={() => send('open-sound-settings')}>{t('Open Windows sound settings')}</button>
               </div>
               <p className="settings-note">{t('If you hear the same sound twice, the source is already playing on the output device. The warning banner explains how to avoid it.')}</p>
@@ -791,7 +791,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                 </div>
               )}
               <div className="settings-actions">
-                <button className="tool-button" onClick={() => send('refresh')}><RefreshCw size={14} /> {t('Refresh devices')}</button>
+                <button className="tool-button" onClick={() => send('refresh')}><RefreshCw size={24} /> {t('Refresh devices')}</button>
               </div>
             </SettingsSection>
 
@@ -875,7 +875,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                 onChange={value => onChange({ ...settings, isolateVst3: value })}
               />
               <div className="settings-actions">
-                <button className="tool-button" onClick={() => send('vst3-rescan')}><FolderOpen size={14} /> {t('Rescan VST3 plugins')}</button>
+                <button className="tool-button" onClick={() => send('vst3-rescan')}><FolderOpen size={24} /> {t('Rescan VST3 plugins')}</button>
               </div>
               <div className="vst-plugin-list">
                 {vstPlugins.length === 0
@@ -979,8 +979,8 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                 onChange={value => onChange({ ...settings, showDiagnostics: value })}
               />
               <div className="settings-actions">
-                <button className="tool-button" onClick={() => send('copy-diagnostics')}><Copy size={14} /> {t('Copy diagnostics')}</button>
-                <button className="tool-button" onClick={() => send('open-log')}><FileText size={14} /> {t('Open log')}</button>
+                <button className="tool-button" onClick={() => send('copy-diagnostics')}><Copy size={24} /> {t('Copy diagnostics')}</button>
+                <button className="tool-button" onClick={() => send('open-log')}><FileText size={24} /> {t('Open log')}</button>
               </div>
               <p className="settings-note">{t('Full diagnostics are copied while live diagnostics is on; otherwise a basic summary is copied.')}</p>
             </SettingsSection>
@@ -1026,7 +1026,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
               <div className="update-summary">
                 <span><strong>{t('Current version')}</strong><small>{settings.appVersion || updates.state.currentVersion || t('unknown')}</small></span>
                 <button className="tool-button" onClick={updates.check} disabled={updateBusy}>
-                  <RefreshCw size={14} /> {t('Check for updates')}
+                  <RefreshCw size={24} /> {t('Check for updates')}
                 </button>
               </div>
               <ToggleSetting
@@ -1066,7 +1066,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                     </>
                   )}
                   <div className="settings-actions">
-                    <button className="primary-button" onClick={updates.download}><Download size={14} /> {t('Download update')}</button>
+                    <button className="primary-button" onClick={updates.download}><Download size={24} /> {t('Download update')}</button>
                   </div>
                 </>
               )}
@@ -1083,7 +1083,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                   {updates.state.status === 'applying' && <div className="update-progress indeterminate"><span /></div>}
                   {updates.state.status === 'ready' && (
                     <div className="settings-actions">
-                      <button className="primary-button" onClick={updates.apply}><RefreshCw size={14} /> {t('Restart and update')}</button>
+                      <button className="primary-button" onClick={updates.apply}><RefreshCw size={24} /> {t('Restart and update')}</button>
                     </div>
                   )}
                 </>
@@ -1095,17 +1095,17 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
               <p className="settings-note">{t('Reports are sent to the Ruse developer. No report is sent automatically.')}</p>
               <div className="settings-actions">
                 <button className="primary-button" onClick={onSendSupportReport} disabled={!onSendSupportReport}>
-                  <Upload size={14} /> {t('Send bug report')}
+                  <Upload size={24} /> {t('Send bug report')}
                 </button>
-                <button className="tool-button" onClick={() => send('export-support-bundle')}><Download size={14} /> {t('Export support bundle')}</button>
-                <button className="tool-button" onClick={() => send('open-support-folder')}><FolderOpen size={14} /> {t('Open support folder')}</button>
+                <button className="tool-button" onClick={() => send('export-support-bundle')}><Download size={24} /> {t('Export support bundle')}</button>
+                <button className="tool-button" onClick={() => send('open-support-folder')}><FolderOpen size={24} /> {t('Open support folder')}</button>
               </div>
             </SettingsSection>
             <SettingsSection title="Data folders">
               <div className="settings-actions">
-                <button className="tool-button" onClick={() => send('open-data-folder')}><FolderOpen size={14} /> {t('Open data folder')}</button>
-                <button className="tool-button" onClick={() => send('open-models-folder')}><FolderOpen size={14} /> {t('Open models folder')}</button>
-                <button className="tool-button" onClick={() => send('open-user-folder')}><FolderOpen size={14} /> {t('Open user folder')}</button>
+                <button className="tool-button" onClick={() => send('open-data-folder')}><FolderOpen size={24} /> {t('Open data folder')}</button>
+                <button className="tool-button" onClick={() => send('open-models-folder')}><FolderOpen size={24} /> {t('Open models folder')}</button>
+                <button className="tool-button" onClick={() => send('open-user-folder')}><FolderOpen size={24} /> {t('Open user folder')}</button>
               </div>
             </SettingsSection>
             <SettingsSection title="Licences" summary={LICENSES.length}>

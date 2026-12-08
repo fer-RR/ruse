@@ -79,12 +79,12 @@ function ChainElementRow({ element, index, total, effect, onParameterChange, onM
           {...listeners}
           title={t('Drag to reorder')}
           aria-label={t('Drag to reorder')}
-        ><GripVertical size={14} /></button>
+        ><GripVertical size={24} /></button>
         <span className="chain-element-index">{index + 1}</span>
         <strong>{t(effect?.name ?? element.typeId)}</strong>
-        <button type="button" className="icon-button compact" title={t('Move up')} aria-label={t('Move up')} disabled={index === 0} onClick={() => onMove(-1)}><ChevronUp size={14} /></button>
-        <button type="button" className="icon-button compact" title={t('Move down')} aria-label={t('Move down')} disabled={index === total - 1} onClick={() => onMove(1)}><ChevronDown size={14} /></button>
-        <button type="button" className="icon-button compact danger-text" title={t('Remove effect')} aria-label={t('Remove effect')} onClick={onRemove}><Trash2 size={14} /></button>
+        <button type="button" className="icon-button compact" title={t('Move up')} aria-label={t('Move up')} disabled={index === 0} onClick={() => onMove(-1)}><ChevronUp size={24} /></button>
+        <button type="button" className="icon-button compact" title={t('Move down')} aria-label={t('Move down')} disabled={index === total - 1} onClick={() => onMove(1)}><ChevronDown size={24} /></button>
+        <button type="button" className="icon-button compact danger-text" title={t('Remove effect')} aria-label={t('Remove effect')} onClick={onRemove}><Trash2 size={24} /></button>
       </header>
       <div className="chain-parameters">
         {parameters.map(parameter => (
@@ -185,7 +185,7 @@ export default function ChainEditorDialog({ request, effects, onSave, onDelete, 
             const effect = effectById.get(effectToAdd);
             if (!effect) return;
             setElements(current => [...current, { id: newElementId(), typeId: effect.id, parameters: defaultParameters(effect) }]);
-          }}><Plus size={14} /> {t('Add effect')}</button>
+          }}><Plus size={24} /> {t('Add effect')}</button>
         </div>
       </div>
       <div className="modal-actions">

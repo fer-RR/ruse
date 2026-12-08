@@ -93,13 +93,13 @@ export default function SupportReportDialog({ onClose }: {
           {state === 'sending' && <span>{t('Sending report…')}</span>}
           {state === 'sent' && (
             <span className="ok">
-              <CheckCircle2 size={14} />
+              <CheckCircle2 size={24} />
               {t('Report sent')}{reportId ? ` · ${t('Report ID: {id}', { id: reportId })}` : ''}
             </span>
           )}
           {state === 'error' && (
             <span className="error">
-              <AlertTriangle size={14} />
+              <AlertTriangle size={24} />
               {t('Error code: {code}', { code: errorCode })} · {error}
             </span>
           )}

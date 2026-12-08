@@ -86,7 +86,7 @@ function VolumeControlImpl({ node }: { node: RuseFlowNode['data'] }) {
         aria-label={muted ? t('Unmute node') : t('Mute node')}
         onClick={() => send('mute', { id, value: !muted })}
       >
-        {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+        {muted ? <VolumeX size={24} /> : <Volume2 size={24} />}
       </button>
       {midiButton('mute', node.midiMuteBinding, node.midiMuteLearning, t('Mute node'))}
     </div>
