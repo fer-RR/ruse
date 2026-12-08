@@ -105,10 +105,7 @@ internal sealed class TranscriptionSession : IDisposable
 
     private async Task RunAsync()
     {
-        // Hand off from a replaced reader without blocking the UI. The old
-        // worker is cancelled first; give it the same grace the previous
-        // synchronous Dispose used, then continue if native inference is
-        // still unwinding so transcription cannot stay dead.
+        // Wait for the replaced reader without blocking the UI.
         if (_waitFor != null && !_waitFor.IsCompleted)
         {
             await Task.WhenAny(_waitFor, Task.Delay(1500, _cancel.Token));
@@ -437,8 +434,7 @@ internal static class TranscriptionRegistry
 
     private static void Replace(int tapId, string modelId, TranscriptionSession? previous)
     {
-        // Cancel the old reader first. The replacement's worker waits briefly
-        // for it to exit, but this call never blocks the dispatcher.
+        // Cancel the old reader first; this call never blocks the dispatcher.
         previous?.Dispose();
         TranscriptionProcessor.ClearTap(tapId);
 

@@ -146,9 +146,7 @@ internal sealed class TranslationSession : IDisposable
 
     private async Task RunAsync()
     {
-        // Hand off from a replaced reader without blocking the UI. A large
-        // model probe can outlive the old session; wait the same grace the
-        // previous synchronous Dispose used, then continue.
+        // Wait for the replaced reader without blocking the UI.
         if (_waitFor != null && !_waitFor.IsCompleted)
         {
             await Task.WhenAny(_waitFor, Task.Delay(3000, _cancel.Token));
@@ -805,8 +803,7 @@ internal static class TranslationRegistry
         string translationProvider,
         TranslationSession? previous)
     {
-        // Cancel the old reader first. The replacement's worker waits briefly
-        // for it to exit, but this call never blocks the dispatcher.
+        // Cancel the old reader first; this call never blocks the dispatcher.
         previous?.Dispose();
         TranscriptionProcessor.ClearTap(tapId);
 
