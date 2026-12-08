@@ -458,6 +458,26 @@ Committed as `88eb4c3`:
 Validation after those fixes: typecheck, 111/111 frontend tests, web build,
 Debug/Release builds (0 warnings/errors), 20/20 regression.
 
+## Phase 0 status — implemented 2026-12-08
+
+- Compressor make-up sign corrected, with a new DSP regression.
+- VST3 host restarts are windowed (3 in 15 min), control deadlines are
+  per-call (state 30 s, info 10 s), `Changed` handlers are guarded, and hosts
+  are placed in a kill-on-close Job Object.
+- Source subscription resets now replace the ring instead of clearing indices
+  under a live reader; native passthrough gets a 10 ms extra prefill; elastic
+  state resets on output restart and has a regression.
+- C# PR CI builds with analyzers and warnings-as-errors and audits NuGet
+  vulnerabilities.
+- Release tags are checked against `RuseVersion`, and the workflow creates a
+  GitHub release with the signed or unsigned assets.
+- Chat remains trusted-LAN only; the UI no longer claims confidentiality and
+  the proof-derived key limitation is documented. Authenticode verification
+  remains deferred until signed releases and a pinned publisher exist.
+
+Validation: Debug/Release 0 warnings/errors, 111/111 frontend tests, web build,
+20/20 regression, and isolated OB-Xd VST3 load/state round-trip.
+
 ## Implementation plan
 
 ### Phase 0 — release blockers (3–5 days)

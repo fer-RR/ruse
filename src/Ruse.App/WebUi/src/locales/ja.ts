@@ -1504,4 +1504,5 @@ export const ja: Record<string, string> = {
   "Use 2.5 ms processing blocks and send graph output directly to the device, bypassing the output pump buffer. Turns Automatic off. May cause dropouts on some PCs.": "2.5 ms の処理ブロックを使用し、出力ポンプバッファを迂回してグラフ出力をデバイスへ直接送ります。自動をオフにします。PC によってはドロップアウトが発生することがあります。",
   "Start at the render queue target and grow it by up to three blocks after underruns.": "レンダーキューの目標から開始し、アンダーラン後に最大 3 ブロックまで増やします。",
   "Pauses routing and plays a quiet test tone on the default Windows output for about 15-20 seconds, then applies the most stable profile and turns Automatic off. Routing resumes afterward if it was running. Other outputs may behave differently.": "ルーティングを一時停止し、既定の Windows 出力で約 15〜20 秒間小さなテスト音を再生してから、最も安定したプロファイルを適用し、自動をオフにします。ルーティングが実行中だった場合は後に再開します。他の出力では動作が異なる場合があります。",
+  "Passcode-authenticated chat. Traffic is not private from a LAN observer; use a trusted LAN or VPN.": "パスコードで認証するチャットです。LAN 上の観測者に対して通信は非公開ではありません。信頼できる LAN または VPN を使用してください。",
 };

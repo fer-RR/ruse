@@ -270,7 +270,7 @@ function NetworkChat({ nodeId, port, peerHost, onPortChange, onHostChange }: {
             <button type="button" className="small-button" onClick={startHost}>{t('Host text')}</button>
             <button type="button" className="primary-button compact-button" onClick={startJoin}>{t('Connect text')}</button>
           </div>
-          <p className="network-chat-note">{t('Direct IP. Messages are encrypted with the passcode.')}</p>
+          <p className="network-chat-note">{t('Passcode-authenticated chat. Traffic is not private from a LAN observer; use a trusted LAN or VPN.')}</p>
         </div>
       )}
 

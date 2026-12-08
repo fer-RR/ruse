@@ -7,9 +7,12 @@ Keep this short. Nothing is started unless noted.
 - [x] Completed a cross-cutting review of audio, effects, VST3, MIDI, UI/UX,
   performance, security and CI. Findings and phased plan:
   `docs/FULL-APP-REVIEW-2026-12-08.md`.
-- [ ] Phase 0 release blockers: compressor make-up sign, VST3 host lifecycle,
-  ring-clear race, native/source underrun mitigation, C# PR CI, release tag
-  check, chat crypto/updater signature decision.
+- [x] Phase 0 release blockers: compressor make-up sign, VST3 host lifecycle,
+  ring-clear race/native prefill, C# PR CI, release tag check, chat/updater
+  decisions. Details in the review report's Phase 0 status.
+- [x] Decision (2026-12-08): keep LAN chat on the trusted-LAN model; defer
+  Authenticode verification until signed release artifacts and a pinned
+  publisher identity exist.
 
 ## Maintenance refactor — 2026-12-07
 
@@ -303,9 +306,14 @@ Keep this short. Nothing is started unless noted.
 - [x] The passcode is never sent in clear: a per-connection nonce is proved
   with PBKDF2-HMAC-SHA256 and constant-time comparison, in both directions.
   Passcodes are not written to the session or preset.
-- [x] Each link encrypts chat frames with direction-specific AES-256-GCM keys
-  derived from the verified proofs and nonce; plaintext or tampered frames
-  close the link.
+- [x] Each link uses direction-specific AES-256-GCM keys derived from the
+  verified proofs and nonce; plaintext or tampered frames close the link.
+- [x] Decision (2026-12-08): keep the LAN protocol unchanged. The passcode is
+  not sent, but the proofs travel over the wire, so a passive LAN observer can
+  derive the keys. Treat chat as trusted-LAN only; the UI no longer claims
+  confidentiality.
+- [ ] Replace the proof-derived key exchange with a PAKE or ephemeral X25519
+  handshake if chat is ever exposed beyond a trusted LAN.
 - [x] A completed connection writes the real peer address back to the link and
   the session/preset, so the last used IP is restored on launch.
 - [ ] Add per-address backoff after repeated failed passcodes if chat is ever
