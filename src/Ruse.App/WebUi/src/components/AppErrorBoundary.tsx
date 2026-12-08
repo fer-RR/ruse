@@ -1,19 +1,49 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { send } from '../bridge';
 
 interface AppErrorBoundaryState {
   failed: boolean;
+  message: string;
+  details: string;
+  copied: boolean;
 }
 
 export default class AppErrorBoundary extends Component<{ children: ReactNode }, AppErrorBoundaryState> {
-  state: AppErrorBoundaryState = { failed: false };
+  state: AppErrorBoundaryState = { failed: false, message: '', details: '', copied: false };
 
-  static getDerivedStateFromError(): AppErrorBoundaryState {
-    return { failed: true };
+  static getDerivedStateFromError(error: Error): AppErrorBoundaryState {
+    return {
+      failed: true,
+      message: error.message || 'Unknown UI error',
+      details: error.stack ?? error.message ?? '',
+      copied: false,
+    };
   }
 
-  componentDidCatch(_error: Error, _info: ErrorInfo): void {
-    // The shell stays alive; the user can reload without losing the audio process.
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    const details = [
+      error.message,
+      error.stack ?? '',
+      info.componentStack ?? '',
+    ].filter(Boolean).join('\n');
+    this.setState({ details });
+    // Keep the shell alive, but leave a trace in the native log so support
+    // reports include what the user saw.
+    try {
+      send('log-ui-error', { message: error.message, stack: details });
+    } catch {
+      // The bridge may be unavailable when the UI itself failed.
+    }
   }
+
+  private copyDetails = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(this.state.details);
+      this.setState({ copied: true });
+    } catch {
+      // Clipboard access can be denied; the details are still on screen.
+    }
+  };
 
   render(): ReactNode {
     if (!this.state.failed) {
@@ -21,18 +51,21 @@ export default class AppErrorBoundary extends Component<{ children: ReactNode },
     }
 
     return (
-      <div style={{ padding: 32, color: '#e8edf4', background: '#11161e', minHeight: '100vh', fontFamily: 'system-ui, sans-serif' }}>
-        <h1 style={{ marginTop: 0, fontSize: 20 }}>Ruse could not render this screen.</h1>
-        <p style={{ color: '#aab6c8', maxWidth: 640, lineHeight: 1.6 }}>
-          The audio engine may still be running. Reload the interface to reconnect without quitting Ruse.
+      <div className="app-error-boundary" role="alert" aria-live="assertive">
+        <h1>Ruse could not render this screen.</h1>
+        <p>
+          The audio engine may still be running. Reload the interface to reconnect
+          without quitting Ruse, or copy the details below into a support report.
         </p>
-        <button
-          type="button"
-          style={{ padding: '8px 14px', borderRadius: 6, border: '1px solid #3b4658', background: '#1d2530', color: '#e8edf4', cursor: 'pointer' }}
-          onClick={() => window.location.reload()}
-        >
-          Reload interface
-        </button>
+        <p className="app-error-message"><strong>{this.state.message}</strong></p>
+        <pre className="error-details">{this.state.details}</pre>
+        <div className="app-error-actions">
+          <button type="button" onClick={() => window.location.reload()}>Reload interface</button>
+          <button type="button" onClick={() => void this.copyDetails()}>
+            {this.state.copied ? 'Copied' : 'Copy details'}
+          </button>
+          <button type="button" onClick={() => send('open-log')}>Open log</button>
+        </div>
       </div>
     );
   }

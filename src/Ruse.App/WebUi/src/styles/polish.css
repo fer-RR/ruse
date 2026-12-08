@@ -161,3 +161,88 @@
   border-color: rgba(229, 173, 81, 0.3);
   background: rgba(229, 173, 81, 0.08);
 }
+
+/* Phase 2 accessibility pass: readable tertiary text, 24 px hit areas and
+   selectable diagnostics. Keep dense node chrome, but never below 9 px. */
+.library-subtitle { color: var(--text-2); font-size: 11px; }
+.item-badge { font-size: 9px; }
+input[type="range"] { min-height: 24px; }
+.parallel-toggle { min-height: 24px; padding-block: 2px; }
+.parallel-toggle input { width: 16px; height: 16px; }
+.chain-drag-handle { width: 24px; height: 24px; flex-basis: 24px; }
+.mixer-drag-handle { width: 20px; height: 24px; }
+.timeline-resize-handle { top: -8px; height: 16px; }
+.node-badge, .node-process, .node-meta-strip, .mixer-tag, .mixer-clip,
+.mixer-meter-row, .loudness-metrics span, .loudness-metrics em { font-size: 9.5px; }
+.node-badge { font-size: 9px; }
+.diagnostics-node, .diagnostics-node *, .alert-bar, .alert-bar *,
+.file-analysis-error, .settings-note, .modal-copy, pre, code,
+.error-details { user-select: text; }
+
+@media (max-width: 1100px) {
+  .workspace {
+    --sidebar-track: min(var(--sidebar-width, 304px), 28vw);
+    --mixer-track: min(var(--mixer-width, 320px), 26vw);
+  }
+}
+
+@media (max-width: 860px) {
+  .workspace.mixer-open {
+    grid-template-columns: var(--sidebar-track) 8px minmax(220px, 1fr);
+  }
+  .workspace.mixer-open .mixer-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 18;
+    width: min(var(--mixer-track), 86vw);
+    box-shadow: -12px 0 28px rgba(0, 0, 0, 0.35);
+  }
+  .workspace.mixer-open .timeline-dock,
+  .workspace.mixer-open .timeline-loading { right: 0; }
+}
+
+.startup-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.startup-actions .small-button { min-height: 24px; }
+.startup-slow .startup-card { border-color: color-mix(in srgb, var(--amber) 45%, var(--line-strong)); }
+
+.app-error-boundary {
+  min-height: 100vh;
+  padding: 32px;
+  color: #e8edf4;
+  background: #11161e;
+  font-family: system-ui, sans-serif;
+}
+.app-error-boundary h1 { margin-top: 0; font-size: 20px; }
+.app-error-boundary p { max-width: 720px; color: #aab6c8; line-height: 1.6; }
+.app-error-boundary .app-error-message { color: #ffb4a8; }
+.error-details {
+  max-width: 100%;
+  max-height: 38vh;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid #3b4658;
+  border-radius: 6px;
+  background: #0b0f15;
+  color: #d7e1ee;
+  font: 11px/1.45 Consolas, monospace;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.app-error-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-error-actions button {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid #3b4658;
+  border-radius: 6px;
+  background: #1d2530;
+  color: #e8edf4;
+  cursor: pointer;
+}
+.app-error-actions button:hover { border-color: #65d6d0; }
+
+.connect-picker { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; margin: 8px 0; }
+.connect-picker-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--text); text-align: left; }
+.connect-picker-item:hover, .connect-picker-item:focus-visible { border-color: var(--cyan); background: var(--surface-3); }
+.connect-picker-item small { color: var(--text-3); font: 9px Consolas, monospace; text-transform: uppercase; }

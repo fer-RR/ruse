@@ -1505,4 +1505,10 @@ export const zhCN: Record<string, string> = {
   "Start at the render queue target and grow it by up to three blocks after underruns.": "从渲染队列目标开始，欠载后最多增加三个块。",
   "Pauses routing and plays a quiet test tone on the default Windows output for about 15-20 seconds, then applies the most stable profile and turns Automatic off. Routing resumes afterward if it was running. Other outputs may behave differently.": "暂停路由并在默认 Windows 输出上播放约 15-20 秒轻微测试音，然后应用最稳定的配置并关闭自动。如果之前在运行，随后会恢复路由。其他输出可能表现不同。",
   "Passcode-authenticated chat. Traffic is not private from a LAN observer; use a trusted LAN or VPN.": "使用通行码认证的聊天。局域网观察者仍可看到流量；请使用可信局域网或 VPN。",
+  "This is taking longer than expected. The audio engine may still be starting.": "这比预期花费的时间更长。音频引擎可能仍在启动中。",
+  "Reload interface": "重新加载界面",
+  "Connect {name} to...": "将 {name} 连接到...",
+  "Choose a node to connect to.": "选择要连接的节点。",
+  "There are no compatible nodes to connect to.": "没有可连接的兼容节点。",
+  "Connect to": "连接到",
 };

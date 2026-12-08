@@ -111,7 +111,7 @@ export const Toolbar = memo(function Toolbar({ running, audioPlaying, micMuted, 
   const { t } = useI18n();
   return (
     <div className="toolbar">
-      <button className={`routing-switch ${running ? 'on' : ''} ${!running && audioPlaying ? 'off-alert' : ''}`} role="switch" aria-checked={running} aria-label={t('Routing')} title={withShortcut(running ? t('Stop routing') : t('Start routing'), 'transport')} onClick={() => onTransport(!running)}>
+      <button className={`routing-switch ${running ? 'on' : ''} ${!running && audioPlaying ? 'off-alert' : ''}`} role="switch" aria-checked={running} aria-label={`${t('Routing')} ${running ? t('ON') : t('OFF')}`} title={withShortcut(running ? t('Stop routing') : t('Start routing'), 'transport')} onClick={() => onTransport(!running)}>
         <span className="switch-track"><span className="switch-knob" /></span><span className="switch-state">{running ? t('ON') : t('OFF')}</span>
       </button>
       <span className="toolbar-separator" />

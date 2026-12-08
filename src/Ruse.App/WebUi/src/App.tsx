@@ -9,7 +9,7 @@ import { createDemoTelemetry, demoCatalog, demoGraph } from './demo';
 import { I18nProvider, ensureLanguage, isLanguageLoaded, normalizeLanguage, translate } from './i18n';
 import { EMPTY_NODES, emptyCatalog, initialSettings, systemItem } from './appConfig';
 import type { CanvasMenu, FrameRemoval, RecorderRemoval, RenamePrompt } from './appConfig';
-import { chainLayout, nearestFreePosition } from './layout';
+import { chainLayout, nearestFreePosition, audioLinkDirection } from './layout';
 import { handleGraphDrop } from './graphDrop';
 import { catalogKey } from './library';
 import {
@@ -22,9 +22,10 @@ import { setMotionMode, useReducedMotion } from './useReducedMotion';
 import { getGraphNodes, updateGraphNodes } from './graphStore';
 import Sidebar from './components/Sidebar';
 import { StatusBar, TitleBar, Toolbar } from './components/Chrome';
-import { ConfirmDialog, DuplicateAudioDialog, PromptDialog, RemoveFrameDialog, SettingsDialog, StorageFolderDialog, TrayPromptDialog } from './components/Dialogs';
-import type { SettingsTab } from './components/Dialogs';
+import { ConfirmDialog, DuplicateAudioDialog, PromptDialog, RemoveFrameDialog, StorageFolderDialog, TrayPromptDialog } from './components/Dialogs';
+import type { SettingsTab } from './components/SettingsDialog';
 import ChainEditorDialog from './components/ChainEditorDialog';
+import ConnectPickerDialog from './components/ConnectPickerDialog';
 import type { ExplainerId } from './components/Explainers';
 import GraphCanvas from './components/GraphCanvas';
 import type { FrameHandle } from './components/FrameLayer';
@@ -54,6 +55,7 @@ import type { TimelineAutomationTarget, TimelineState } from './timeline';
 import { publishTimelinePlayhead, resetTimelinePlayhead } from './timelinePlayhead';
 
 const TimelinePanel = lazy(() => import('./components/TimelinePanel'));
+const SettingsDialog = lazy(() => import('./components/SettingsDialog'));
 const ExplainerDialog = lazy(() => import('./components/Explainers'));
 const WelcomeWizard = lazy(() => import('./components/WelcomeWizard'));
 const FirstRouteDialog = lazy(() => import('./components/FirstRouteDialog'));
@@ -150,7 +152,17 @@ export default function App() {
   const ui = useUiTelemetry();
   const running = ui.running || graph.running;
   const [status, setStatus] = useState<StatusMessage>({ text: isHosted ? 'Starting native audio engine.' : 'Interface preview - native engine not attached.', isError: false });
-  const [startup, setStartup] = useState({ visible: isHosted, progress: 0.08 });
+  const [startup, setStartup] = useState({ visible: isHosted, progress: 0.08, slow: false });
+  useEffect(() => {
+    if (!startup.visible) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setStartup(current => current.visible && !current.slow ? { ...current, slow: true } : current);
+    }, 10000);
+    return () => window.clearTimeout(timer);
+  }, [startup.visible]);
   const [alert, setAlert] = useState<StatusMessage | null>(null);
   const [toast, setToast] = useState<StatusMessage | null>(null);
   useEffect(() => {
@@ -219,6 +231,7 @@ export default function App() {
   const [trayPrompt, setTrayPrompt] = useState(false);
   const [renamePrompt, setRenamePrompt] = useState<RenamePrompt | null>(null);
   const [canvasMenu, setCanvasMenu] = useState<CanvasMenu | null>(null);
+  const [connectPicker, setConnectPicker] = useState<string | null>(null);
   const [chainEditor, setChainEditor] = useState<ChainEditorRequest | null>(null);
   const [renameLibrary, setRenameLibrary] = useState<CatalogItem | null>(null);
   const [libraryRemoval, setLibraryRemoval] = useState<CatalogItem | null>(null);
@@ -1568,6 +1581,16 @@ export default function App() {
   }, [linkStructureSignature, nodeStructureSignature, timeline.project.tracks, timelineOpen, t]);
   const menuNode = canvasMenu?.kind === 'node' ? canvasMenu.node : undefined;
   const menuLink = canvasMenu?.kind === 'edge' ? graph.links.find(link => link.id === canvasMenu.id) : undefined;
+  const connectFrom = connectPicker ? graph.nodes.find(node => node.id === connectPicker) : undefined;
+  const connectCandidates = connectFrom
+    ? graph.nodes.filter(candidate => {
+        if (candidate.id === connectFrom.id) return false;
+        const direction = audioLinkDirection(connectFrom, candidate);
+        if (!direction) return false;
+        return !graph.links.some(link =>
+          link.from === direction.from && link.to === direction.to);
+      })
+    : [];
   const menuDbVertical = menuNode?.isDbMeter
     ? (getNodeTelemetry(menuNode.id)?.dbMeterVertical ?? true)
     : true;
@@ -1741,6 +1764,7 @@ export default function App() {
             onPaneMenu={(event, point) => {
               setCanvasMenu({ x: event.clientX, y: event.clientY, kind: 'pane', flowX: point.x, flowY: point.y });
             }}
+            onConnectPicker={setConnectPicker}
             onCanvasClick={() => setCanvasMenu(null)}
             onFitGraph={fitGraph}
             frameTipDismissed={frameTipDismissed}
@@ -1861,7 +1885,20 @@ export default function App() {
         )}
       </div>
       <StatusBar status={status} showDiagnostics={settings.showDiagnostics} />
-      {showSettings && <SettingsDialog settings={settings} initialTab={settingsTab} outputs={settingsOutputs} graphOutputs={graphOutputs} virtualInputs={settingsVirtualInputs} virtualOutputs={catalog.virtuals} vstPlugins={catalog.vst3Plugins} onFirstRoute={openFirstRoute} onSendSupportReport={openSupportReport} onChange={settingsChange} onClose={closeSettings} />}
+      {showSettings && <Suspense fallback={null}><SettingsDialog settings={settings} initialTab={settingsTab} outputs={settingsOutputs} graphOutputs={graphOutputs} virtualInputs={settingsVirtualInputs} virtualOutputs={catalog.virtuals} vstPlugins={catalog.vst3Plugins} onFirstRoute={openFirstRoute} onSendSupportReport={openSupportReport} onChange={settingsChange} onClose={closeSettings} /></Suspense>}
+      {connectFrom && <ConnectPickerDialog
+        from={connectFrom}
+        candidates={connectCandidates}
+        onConnect={id => {
+          const target = graph.nodes.find(node => node.id === id);
+          const direction = target ? audioLinkDirection(connectFrom, target) : null;
+          if (direction) {
+            send('connect', { from: direction.from, to: direction.to, gain: 1, enabled: true });
+          }
+          setConnectPicker(null);
+        }}
+        onClose={() => setConnectPicker(null)}
+      />}
       {trayPrompt && <TrayPromptDialog
         onKeep={() => { setTrayPrompt(false); send('close-to-tray-result', { keep: true }); }}
         onQuit={() => { setTrayPrompt(false); send('close-to-tray-result', { keep: false }); }}
@@ -2039,12 +2076,19 @@ export default function App() {
       {showAudioHelp && <DuplicateAudioDialog warning={primaryWarning} onClose={() => setShowAudioHelp(false)} />}
     </div>
     {startup.visible && (
-      <div className="startup-overlay" role="status" aria-live="polite">
+      <div className={`startup-overlay ${startup.slow ? 'startup-slow' : ''}`} role={startup.slow ? 'alert' : 'status'} aria-live={startup.slow ? 'assertive' : 'polite'}>
         <div className="startup-card">
           <div className="startup-logo"><AudioLines size={26} /></div>
           <strong>{t('Starting Ruse')}</strong>
           <div className="startup-progress"><span style={{ width: `${Math.round(startup.progress * 100)}%` }} /></div>
-          <small>{t('Preparing audio engine...')}</small>
+          <small>{startup.slow ? t('This is taking longer than expected. The audio engine may still be starting.') : t('Preparing audio engine...')}</small>
+          {startup.slow && (
+            <div className="startup-actions">
+              <button type="button" className="small-button" onClick={() => send('open-log')}>{t('Open log')}</button>
+              <button type="button" className="small-button" onClick={() => window.location.reload()}>{t('Reload interface')}</button>
+              <button type="button" className="small-button" onClick={() => setStartup(current => ({ ...current, visible: false }))}>{t('Continue')}</button>
+            </div>
+          )}
         </div>
       </div>
     )}

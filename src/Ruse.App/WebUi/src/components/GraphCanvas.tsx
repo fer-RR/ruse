@@ -4,6 +4,7 @@ import {
   NodeChangeset, useNodesStore, useReactFlow, useViewportStore,
 } from '@xyflow/react';
 import type { Connection, Edge, EdgeChangeset } from '@xyflow/react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Maximize2, Minus, Plus, X } from 'lucide-react';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
@@ -46,6 +47,7 @@ interface GraphCanvasProps {
   onNodeMenu: (event: React.MouseEvent, node: RuseFlowNode) => void;
   onEdgeMenu: (event: React.MouseEvent, edge: Edge) => void;
   onPaneMenu: (event: React.MouseEvent, point: { x: number; y: number }) => void;
+  onConnectPicker: (nodeId: string) => void;
   onCanvasClick: () => void;
   onFitGraph: () => void;
   frameTipDismissed: boolean;
@@ -88,6 +90,7 @@ export default function GraphCanvas({
   onNodeMenu,
   onEdgeMenu,
   onPaneMenu,
+  onConnectPicker,
   onCanvasClick,
   onFitGraph,
   frameTipDismissed,
@@ -536,6 +539,50 @@ export default function GraphCanvas({
     }
   };
 
+  const onCanvasKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target !== event.currentTarget && !target.classList.contains('react-flow__pane')) {
+      return;
+    }
+
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+
+    const selected = flowNodes.filter(node => node.selected && !node.data.diagnostics);
+    if ((event.key === 'c' || event.key === 'C') && selected.length === 1) {
+      event.preventDefault();
+      onConnectPicker(selected[0].id);
+      return;
+    }
+
+    let dx = 0;
+    let dy = 0;
+    switch (event.key) {
+      case 'ArrowLeft': dx = -1; break;
+      case 'ArrowRight': dx = 1; break;
+      case 'ArrowUp': dy = -1; break;
+      case 'ArrowDown': dy = 1; break;
+      default: return;
+    }
+
+    if (selected.length === 0) {
+      return;
+    }
+
+    event.preventDefault();
+    const step = event.shiftKey ? 1 : 10;
+    const at = performance.now();
+    for (const node of selected) {
+      const x = node.position.x + dx * step;
+      const y = node.position.y + dy * step;
+      updateGraphNodes(current =>
+        current.map(item => item.id === node.id ? { ...item, position: { x, y } } : item));
+      pendingMoves.current.set(node.id, { x, y, at });
+      send('move', { id: node.id, x, y });
+    }
+  };
+
   const viewportWidth = useViewportStore(state => state.width);
   const viewportHeight = useViewportStore(state => state.height);
   const viewportTransform = useViewportStore(state => state.transform);
@@ -566,6 +613,8 @@ export default function GraphCanvas({
         tabIndex={0}
         forceColorMode={settings.theme === 'light' ? 'light' : 'dark'}
         aria-label={t('Routing canvas')}
+        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight C"
+        onKeyDown={onCanvasKeyDown}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
@@ -650,7 +699,7 @@ export default function GraphCanvas({
         )}
         <Panel position="bottom-left" className="canvas-controls">
           <button title={t('Zoom out')} aria-label={t('Zoom out')} onClick={() => flow.zoomOut({ duration: 120 })}><Minus size={24} /></button>
-          <button title={t('Reset zoom')} aria-label={t('Reset zoom')} onClick={() => flow.zoomTo(1, { duration: 160 })}>{Math.round(zoom * 100)}%</button>
+          <button title={t('Reset zoom')} aria-label={`${t('Reset zoom')} (${Math.round(zoom * 100)}%)`} onClick={() => flow.zoomTo(1, { duration: 160 })}>{Math.round(zoom * 100)}%</button>
           <button title={t('Zoom in')} aria-label={t('Zoom in')} onClick={() => flow.zoomIn({ duration: 120 })}><Plus size={24} /></button>
           <button title={t('Fit graph (F)')} aria-label={t('Fit graph')} onClick={onFitGraph}><Maximize2 size={24} /></button>
         </Panel>

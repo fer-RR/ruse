@@ -745,6 +745,18 @@ internal sealed partial class WebShellController : IDisposable
                 break;
             case "open-log": AppLog.OpenLog(); break;
             case "open-log-folder": AppLog.OpenLogFolder(); break;
+            case "log-ui-error":
+            {
+                string uiMessage = String(message, "message");
+                string uiStack = String(message, "stack");
+                if (uiStack.Length > 4000)
+                {
+                    uiStack = uiStack[..4000];
+                }
+
+                AppLog.Error($"Web UI error: {uiMessage}\n{uiStack}");
+                break;
+            }
             case "open-user-folder":
                 try
                 {

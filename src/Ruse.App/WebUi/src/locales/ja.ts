@@ -1505,4 +1505,10 @@ export const ja: Record<string, string> = {
   "Start at the render queue target and grow it by up to three blocks after underruns.": "レンダーキューの目標から開始し、アンダーラン後に最大 3 ブロックまで増やします。",
   "Pauses routing and plays a quiet test tone on the default Windows output for about 15-20 seconds, then applies the most stable profile and turns Automatic off. Routing resumes afterward if it was running. Other outputs may behave differently.": "ルーティングを一時停止し、既定の Windows 出力で約 15〜20 秒間小さなテスト音を再生してから、最も安定したプロファイルを適用し、自動をオフにします。ルーティングが実行中だった場合は後に再開します。他の出力では動作が異なる場合があります。",
   "Passcode-authenticated chat. Traffic is not private from a LAN observer; use a trusted LAN or VPN.": "パスコードで認証するチャットです。LAN 上の観測者に対して通信は非公開ではありません。信頼できる LAN または VPN を使用してください。",
+  "This is taking longer than expected. The audio engine may still be starting.": "予想より時間がかかっています。オーディオエンジンはまだ起動中の可能性があります。",
+  "Reload interface": "インターフェースを再読み込み",
+  "Connect {name} to...": "{name} の接続先...",
+  "Choose a node to connect to.": "接続するノードを選択してください。",
+  "There are no compatible nodes to connect to.": "接続できる互換性のあるノードがありません。",
+  "Connect to": "接続先",
 };

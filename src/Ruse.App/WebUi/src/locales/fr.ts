@@ -1505,4 +1505,10 @@ export const fr: Record<string, string> = {
   "Start at the render queue target and grow it by up to three blocks after underruns.": "Commence à la cible de la file de rendu et l’augmente jusqu’à trois blocs après des sous-alimentations.",
   "Pauses routing and plays a quiet test tone on the default Windows output for about 15-20 seconds, then applies the most stable profile and turns Automatic off. Routing resumes afterward if it was running. Other outputs may behave differently.": "Met le routage en pause et joue un bip de test discret sur la sortie Windows par défaut pendant environ 15-20 secondes, puis applique le profil le plus stable et désactive Automatique. Le routage reprend ensuite s’il était actif. Les autres sorties peuvent se comporter différemment.",
   "Passcode-authenticated chat. Traffic is not private from a LAN observer; use a trusted LAN or VPN.": "Chat authentifié par code d’accès. Le trafic n’est pas privé face à un observateur du réseau local ; utilisez un LAN de confiance ou un VPN.",
+  "This is taking longer than expected. The audio engine may still be starting.": "Cela prend plus de temps que prévu. Le moteur audio est peut-être encore en cours de démarrage.",
+  "Reload interface": "Recharger l'interface",
+  "Connect {name} to...": "Connecter {name} à...",
+  "Choose a node to connect to.": "Choisissez un nœud à connecter.",
+  "There are no compatible nodes to connect to.": "Aucun nœud compatible à connecter.",
+  "Connect to": "Connecter à",
 };

@@ -301,7 +301,7 @@ function mediaWaveformPath(peaks?: number[]): string {
   }).join(' ');
 }
 
-function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveforms: Record<string, number[]>; query: string }) {
+export function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveforms: Record<string, number[]>; query: string }) {
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
     try {
@@ -324,6 +324,9 @@ function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveform
   const renameCommitted = useRef(false);
   const selectionAnchor = useRef<string | null>(null);
   const requestedWaveforms = useRef<Set<string>>(new Set());
+  const menuRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const returnFocusOnCloseRef = useRef(false);
   const normalized = query.trim().toLowerCase();
 
   useEffect(() => {
@@ -423,12 +426,30 @@ function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveform
   });
   useEffect(() => { const refresh = () => send('media-scan'); window.addEventListener('focus', refresh); return () => window.removeEventListener('focus', refresh); }, []);
   useEffect(() => {
-    if (!contextMenu) return;
+    if (!contextMenu) {
+      if (returnFocusOnCloseRef.current) {
+        returnFocusOnCloseRef.current = false;
+        returnFocusRef.current?.focus();
+      }
+      returnFocusRef.current = null;
+      return;
+    }
+
     const close = () => setContextMenu(null);
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        returnFocusOnCloseRef.current = true;
+        close();
+      }
+    };
     window.addEventListener('pointerdown', close);
     window.addEventListener('keydown', onKey);
+    const frame = window.requestAnimationFrame(() => {
+      menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    });
     return () => {
+      window.cancelAnimationFrame(frame);
       window.removeEventListener('pointerdown', close);
       window.removeEventListener('keydown', onKey);
     };
@@ -566,7 +587,7 @@ function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveform
                         draggable={renaming !== file.path}
                         role="option"
                         aria-selected={selected}
-                        tabIndex={0}
+                        tabIndex={selected || (selectedPaths.size === 0 && files[0]?.path === file.path) ? 0 : -1}
                         onClick={event => selectFile(event, file, files)}
                         onContextMenu={event => {
                           event.preventDefault();
@@ -574,11 +595,32 @@ function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveform
                             setSelectedPaths(new Set([file.path]));
                             selectionAnchor.current = file.path;
                           }
+                          returnFocusRef.current = event.currentTarget;
                           setContextMenu({ x: event.clientX, y: event.clientY, file });
                         }}
                         onKeyDown={event => {
                           if (event.target !== event.currentTarget) return;
-                          if (event.key === 'F2') {
+                          const option = event.currentTarget;
+                          const options = Array.from(
+                            option.parentElement?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+                          const index = options.indexOf(option);
+                          if (event.key === 'ArrowDown' || event.key === 'ArrowUp' ||
+                              event.key === 'Home' || event.key === 'End') {
+                            event.preventDefault();
+                            if (options.length === 0) return;
+                            const next = event.key === 'Home' ? 0
+                              : event.key === 'End' ? options.length - 1
+                              : event.key === 'ArrowDown'
+                                ? Math.min(options.length - 1, index + 1)
+                                : Math.max(0, index - 1);
+                            options[next]?.focus();
+                          } else if (event.key === 'ContextMenu' ||
+                                     (event.shiftKey && event.key === 'F10')) {
+                            event.preventDefault();
+                            const rect = option.getBoundingClientRect();
+                            returnFocusRef.current = option;
+                            setContextMenu({ x: rect.left + 24, y: rect.top + 16, file });
+                          } else if (event.key === 'F2') {
                             event.preventDefault();
                             startRename(file.path, file.name);
                           } else if (event.key === 'Enter') {
@@ -651,6 +693,7 @@ function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveform
       </div>
       {contextMenu && (
         <div
+          ref={menuRef}
           className="media-context-menu"
           role="menu"
           style={{
@@ -658,6 +701,28 @@ function MediaBin({ media, waveforms, query }: { media: MediaListModel; waveform
             top: Math.min(contextMenu.y, window.innerHeight - 190),
           }}
           onPointerDown={event => event.stopPropagation()}
+          onKeyDown={event => {
+            const items = Array.from(
+              event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+            if (items.length === 0) return;
+            if (event.key === 'Escape' || event.key === 'Tab') {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                returnFocusOnCloseRef.current = true;
+                setContextMenu(null);
+              }
+              return;
+            }
+            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const current = items.indexOf(document.activeElement as HTMLButtonElement);
+            const next = event.key === 'Home' ? 0
+              : event.key === 'End' ? items.length - 1
+              : event.key === 'ArrowDown'
+                ? (current + 1 + items.length) % items.length
+                : (current - 1 + items.length) % items.length;
+            items[next]?.focus();
+          }}
         >
           <button type="button" role="menuitem" onClick={() => { addFilesToCanvas(menuFiles); setContextMenu(null); }}>{t('Add to canvas')}{menuCount > 1 && <span className="media-menu-count">{menuCount}</span>}</button>
           <button type="button" role="menuitem" onClick={() => { addFilesToTimeline(menuFiles); setContextMenu(null); }}>{t('Add to timeline')}{menuCount > 1 && <span className="media-menu-count">{menuCount}</span>}</button>

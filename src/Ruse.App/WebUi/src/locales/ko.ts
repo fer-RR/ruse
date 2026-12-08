@@ -1505,4 +1505,10 @@ export const ko: Record<string, string> = {
   "Start at the render queue target and grow it by up to three blocks after underruns.": "렌더 큐 목표에서 시작하고 언더런 후 최대 3블록까지 늘립니다.",
   "Pauses routing and plays a quiet test tone on the default Windows output for about 15-20 seconds, then applies the most stable profile and turns Automatic off. Routing resumes afterward if it was running. Other outputs may behave differently.": "라우팅을 일시 중지하고 기본 Windows 출력에서 약 15-20초 동안 조용한 테스트 톤을 재생한 뒤 가장 안정적인 프로필을 적용하고 자동을 끕니다. 라우팅이 실행 중이었다면 이후 다시 시작됩니다. 다른 출력은 다르게 동작할 수 있습니다.",
   "Passcode-authenticated chat. Traffic is not private from a LAN observer; use a trusted LAN or VPN.": "패스코드로 인증되는 채팅입니다. LAN 관찰자에게 트래픽이 비공개가 아닙니다. 신뢰할 수 있는 LAN 또는 VPN을 사용하세요.",
+  "This is taking longer than expected. The audio engine may still be starting.": "예상보다 오래 걸리고 있습니다. 오디오 엔진이 아직 시작 중일 수 있습니다.",
+  "Reload interface": "인터페이스 새로고침",
+  "Connect {name} to...": "{name} 연결 대상...",
+  "Choose a node to connect to.": "연결할 노드를 선택하세요.",
+  "There are no compatible nodes to connect to.": "연결할 수 있는 호환 노드가 없습니다.",
+  "Connect to": "연결 대상",
 };

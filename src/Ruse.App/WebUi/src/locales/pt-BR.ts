@@ -1505,4 +1505,10 @@ export const ptBR: Record<string, string> = {
   "Start at the render queue target and grow it by up to three blocks after underruns.": "Começa no alvo da fila de renderização e cresce até três blocos após underruns.",
   "Pauses routing and plays a quiet test tone on the default Windows output for about 15-20 seconds, then applies the most stable profile and turns Automatic off. Routing resumes afterward if it was running. Other outputs may behave differently.": "Pausa o roteamento e reproduz um tom de teste suave na saída padrão do Windows por cerca de 15-20 segundos, depois aplica o perfil mais estável e desativa Automático. O roteamento continua depois se estava em execução. Outras saídas podem se comportar de forma diferente.",
   "Passcode-authenticated chat. Traffic is not private from a LAN observer; use a trusted LAN or VPN.": "Chat autenticado por código de acesso. O tráfego não é privado para um observador da LAN; use uma LAN confiável ou VPN.",
+  "This is taking longer than expected. The audio engine may still be starting.": "Está demorando mais que o esperado. O mecanismo de áudio ainda pode estar iniciando.",
+  "Reload interface": "Recarregar interface",
+  "Connect {name} to...": "Conectar {name} a...",
+  "Choose a node to connect to.": "Escolha um nó para conectar.",
+  "There are no compatible nodes to connect to.": "Não há nós compatíveis para conectar.",
+  "Connect to": "Conectar a",
 };
