@@ -455,10 +455,11 @@ internal static partial class StemSeparationService
             {
                 token.ThrowIfCancellationRequested();
                 string karaokeSource = Path.Combine(work, "karaoke.wav");
-                WriteKaraoke(work, model, karaokeSource, token);
+                float peak = WriteKaraoke(work, model, karaokeSource, token);
                 string destination = Path.Combine(
                     directory, OutputFileName("karaoke", options.Format));
-                ConvertAudio(karaokeSource, destination, options, token);
+                float gain = peak > 0.99f ? 0.99f / peak : 1f;
+                ConvertAudio(karaokeSource, destination, options, token, gain);
                 outputs.Add(new StemOutput(StemNames["karaoke"], destination));
             }
 
@@ -489,7 +490,8 @@ internal static partial class StemSeparationService
         string sourcePath,
         string destination,
         StemExportOptions options,
-        CancellationToken token)
+        CancellationToken token,
+        float gain = 1f)
     {
         token.ThrowIfCancellationRequested();
         using var reader = new AudioFileReader(sourcePath);
@@ -502,6 +504,11 @@ internal static partial class StemSeparationService
         if (provider.WaveFormat.Channels == 1)
         {
             provider = new MonoToStereoSampleProvider(provider);
+        }
+
+        if (Math.Abs(gain - 1f) > 1e-6f)
+        {
+            provider = new VolumeSampleProvider(provider) { Volume = Math.Clamp(gain, 0f, 1f) };
         }
 
         if (options.Format == StemOutputFormat.Flac)
@@ -561,68 +568,190 @@ internal static partial class StemSeparationService
         }
     }
 
-    private static void WriteKaraoke(
+    /// <summary>
+    /// Builds the karaoke/instrumental stem. Prefer the original mix minus the
+    /// vocal stem: summing the model's non-vocal stems is mathematically
+    /// similar, but the experimental 6-source stems do not always reconstruct
+    /// the input in phase, which makes the sum sound hollow or quiet. The sum
+    /// remains a fallback for separators that do not keep the input.
+    /// </summary>
+    internal static float WriteKaraoke(
         string work,
         StemModel model,
         string destination,
         CancellationToken token)
     {
-        string[] keys = model.StemKeys
-            .Where(key => !string.Equals(key, "vocals", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
+        string? vocalsPath = FindTarget(work, "vocals");
+        string inputPath = Path.Combine(work, "input.wav");
+        bool subtractVocals = vocalsPath != null && File.Exists(inputPath);
+
         var readers = new List<AudioFileReader>();
+        AudioFileReader? inputReader = null;
+        AudioFileReader? vocalReader = null;
         try
         {
-            foreach (string key in keys)
+            int channels;
+            int sampleRate;
+            if (subtractVocals)
             {
-                string? source = FindTarget(work, key);
-                if (source != null)
+                inputReader = new AudioFileReader(inputPath);
+                vocalReader = new AudioFileReader(vocalsPath!);
+                channels = Math.Max(1, inputReader.WaveFormat.Channels);
+                sampleRate = inputReader.WaveFormat.SampleRate;
+            }
+            else
+            {
+                foreach (string key in model.StemKeys)
                 {
-                    readers.Add(new AudioFileReader(source));
+                    if (string.Equals(key, "vocals", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    string? source = FindTarget(work, key);
+                    if (source != null)
+                    {
+                        readers.Add(new AudioFileReader(source));
+                    }
                 }
+
+                if (readers.Count == 0)
+                {
+                    throw new InvalidOperationException("No non-vocal stems were produced.");
+                }
+
+                channels = Math.Max(1, readers[0].WaveFormat.Channels);
+                sampleRate = readers[0].WaveFormat.SampleRate;
             }
 
-            if (readers.Count == 0)
-            {
-                throw new InvalidOperationException("No non-vocal stems were produced.");
-            }
-
-            int channels = Math.Max(1, readers[0].WaveFormat.Channels);
-            var format = WaveFormat.CreateIeeeFloatWaveFormat(DemucsSampleRate, channels);
+            var format = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
             using var writer = new WaveFileWriter(destination, format);
             var mix = new float[16384 * channels];
             var block = new float[16384 * channels];
+            float peak = 0f;
+            float vocalSign = -1f;
+            double totalDot = 0;
+            double totalInputEnergy = 0;
+            double totalVocalEnergy = 0;
+
             while (true)
             {
                 token.ThrowIfCancellationRequested();
                 Array.Clear(mix);
-                int maxRead = 0;
-                foreach (AudioFileReader reader in readers)
+                int read;
+                if (subtractVocals)
                 {
-                    int read = ((ISampleProvider)reader).Read(block);
-                    for (int index = 0; index < read; index++)
+                    int mixRead = ReadBlock(inputReader!, mix, token);
+                    int vocalRead = ReadBlock(vocalReader!, block, token);
+                    read = mixRead;
+                    if (read == 0)
                     {
-                        mix[index] += block[index];
+                        break;
                     }
 
-                    maxRead = Math.Max(maxRead, read);
-                }
+                    int subtract = Math.Min(mixRead, vocalRead);
+                    if (subtract > 0)
+                    {
+                        double blockDot = 0;
+                        double blockInput = 0;
+                        double blockVocal = 0;
+                        for (int index = 0; index < subtract; index++)
+                        {
+                            double input = mix[index];
+                            double vocal = block[index];
+                            blockDot += input * vocal;
+                            blockInput += input * input;
+                            blockVocal += vocal * vocal;
+                        }
 
-                if (maxRead == 0)
+                        totalDot += blockDot;
+                        totalInputEnergy += blockInput;
+                        totalVocalEnergy += blockVocal;
+
+                        // Decide the polarity from the accumulated correlation,
+                        // not just the first block: an instrumental intro may
+                        // contain no vocals to correlate against. A normalized
+                        // correlation below 5% is too weak to trust.
+                        double energy = Math.Sqrt(totalInputEnergy * totalVocalEnergy);
+                        if (energy > 1e-9 &&
+                            Math.Abs(totalDot) > 0.05 * energy)
+                        {
+                            vocalSign = totalDot >= 0 ? -1f : 1f;
+                        }
+                    }
+
+                    for (int index = 0; index < subtract; index++)
+                    {
+                        mix[index] += block[index] * vocalSign;
+                    }
+                }
+                else
                 {
-                    break;
+                    int maxRead = 0;
+                    foreach (AudioFileReader reader in readers)
+                    {
+                        int count = ReadBlock(reader, block, token);
+                        for (int index = 0; index < count; index++)
+                        {
+                            mix[index] += block[index];
+                        }
+
+                        maxRead = Math.Max(maxRead, count);
+                    }
+
+                    read = maxRead;
+                    if (read == 0)
+                    {
+                        break;
+                    }
                 }
 
-                writer.WriteSamples(mix, 0, maxRead);
+                for (int index = 0; index < read; index++)
+                {
+                    peak = Math.Max(peak, Math.Abs(mix[index]));
+                }
+
+                writer.WriteSamples(mix, 0, read);
             }
+
+            return peak;
         }
         finally
         {
+            inputReader?.Dispose();
+            vocalReader?.Dispose();
             foreach (AudioFileReader reader in readers)
             {
                 reader.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// Fills the whole buffer unless the stream ends. A short read must not
+    /// shift the stream relative to the other stems on the next block.
+    /// </summary>
+    private static int ReadBlock(
+        AudioFileReader reader,
+        float[] buffer,
+        CancellationToken token)
+    {
+        Array.Clear(buffer);
+        int total = 0;
+        ISampleProvider provider = reader;
+        while (total < buffer.Length)
+        {
+            token.ThrowIfCancellationRequested();
+            int read = provider.Read(buffer.AsSpan(total));
+            if (read <= 0)
+            {
+                break;
+            }
+
+            total += read;
+        }
+
+        return total;
     }
 
     private static long WriteDemucsInput(

@@ -36,6 +36,87 @@ internal sealed partial class WebShellController
             StemSeparationService.SafeName("   ") == "Stems" &&
             StemSeparationService.SafeName("CON") != "CON" &&
             StemSeparationService.SafeName("com1") != "com1");
+        run.Check("stem karaoke is input minus vocals", TestKaraokeMix());
+    }
+
+    private static bool TestKaraokeMix()
+    {
+        string root = Path.Combine(
+            Path.GetTempPath(), "ruse-karaoke-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            const int rate = 44100;
+            const int frames = rate;
+            WriteKaraokeTone(Path.Combine(root, "input.wav"), rate, frames,
+                (440.0, 0.5f), (2000.0, 0.4f));
+            WriteKaraokeTone(Path.Combine(root, "target_3_vocals.wav"), rate, frames,
+                (440.0, -0.5f));
+            WriteKaraokeTone(Path.Combine(root, "target_0_drums.wav"), rate, frames,
+                (2000.0, 0.4f));
+            // A reversed non-vocal stem would cancel if the karaoke were a
+            // naive sum; subtracting the vocal from the input must ignore it.
+            WriteKaraokeTone(Path.Combine(root, "target_1_bass.wav"), rate, frames,
+                (2000.0, -0.4f));
+
+            string karaokePath = Path.Combine(root, "karaoke.wav");
+            float peak = StemSeparationService.WriteKaraoke(
+                root, StemSeparationService.FindModel("htdemucs_6s"),
+                karaokePath, CancellationToken.None);
+            var reader = new AudioFileReader(karaokePath);
+            var samples = new float[frames * reader.WaveFormat.Channels];
+            int read = ((ISampleProvider)reader).Read(samples);
+            reader.Dispose();
+            if (read < frames || peak > 0.4001f)
+            {
+                return false;
+            }
+
+            double sum = 0;
+            for (int index = 0; index < frames; index++)
+            {
+                float value = samples[index * 2];
+                sum += value * value;
+            }
+
+            double rms = Math.Sqrt(sum / frames);
+            return Math.Abs(rms - (0.4 / Math.Sqrt(2.0))) < 0.01;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static void WriteKaraokeTone(
+        string path,
+        int rate,
+        int frames,
+        params (double Frequency, float Amplitude)[] tones)
+    {
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(rate, 2);
+        using var writer = new WaveFileWriter(path, format);
+        var buffer = new float[frames * 2];
+        for (int frame = 0; frame < frames; frame++)
+        {
+            float value = 0;
+            foreach (var (frequency, amplitude) in tones)
+            {
+                value += amplitude * (float)Math.Sin(
+                    2 * Math.PI * frequency * frame / rate);
+            }
+
+            buffer[frame * 2] = value;
+            buffer[frame * 2 + 1] = value;
+        }
+
+        writer.WriteSamples(buffer, 0, buffer.Length);
     }
 
     private void RunStemGraphSelfTests(SelfTestContext run)

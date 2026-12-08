@@ -39,9 +39,15 @@ Stems** and can be deleted there.
 ## Karaoke
 
 **Also create karaoke** (in the stem panel or **Settings → Stems**) writes one
-extra file made by summing all non-vocal stems. No additional model is needed.
-For the 6-source model the karaoke stem therefore contains drums, bass, other,
-guitar and piano.
+extra file. It is built as the original mix minus the vocal stem, which keeps the
+instruments in their original phase instead of relying on the six experimental
+stems to sum perfectly. If the separator did not keep the input, it falls back to
+summing all non-vocal stems. The vocal polarity is chosen automatically, and a
+hot result is turned down just enough to leave headroom instead of clipping.
+
+No additional model is needed. For the 6-source model the karaoke therefore
+contains everything except the separated vocals (drums, bass, other, guitar and
+piano).
 
 ## Export
 
