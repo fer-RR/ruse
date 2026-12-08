@@ -520,6 +520,41 @@ matrix remain unavailable.
 Validation: 66/66 DSP checks, 111/111 frontend tests, web build, 20/20
 regression, and Debug/Release builds with analyzers at 0 warnings/errors.
 
+## Phase 2 status — implemented 2026-12-08
+
+- `.library-subtitle` now uses the higher-contrast `--text-2` token at 11 px,
+  and the smallest node/mixer labels were raised to 9–9.5 px.
+- Range inputs, parallel toggles, chain/mixer drag handles and the timeline
+  resize handle now have at least a 24 px hit area.
+- The routing switch accessible name includes its visible ON/OFF state, and the
+  reset-zoom button includes the visible percentage.
+- The startup overlay shows a fallback after 10 s with Open log, Reload
+  interface and Continue actions instead of trapping the app.
+- `AppErrorBoundary` keeps the exception and component stack, shows them in a
+  selectable `<pre>`, offers Copy details, Open log and Reload, and posts a
+  `log-ui-error` message that the native host writes to the log.
+- `SettingsDialog` was split into its own `SettingsDialog` chunk (about 79 kB)
+  and is lazy-loaded; model catalogs, audio settings and the settings tabs no
+  longer sit in the initial bundle.
+- Diagnostics and error surfaces allow text selection; the workspace narrows
+  the sidebar/mixer and overlays the mixer below 860 px so the graph keeps a
+  usable width.
+- The media listbox has roving tabindex, arrow/Home/End navigation, keyboard
+  context-menu opening, Escape focus return and menu arrow navigation. The
+  canvas supports arrow-key nudging (Shift for 1 px) and `C` opens a keyboard
+  “Connect to...” picker.
+- Added a jsdom bridge harness, React Testing Library/user-event/axe and new
+  component tests for the toolbar switch, error boundary, media listbox,
+  Settings chunk and toolbar accessibility.
+
+Validation: 117/117 frontend tests, typecheck, production web build, 20/20
+regression, and Debug/Release builds with analyzers at 0 warnings/errors.
+
+Remaining for Phase 2: run Lighthouse/axe across every dialog and at
+80/100/150% scale, and broaden component coverage to GraphCanvas, RuseNode,
+MixerPanel and TimelinePanel. The current test suite covers the new harness and
+the highest-risk paths but is not yet the full UI-13 matrix.
+
 ## Implementation plan
 
 ### Phase 0 — release blockers (3–5 days)

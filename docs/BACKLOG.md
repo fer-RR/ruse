@@ -18,6 +18,12 @@ Keep this short. Nothing is started unless noted.
   teardown, source-clock caching, MIDI output/queue and recording-anchor fixes.
   Remaining: live MIDI sub-block scheduling and dedicated elastic/ASIO
   regressions. Details in the review report's Phase 1 status.
+- [x] Phase 2 UX/accessibility: contrast/target/name fixes, startup fallback,
+  error-boundary details and host logging, lazy Settings chunk, selectable
+  diagnostics, responsive mixer overlay, media-listbox/menu/canvas keyboard
+  paths, and an RTL/user-event/axe component-test harness.
+  Remaining: full Lighthouse/axe pass at 80/100/150% and broader component
+  coverage. Details in the review report's Phase 2 status.
 
 ## Maintenance refactor — 2026-12-07
 
