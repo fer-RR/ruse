@@ -11,8 +11,11 @@ public readonly record struct MidiOutputDeviceInfo(int Index, string Name);
 /// </summary>
 public sealed class MidiOutputManager : IDisposable
 {
-    private readonly BlockingCollection<MidiOutputMessage> _queue = new(
-        new ConcurrentQueue<MidiOutputMessage>(), 256);
+    private readonly BlockingCollection<MidiOutputMessage> _normal = new(
+        new ConcurrentQueue<MidiOutputMessage>(), 512);
+    private readonly BlockingCollection<MidiOutputMessage> _urgent = new(
+        new ConcurrentQueue<MidiOutputMessage>(), 1024);
+    private readonly BlockingCollection<MidiOutputMessage>[] _queues;
     private readonly Thread _writer;
     private readonly object _sync = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -25,6 +28,7 @@ public sealed class MidiOutputManager : IDisposable
 
     public MidiOutputManager()
     {
+        _queues = new[] { _urgent, _normal };
         _writer = new Thread(WriteLoop)
         {
             IsBackground = true,
@@ -108,8 +112,9 @@ public sealed class MidiOutputManager : IDisposable
             return;
         }
 
-        _queue.TryAdd(new MidiOutputMessage(
-            Math.Clamp(channel, 0, 15), Math.Clamp(note, 0, 127), Note: true, On: on));
+        var message = new MidiOutputMessage(
+            Math.Clamp(channel, 0, 15), Math.Clamp(note, 0, 127), Note: true, On: on);
+        (on ? _normal : _urgent).TryAdd(message);
     }
 
     public void SendControlChange(int channel, int controller, bool on)
@@ -119,7 +124,7 @@ public sealed class MidiOutputManager : IDisposable
             return;
         }
 
-        _queue.TryAdd(new MidiOutputMessage(
+        _normal.TryAdd(new MidiOutputMessage(
             Math.Clamp(channel, 0, 15), Math.Clamp(controller, 0, 127), Note: false, On: on));
     }
 
@@ -182,24 +187,31 @@ public sealed class MidiOutputManager : IDisposable
 
     private void WriteLoop()
     {
-        foreach (var message in _queue.GetConsumingEnumerable())
+        while (Volatile.Read(ref _disposed) == 0)
         {
+            // Wait on both queues at once: note-offs stay responsive and a
+            // normal note does not pay an extra polling delay.
+            if (BlockingCollection<MidiOutputMessage>.TryTakeFromAny(
+                    _queues, out MidiOutputMessage message, 20) < 0)
+            {
+                continue;
+            }
+
             try
             {
                 int status = message.Note
                     ? 0x90 | message.Channel
                     : 0xB0 | message.Channel;
                 int value = message.On ? 127 : 0;
+                MidiOut? output;
                 lock (_sync)
                 {
-                    if (_output == null)
-                    {
-                        continue;
-                    }
-
-                    _output.Send(status | (message.Number << 8) | (value << 16));
+                    output = _output;
                 }
 
+                // Send outside the lock: a wedged driver must not block
+                // Open/Close/Dispose on the UI thread.
+                output?.Send(status | (message.Number << 8) | (value << 16));
                 Volatile.Write(ref _error, null);
             }
             catch (Exception ex)
@@ -219,7 +231,8 @@ public sealed class MidiOutputManager : IDisposable
         _gate.Wait();
         try
         {
-            _queue.CompleteAdding();
+            _normal.CompleteAdding();
+            _urgent.CompleteAdding();
             try
             {
                 if (_writer != Thread.CurrentThread)
@@ -232,7 +245,8 @@ public sealed class MidiOutputManager : IDisposable
             }
 
             CloseCore();
-            _queue.Dispose();
+            _normal.Dispose();
+            _urgent.Dispose();
         }
         finally
         {

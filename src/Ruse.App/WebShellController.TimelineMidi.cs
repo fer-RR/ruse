@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading;
 using NAudio.Wave;
 using Ruse.App.Audio;
 using Ruse.App.Diagnostics;
@@ -592,22 +593,37 @@ internal sealed partial class WebShellController
 
             if (_midiRecordLimitSample > 0)
             {
-                long playhead = _timeline?.PlayheadSample ?? 0;
-                if (playhead >= _midiRecordLimitSample ||
-                    playhead < _midiRecordLastPlayhead)
+                long limitPlayhead = _timeline?.PlayheadSample ?? 0;
+                if (limitPlayhead >= _midiRecordLimitSample ||
+                    limitPlayhead < _midiRecordLastPlayhead)
                 {
                     RequestMidiRecordStop(
                         Math.Max(1, _midiRecordLimitSample - _midiRecordStartSample));
                     return;
                 }
 
-                _midiRecordLastPlayhead = playhead;
+                _midiRecordLastPlayhead = limitPlayhead;
             }
 
             // MIDI messages carry a device timestamp. Map it from the record
             // anchor instead of quantizing every event to the audio block
-            // playhead, which made recorded notes up to one block late.
-            double elapsedMs = Math.Max(0, now - _midiRecordStartTick);
+            // playhead, which made recorded notes up to one block late. Re-anchor
+            // when the playhead jumps (a seek or loop) so later events are not
+            // shifted by the jump.
+            long playhead = _timeline?.PlayheadSample ?? 0;
+            if (_timeline?.IsPlayingNow == true)
+            {
+                double expectedMs = (playhead - _midiRecordStartSample) * 1000.0 /
+                    AudioEngineConfig.SampleRate;
+                double elapsedSinceAnchor = Math.Max(0, now - _midiRecordStartTick);
+                if (Math.Abs(elapsedSinceAnchor - expectedMs) > 100)
+                {
+                    Volatile.Write(ref _midiRecordStartTick,
+                        now - (long)Math.Round(expectedMs));
+                }
+            }
+
+            double elapsedMs = Math.Max(0, now - Volatile.Read(ref _midiRecordStartTick));
             long relative = (long)Math.Round(
                 elapsedMs * AudioEngineConfig.SampleRate / 1000.0);
             if (_midiRecordLimitSample > 0)
@@ -754,7 +770,7 @@ internal sealed partial class WebShellController
                 : Math.Max(0, (_timeline?.PlayheadSample ?? 0) - start);
             if (end <= 0)
             {
-                end = Math.Max(0, Environment.TickCount64 - _midiRecordStartTick) *
+                end = Math.Max(0, Environment.TickCount64 - Volatile.Read(ref _midiRecordStartTick)) *
                     AudioEngineConfig.SampleRate / 1000;
             }
 

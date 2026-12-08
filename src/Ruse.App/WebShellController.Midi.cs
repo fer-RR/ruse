@@ -995,23 +995,23 @@ internal sealed partial class WebShellController
                 {
                     if (message.Value > 0)
                     {
-                        parameter.Set(parameter.Get() >= 0.5f ? 0f : 1f);
+                        parameter.Request(parameter.Value >= 0.5f ? 0f : 1f);
                         QueueMidiParameter(binding);
                     }
 
                     continue;
                 }
 
-                parameter.Set(message.Value > 0 ? max : min);
+                parameter.Request(message.Value > 0 ? max : min);
             }
             else if (parameter.IsToggle)
             {
-                parameter.Set(NormalizeMidiValue(message) >= 0.5f ? 1f : 0f);
+                parameter.Request(NormalizeMidiValue(message) >= 0.5f ? 1f : 0f);
             }
             else
             {
                 float normalized = NormalizeMidiValue(message);
-                parameter.Set(min + (max - min) * normalized);
+                parameter.Request(min + (max - min) * normalized);
             }
 
             QueueMidiParameter(binding);

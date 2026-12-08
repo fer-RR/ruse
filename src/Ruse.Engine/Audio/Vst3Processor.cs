@@ -685,25 +685,41 @@ public sealed class Vst3Processor : IVst3Processor
 
         _disposed = true;
         _ready = false;
-        if (!Vst3ProcessorFactory.NativeGate.Wait(TimeSpan.FromSeconds(30)))
+        var wrapper = _wrapper;
+        if (wrapper == null)
         {
-            AppLog.Warning(
-                $"Gave up waiting to unload VST3 '{_identifier}'; another plugin is still loading or unloading.");
             return;
         }
 
-        try
+        // Native unload can wait a long time for another plugin or a wedged
+        // plugin call. Keep it off the UI thread; the captured wrapper stays
+        // reachable until this task finishes.
+        ThreadPool.QueueUserWorkItem(_ =>
         {
-            lock (_audioLock)
+            if (!Vst3ProcessorFactory.NativeGate.Wait(TimeSpan.FromSeconds(30)))
             {
-                CloseEditor();
-                _wrapper?.Dispose();
-                _wrapper = null;
+                AppLog.Warning(
+                    $"Gave up waiting to unload VST3 '{_identifier}'; another plugin is still loading or unloading.");
+                return;
             }
-        }
-        finally
-        {
-            Vst3ProcessorFactory.NativeGate.Release();
-        }
+
+            try
+            {
+                lock (_audioLock)
+                {
+                    if (ReferenceEquals(_wrapper, wrapper))
+                    {
+                        CloseEditor();
+                        _wrapper = null;
+                    }
+
+                    wrapper.Dispose();
+                }
+            }
+            finally
+            {
+                Vst3ProcessorFactory.NativeGate.Release();
+            }
+        });
     }
 }

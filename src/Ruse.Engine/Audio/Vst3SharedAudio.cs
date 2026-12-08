@@ -14,6 +14,7 @@ internal sealed class Vst3SharedAudio : IDisposable
     public const int MaxMidiEvents = 128;
 
     private const int HeaderBytes = 40;
+    private const int SequenceOffset = 20;
     private const int TempoOffset = 24;
     private const int TransportOffset = 32;
     private const int TransportResetOffset = 36;
@@ -29,6 +30,8 @@ internal sealed class Vst3SharedAudio : IDisposable
     private readonly MemoryMappedViewAccessor _view;
     private readonly EventWaitHandle _inputReady;
     private readonly EventWaitHandle _outputReady;
+    private int _sequence;
+    private int _lastInputSequence;
 
     private Vst3SharedAudio(string name, bool owner)
     {
@@ -92,12 +95,13 @@ internal sealed class Vst3SharedAudio : IDisposable
         }
 
         int midiCount = Math.Min(midi.Length, MaxMidiEvents);
+        int sequence = ++_sequence;
         _view.Write(0, 1);
         _view.Write(4, frames);
         _view.Write(8, 0);
         _view.Write(12, Channels);
         _view.Write(16, midiCount);
-        _view.Write(20, 0);
+        _view.Write(SequenceOffset, sequence);
         _view.WriteArray(InputOffset, samples, 0, frames * Channels);
         for (int i = 0; i < midiCount; i++)
         {
@@ -109,11 +113,31 @@ internal sealed class Vst3SharedAudio : IDisposable
             _view.Write(offset + 12, value.SampleOffset);
         }
 
+        // A timed-out block can leave a stale output signal behind. Drain it
+        // before publishing this request so responses cannot shift by one.
+        while (_outputReady.WaitOne(0))
+        {
+        }
+
         _inputReady.Set();
 
-        if (!_outputReady.WaitOne(TimeoutMs))
+        long deadline = Environment.TickCount64 + TimeoutMs;
+        while (true)
         {
-            return false;
+            int remaining = (int)Math.Max(0, deadline - Environment.TickCount64);
+            if (remaining <= 0 || !_outputReady.WaitOne(remaining))
+            {
+                while (_outputReady.WaitOne(0))
+                {
+                }
+
+                return false;
+            }
+
+            if (_view.ReadInt32(SequenceOffset) == sequence)
+            {
+                break;
+            }
         }
 
         int outputFrames = _view.ReadInt32(8);
@@ -146,6 +170,7 @@ internal sealed class Vst3SharedAudio : IDisposable
         frames = _view.ReadInt32(4);
         int channels = _view.ReadInt32(12);
         int count = _view.ReadInt32(16);
+        _lastInputSequence = _view.ReadInt32(SequenceOffset);
         if (_view.ReadInt32(0) != 1 ||
             frames <= 0 || frames > MaxFrames || channels != Channels ||
             destination.Length < frames * channels ||
@@ -174,6 +199,7 @@ internal sealed class Vst3SharedAudio : IDisposable
         _view.Write(8, frames);
         _view.Write(12, Channels);
         _view.Write(16, 0);
+        _view.Write(SequenceOffset, _lastInputSequence);
         _view.WriteArray(OutputOffset, samples, 0, frames * Channels);
         _outputReady.Set();
     }
