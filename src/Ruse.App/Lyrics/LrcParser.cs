@@ -64,19 +64,25 @@ internal static class LrcParser
         }
 
         timed.Sort((a, b) => a.StartMs.CompareTo(b.StartMs));
-        var lines = new List<ParsedLyricLine>(timed.Count);
-        for (int index = 0; index < timed.Count; index++)
+        var distinct = new List<(long StartMs, string Text)>(timed.Count);
+        foreach (var current in timed)
         {
-            var current = timed[index];
-            if (lines.Count > 0 &&
-                lines[^1].StartMs == current.StartMs &&
-                string.Equals(lines[^1].Text, current.Text, StringComparison.Ordinal))
+            if (distinct.Count > 0 &&
+                distinct[^1].StartMs == current.StartMs &&
+                string.Equals(distinct[^1].Text, current.Text, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            long end = index + 1 < timed.Count
-                ? Math.Max(current.StartMs + 1, timed[index + 1].StartMs)
+            distinct.Add(current);
+        }
+
+        var lines = new List<ParsedLyricLine>(distinct.Count);
+        for (int index = 0; index < distinct.Count; index++)
+        {
+            var current = distinct[index];
+            long end = index + 1 < distinct.Count
+                ? Math.Max(current.StartMs + 1, distinct[index + 1].StartMs)
                 : current.StartMs + 5000;
             lines.Add(new ParsedLyricLine(current.StartMs, end, current.Text));
         }

@@ -49,6 +49,7 @@ internal static class LyricsService
     private static readonly HttpClient Client = new()
     {
         Timeout = TimeSpan.FromSeconds(12),
+        MaxResponseContentBufferSize = 2 * 1024 * 1024,
     };
 
     private static readonly HashSet<string> StemNames = new(StringComparer.OrdinalIgnoreCase)
@@ -87,13 +88,13 @@ internal static class LyricsService
         bool refresh,
         CancellationToken token)
     {
-        LyricsMetadata metadata = BuildMetadata(filePath, durationSeconds);
         CacheEntry? cache = LoadCache(filePath);
         if (!refresh && cache != null)
         {
             return BuildState(nodeId, cache, error: null);
         }
 
+        LyricsMetadata metadata = BuildMetadata(filePath, durationSeconds);
         try
         {
             LrclibRecord? record = await LookupAsync(metadata, token).ConfigureAwait(false);
@@ -169,6 +170,11 @@ internal static class LyricsService
         string lrcPath)
     {
         string text = File.ReadAllText(lrcPath);
+        if (text.Length > 2_000_000)
+        {
+            throw new InvalidOperationException("The lyrics file is too large.");
+        }
+
         LyricsMetadata metadata = BuildMetadata(filePath, durationSeconds);
         IReadOnlyList<ParsedLyricLine> parsed = LrcParser.Parse(text);
         var cache = new CacheEntry
@@ -329,6 +335,7 @@ internal static class LyricsService
 
         return candidates
             .OrderByDescending(record => !string.IsNullOrWhiteSpace(record.SyncedLyrics))
+            .ThenBy(record => record.Instrumental ? 1 : 0)
             .ThenBy(record => Math.Abs(record.Duration - metadata.DurationSeconds))
             .FirstOrDefault();
     }
@@ -428,10 +435,20 @@ internal static class LyricsService
             ? result
             : 0;
 
-    private static bool GetBool(JsonElement element, string name) =>
-        element.TryGetProperty(name, out JsonElement value) &&
-        value.ValueKind is JsonValueKind.True or JsonValueKind.False &&
-        value.GetBoolean();
+    private static bool GetBool(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out JsonElement value))
+        {
+            return false;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => false,
+        };
+    }
 
     internal static LyricsMetadata DescribeForTest(string filePath, double durationSeconds) =>
         BuildMetadata(filePath, durationSeconds);
@@ -478,19 +495,15 @@ internal static class LyricsService
             name = "Unknown track";
         }
 
+        int separator = name.IndexOf(" - ", StringComparison.Ordinal);
+        if (string.IsNullOrWhiteSpace(artist) && separator > 0)
+        {
+            artist = name[..separator].Trim();
+        }
+
         if (string.IsNullOrWhiteSpace(title))
         {
-            title = name;
-            int separator = name.IndexOf(" - ", StringComparison.Ordinal);
-            if (separator > 0)
-            {
-                if (string.IsNullOrWhiteSpace(artist))
-                {
-                    artist = name[..separator].Trim();
-                }
-
-                title = name[(separator + 3)..].Trim();
-            }
+            title = separator > 0 ? name[(separator + 3)..].Trim() : name;
         }
 
         if (durationSeconds <= 0)
@@ -545,16 +558,31 @@ internal static class LyricsService
 
     private static void SaveCache(string filePath, CacheEntry entry)
     {
+        string? temp = null;
         try
         {
             Directory.CreateDirectory(RuseFolders.Lyrics);
             string path = CachePath(filePath);
-            string temp = path + ".tmp";
+            temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(entry));
             File.Move(temp, path, overwrite: true);
+            temp = null;
         }
         catch
         {
+        }
+        finally
+        {
+            if (temp != null)
+            {
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch
+                {
+                }
+            }
         }
     }
 }

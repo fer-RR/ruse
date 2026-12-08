@@ -318,6 +318,11 @@ export default function App() {
   const sidebarCollapsedRef = useRef(sidebarCollapsed);
   const zCounter = useRef(1);
   useEffect(() => { graphRef.current = graph; }, [graph]);
+  useEffect(() => {
+    if (lyrics && !graph.nodes.some(node => node.id === lyrics.nodeId)) {
+      setLyrics(null);
+    }
+  }, [graph.nodes, lyrics]);
   useEffect(() => { framesRef.current = frames; }, [frames]);
   useEffect(() => { settingsRef.current = settings; }, [settings]);
   useEffect(() => {
@@ -947,6 +952,7 @@ export default function App() {
       case 'lyrics-result': {
         const next = payload as LyricsState | null;
         if (!next || typeof next.nodeId !== 'string') break;
+        if (!Array.isArray(next.lines)) next.lines = [];
         setLyrics(next.status === 'cleared' ? null : next);
         break;
       }

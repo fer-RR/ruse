@@ -35,7 +35,7 @@ internal sealed partial class WebShellController
             LyricsState state = await Task.Run(
                 () => LyricsService.FindAsync(id, path, duration, refresh, CancellationToken.None))
                 .ConfigureAwait(true);
-            if (!_disposed)
+            if (!_disposed && _nodes.ContainsKey(id))
             {
                 Post("lyrics-result", state);
             }
