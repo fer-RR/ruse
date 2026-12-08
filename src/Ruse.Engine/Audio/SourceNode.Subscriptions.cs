@@ -18,7 +18,7 @@ public sealed partial class SourceNode : IDisposable
 
         // One second of stereo audio is over six times the 150 ms stale limit
         // and keeps each consumer's buffer off the large-object heap.
-        private readonly FloatRingBuffer _buffer = new(192_000, 2);
+        private FloatRingBuffer _buffer = new(192_000, 2);
         private int _fadeRemaining;
         private bool _primed;
         private float _lastLeft;
@@ -31,24 +31,27 @@ public sealed partial class SourceNode : IDisposable
         public long SkippedFrames { get; private set; }
 
         /// <summary>How much audio is waiting, in ms.</summary>
-        public double BufferedMs => _buffer.AvailableToRead / 2.0 * 1000.0 / FormatConverter.TargetSampleRate;
+        public double BufferedMs => Volatile.Read(ref _buffer).AvailableToRead / 2.0 * 1000.0 / FormatConverter.TargetSampleRate;
 
         internal void Reset()
         {
-            _buffer.Clear();
+            // Replace the ring instead of clearing indices under a live reader.
+            Volatile.Write(ref _buffer, new FloatRingBuffer(192_000, 2));
             _fadeRemaining = 0;
             _primed = false;
             _lastLeft = 0;
             _lastRight = 0;
         }
 
-        internal void Write(ReadOnlySpan<float> samples) => _buffer.Write(samples);
+        internal void Write(ReadOnlySpan<float> samples) => Volatile.Read(ref _buffer).Write(samples);
 
         internal void RequestFadeIn() => _fadeRemaining = AudioEngineConfig.CrossfadeFrames;
 
         /// <summary>Reads the next block of audio for this consumer.</summary>
         public int Read(Span<float> destination)
         {
+            FloatRingBuffer buffer = Volatile.Read(ref _buffer);
+
             // Cache the fade length: the property is configuration, not a
             // per-sample value, and this loop runs on the audio path.
             int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
@@ -66,7 +69,7 @@ public sealed partial class SourceNode : IDisposable
                 int prefillFrames = (int)((_owner?.PrebufferMs ?? 0) * FormatConverter.TargetSampleRate / 1000.0);
                 if (prefillFrames > 0)
                 {
-                    if (_buffer.AvailableToRead < prefillFrames * 2)
+                    if (buffer.AvailableToRead < prefillFrames * 2)
                     {
                         return 0;
                     }
@@ -79,7 +82,7 @@ public sealed partial class SourceNode : IDisposable
 
             int maxFrames = (int)(StaleLimitMs * FormatConverter.TargetSampleRate / 1000.0);
             int keepFrames = (int)(KeepMs * FormatConverter.TargetSampleRate / 1000.0);
-            int available = _buffer.AvailableToRead / 2;
+            int available = buffer.AvailableToRead / 2;
             int targetFrames = (int)((_owner?.PrebufferMs ?? 0) * FormatConverter.TargetSampleRate / 1000.0);
             bool skipped = false;
             if (targetFrames > 0 &&
@@ -88,16 +91,16 @@ public sealed partial class SourceNode : IDisposable
                 // Live capture: hold the jitter buffer at its target so a burst
                 // of late packets cannot turn into a permanently larger
                 // monitoring delay. The fade below hides the trim.
-                SkippedFrames += _buffer.Skip((available - targetFrames) * 2) / 2;
+                SkippedFrames += buffer.Skip((available - targetFrames) * 2) / 2;
                 skipped = true;
             }
             else if (available > maxFrames)
             {
-                SkippedFrames += _buffer.Skip((available - keepFrames) * 2) / 2;
+                SkippedFrames += buffer.Skip((available - keepFrames) * 2) / 2;
                 skipped = true;
             }
 
-            int read = _buffer.Read(destination);
+            int read = buffer.Read(destination);
             if (read <= 0)
             {
                 return read;
@@ -143,8 +146,11 @@ public sealed partial class SourceNode : IDisposable
     /// <summary>Raw native-rate copy used by a native passthrough output.</summary>
     public sealed class NativeSubscription : IDisposable, ISampleSource
     {
+        // Native passthrough has no graph queue; a little extra capture lead
+        // protects it from scheduling jitter without the graph's full cushion.
+        private const double NativePrefillExtraMs = 10.0;
 
-        private readonly FloatRingBuffer _buffer;
+        private FloatRingBuffer _buffer;
         private SourceNode? _owner;
         private bool _invalidated;
         private bool _primed;
@@ -165,10 +171,10 @@ public sealed partial class SourceNode : IDisposable
         public int SampleRate { get; }
         public int Channels { get; }
         public bool Invalidated => _invalidated;
-        public double BufferedMs => _buffer.AvailableToRead / (double)Math.Max(1, Channels) * 1000.0 / SampleRate;
-        internal FloatRingBuffer Buffer => _buffer;
+        public double BufferedMs => Volatile.Read(ref _buffer).AvailableToRead / (double)Math.Max(1, Channels) * 1000.0 / SampleRate;
+        internal FloatRingBuffer Buffer => Volatile.Read(ref _buffer);
 
-        internal void Write(ReadOnlySpan<float> samples) => _buffer.Write(samples);
+        internal void Write(ReadOnlySpan<float> samples) => Volatile.Read(ref _buffer).Write(samples);
 
         internal void RequestFadeIn()
         {
@@ -179,8 +185,9 @@ public sealed partial class SourceNode : IDisposable
         /// <summary>Drops stale native frames when the endpoint clock lags the source.</summary>
         public int Skip(int frames)
         {
+            FloatRingBuffer buffer = Volatile.Read(ref _buffer);
             int channels = Math.Max(1, Channels);
-            int skipped = _buffer.Skip(Math.Max(0, frames) * channels) / channels;
+            int skipped = buffer.Skip(Math.Max(0, frames) * channels) / channels;
             if (skipped > 0)
             {
                 _primed = true;
@@ -199,6 +206,7 @@ public sealed partial class SourceNode : IDisposable
         /// </summary>
         public int Read(Span<float> destination)
         {
+            FloatRingBuffer buffer = Volatile.Read(ref _buffer);
             if (destination.IsEmpty)
             {
                 return 0;
@@ -211,7 +219,10 @@ public sealed partial class SourceNode : IDisposable
                 return 0;
             }
 
-            int prefillFrames = (int)((_owner?.PrebufferMs ?? 0) * SampleRate / 1000.0);
+            double basePrefillMs = _owner?.PrebufferMs ?? 0;
+            int prefillFrames = (int)((basePrefillMs > 0
+                ? basePrefillMs + NativePrefillExtraMs
+                : 0) * SampleRate / 1000.0);
             int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
             if (_fadeRemaining > crossfadeFrames)
             {
@@ -220,7 +231,7 @@ public sealed partial class SourceNode : IDisposable
 
             if (!_primed)
             {
-                if (prefillFrames > 0 && _buffer.AvailableToRead < prefillFrames * channels)
+                if (prefillFrames > 0 && buffer.AvailableToRead < prefillFrames * channels)
                 {
                     destination.Clear();
                     return 0;
@@ -233,7 +244,7 @@ public sealed partial class SourceNode : IDisposable
             }
             else if (prefillFrames > 0 && _fadeRemaining == 0)
             {
-                int availableFrames = _buffer.AvailableToRead / channels;
+                int availableFrames = buffer.AvailableToRead / channels;
                 if (availableFrames > prefillFrames + (int)(0.040 * SampleRate))
                 {
                     Skip(availableFrames - prefillFrames);
@@ -246,7 +257,7 @@ public sealed partial class SourceNode : IDisposable
                 _starved = false;
             }
 
-            int read = _buffer.Read(destination);
+            int read = buffer.Read(destination);
             int readFrames = read / channels;
 
             if (_fadeRemaining > 0 && readFrames > 0)
@@ -309,7 +320,8 @@ public sealed partial class SourceNode : IDisposable
         internal void Invalidate()
         {
             _invalidated = true;
-            _buffer.Clear();
+            Volatile.Write(ref _buffer, new FloatRingBuffer(
+                Math.Max(96_000, SampleRate * Channels * 2), Math.Max(1, Channels)));
             _primed = false;
             _starved = false;
             _fadeRemaining = 0;

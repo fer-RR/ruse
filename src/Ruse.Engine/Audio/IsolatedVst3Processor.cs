@@ -15,6 +15,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     private const int MaxFrames = 2048;
     private const int Channels = 2;
     private const int ControlTimeoutMs = 1500;
+    private const int InfoTimeoutMs = 10_000;
+    private const long RestartWindowMs = 900_000;
 
     public const int MaxMidiEventsPerBlock = Vst3SharedAudio.MaxMidiEvents;
 
@@ -58,6 +60,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     private int _started;
     private long _audioCallStarted;
     private long _controlCallStarted;
+    private int _controlCallTimeoutMs = ControlTimeoutMs;
+    private long _restartWindowStartTicks;
     private Thread? _watchdog;
     private int _hostKilled;
     private int _restartPending;
@@ -237,6 +241,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
                 return;
             }
 
+            Vst3HostJob.Assign(_process);
+
             if (_disposed)
             {
                 try { _process.Kill(entireProcessTree: true); } catch { }
@@ -319,7 +325,6 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             _ready = true;
             _error = null;
             _restartParameters = null;
-            Interlocked.Exchange(ref _restartAttempts, 0);
             RaiseChanged();
             AppLog.Info($"Isolated VST3 '{DisplayName}' ready.");
         }
@@ -335,7 +340,7 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         DateTime deadline = DateTime.UtcNow + timeout;
         while (!_disposed && DateTime.UtcNow < deadline)
         {
-            var response = SendControl(new Vst3HostRequest { Command = "info" });
+            var response = SendControl(new Vst3HostRequest { Command = "info" }, timeoutMs: InfoTimeoutMs);
             if (response?.Info != null)
             {
                 _info = response.Info;
@@ -481,6 +486,7 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             }
 
             Interlocked.Exchange(ref _controlCallStarted, Environment.TickCount64);
+            Volatile.Write(ref _controlCallTimeoutMs, Math.Max(ControlTimeoutMs, timeoutMs) + 1000);
             try
             {
                 Task<Vst3HostResponse?> task = SendControlAsync(pipe, request);
@@ -1018,9 +1024,18 @@ public sealed class IsolatedVst3Processor : IVst3Processor
 
     private void RaiseChanged()
     {
-        if (!_disposed)
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
         {
             Changed?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning($"VST3 '{DisplayName}' change notification failed: {ex.Message}");
         }
     }
 
@@ -1102,6 +1117,13 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             ResetHost();
         }
 
+        long now = Environment.TickCount64;
+        if (_restartWindowStartTicks == 0 || now - _restartWindowStartTicks > RestartWindowMs)
+        {
+            _restartWindowStartTicks = now;
+            Interlocked.Exchange(ref _restartAttempts, 0);
+        }
+
         long attempt = Interlocked.Increment(ref _restartAttempts);
         if (attempt > 3)
         {
@@ -1164,9 +1186,9 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             }
 
             long control = Interlocked.Read(ref _controlCallStarted);
-            if (control != 0 && now - control > 10000)
+            if (control != 0 && now - control > Volatile.Read(ref _controlCallTimeoutMs))
             {
-                KillHost("control call exceeded 10 s");
+                KillHost("control call exceeded its deadline");
                 continue;
             }
         }

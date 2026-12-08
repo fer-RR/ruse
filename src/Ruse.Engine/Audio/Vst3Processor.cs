@@ -661,9 +661,18 @@ public sealed class Vst3Processor : IVst3Processor
 
     private void RaiseChanged()
     {
-        if (!_disposed)
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
         {
             Changed?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning($"VST3 '{_identifier}' change notification failed: {ex.Message}");
         }
     }
 

@@ -274,6 +274,20 @@ public static partial class LatencySelfTest
         return written == 8;
     }
 
+    public static bool TestElasticRestartReset()
+    {
+        using var output = OutputNode.CreateForTest(static (_, _) => { });
+        output.ElasticTargetFrames = 512;
+        output.ElasticUnderrunMark = 42;
+        output.ElasticVersion = 7;
+        output.Start();
+        bool reset = output.ElasticTargetFrames == 0 &&
+                     output.ElasticUnderrunMark == 0 &&
+                     output.ElasticVersion == -1;
+        output.Stop();
+        return reset;
+    }
+
     public static bool TestGraphSwapUnderLoad()
     {
         var graph = new AudioGraph { AutoRun = false };

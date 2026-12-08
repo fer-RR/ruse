@@ -165,6 +165,27 @@ public static partial class DspSelfTest
             Math.Abs(inPhaseReduction - outOfPhaseReduction) < 3.0,
             $"in-phase {inPhaseReduction:0.##} dB, out-of-phase {outOfPhaseReduction:0.##} dB");
 
+        var compressorNoMakeup = new CompressorProcessor();
+        var compressorMakeup = new CompressorProcessor();
+        foreach (var compressor in new[] { compressorNoMakeup, compressorMakeup })
+        {
+            Set(compressor, "Threshold", -30f);
+            Set(compressor, "Ratio", 4f);
+            Set(compressor, "Knee", 6f);
+            Set(compressor, "Attack", 1f);
+            Set(compressor, "Release", 100f);
+            Set(compressor, "Lookahead", 0f);
+            Set(compressor, "Mix", 1f);
+        }
+
+        Set(compressorMakeup, "Make-up", 6f);
+        var makeupSignal = Tone(1000.0, 0.5, TestFrames);
+        double noMakeup = Rms(Process(compressorNoMakeup, makeupSignal), AnalysisStart, AnalysisFrames);
+        double withMakeup = Rms(Process(compressorMakeup, makeupSignal), AnalysisStart, AnalysisFrames);
+        Check("compressor make-up gain",
+            withMakeup > noMakeup * 1.2,
+            $"without {noMakeup:0.###}, with {withMakeup:0.###}");
+
         var dynamicEqLoud = new DynamicEqProcessor();
         var dynamicEqQuiet = new DynamicEqProcessor();
         double loudDynamicEq = Rms(Process(dynamicEqLoud, Tone(1000.0, 0.5, TestFrames)),

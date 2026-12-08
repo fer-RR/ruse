@@ -315,7 +315,7 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
                 ((targetReduction - _gainReductionDb) * coefficient));
 
             float gain = MathF.Pow(10f,
-                (_gainReductionDb + _currentMakeupDb) / -20f);
+                (_currentMakeupDb - _gainReductionDb) / 20f);
             float wetLeft = delayedLeft * gain;
             float wetRight = delayedRight * gain;
             float dry = 1f - _currentMix;

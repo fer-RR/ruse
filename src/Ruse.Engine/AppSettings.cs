@@ -234,7 +234,7 @@ public sealed class AppSettings
     public int EngineCushionManualMs { get; set; } = 10;
 
     /// <summary>Start with one block and grow the engine ring only after underruns.</summary>
-    public bool ElasticRing { get; set; }
+    public bool ElasticRing { get; set; } = true;
 
     /// <summary>Start the restored graph automatically once the window is ready.</summary>
     public bool StartRoutingOnLaunch { get; set; }
