@@ -167,6 +167,7 @@ public sealed class ChainProcessor : IAudioProcessor, ISidechainProcessor, IOffl
         {
             if (_processors[i] is not ITapProcessor)
             {
+                RealtimeParameters.Apply(_processors[i]);
                 _processors[i].Process(samples, frames);
             }
         }

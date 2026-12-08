@@ -10,52 +10,106 @@ public sealed partial class AudioGraph : IDisposable
     /// </summary>
     public void UpdateSourceClocks()
     {
-        WithEngineLock(() =>
+        Volatile.Write(ref _suppressClockDirty, 1);
+        try
         {
-            var targets = new Dictionary<SourceNode, List<OutputNode>>();
-            var needsResampler = new Dictionary<OutputNode, bool>();
-
-            foreach (var source in Sources)
+            WithEngineLock(() =>
             {
-                var list = new List<OutputNode>();
+                int ready = 0;
                 foreach (var output in Outputs)
                 {
-                    if (output.IsFileRecorder || output.IsNetworkOutput || output.IsNativePassthrough)
+                    if (output.ClockPpmReady)
+                    {
+                        ready++;
+                    }
+                }
+
+                long signature = (long)ready * 397 ^
+                    ((long)Sources.Count << 8) ^
+                    ((long)Outputs.Count << 20) ^
+                    ((long)Modifiers.Count << 32);
+                bool dirty = Interlocked.Exchange(ref _sourceClocksDirty, 0) != 0;
+                if (!dirty && signature == _sourceClockSignature)
+                {
+                    return;
+                }
+
+                _sourceClockSignature = signature;
+                var targets = _sourceClockTargets;
+                var needsResampler = _sourceClockResamplers;
+                var visited = new HashSet<ModifierNode>();
+
+                // Reuse the per-source lists so the one-second timer does not
+                // allocate on the UI thread.
+                foreach (var list in targets.Values)
+                {
+                    list.Clear();
+                }
+
+                needsResampler.Clear();
+                foreach (var source in Sources)
+                {
+                    if (!targets.TryGetValue(source, out var list))
+                    {
+                        list = new List<OutputNode>();
+                        targets[source] = list;
+                    }
+
+                    foreach (var output in Outputs)
+                    {
+                        if (output.IsFileRecorder || output.IsNetworkOutput || output.IsNativePassthrough)
+                        {
+                            continue;
+                        }
+
+                        if (DirectlyConnected(source, output) || ReachesThroughModifier(source, output, visited))
+                        {
+                            list.Add(output);
+                        }
+                    }
+
+                    if (list.Count > 1)
+                    {
+                        foreach (var output in list)
+                        {
+                            needsResampler.Add(output);
+                        }
+                    }
+                }
+
+                foreach (var source in Sources)
+                {
+                    if (!targets.TryGetValue(source, out var list))
                     {
                         continue;
                     }
 
-                    if (DirectlyConnected(source, output) || ReachesThroughModifier(source, output))
-                    {
-                        list.Add(output);
-                    }
-                }
-
-                targets[source] = list;
-                if (list.Count > 1)
-                {
+                    bool coveredByOutputResampler = false;
                     foreach (var output in list)
                     {
-                        needsResampler[output] = true;
+                        if (needsResampler.Contains(output))
+                        {
+                            coveredByOutputResampler = true;
+                            break;
+                        }
                     }
+
+                    source.SetOutputClockPpm(
+                        list.Count == 1 && !coveredByOutputResampler && list[0].ClockPpmReady
+                            ? list[0].ClockPpm
+                            : 0.0);
                 }
-            }
 
-            foreach (var source in Sources)
-            {
-                var list = targets[source];
-                bool coveredByOutputResampler = list.Any(output => needsResampler.TryGetValue(output, out bool needed) && needed);
-                source.SetOutputClockPpm(
-                    list.Count == 1 && !coveredByOutputResampler && list[0].ClockPpmReady
-                        ? list[0].ClockPpm
-                        : 0.0);
-            }
-
-            foreach (var output in Outputs)
-            {
-                output.SetOutputClockResampler(needsResampler.TryGetValue(output, out bool needed) && needed);
-            }
-        });
+                foreach (var output in Outputs)
+                {
+                    output.SetOutputClockResampler(needsResampler.Contains(output));
+                }
+            });
+        }
+        finally
+        {
+            Volatile.Write(ref _suppressClockDirty, 0);
+        }
     }
 
     public void Connect(SourceNode source, OutputNode output, float gain = 1.0f)
@@ -139,11 +193,19 @@ public sealed partial class AudioGraph : IDisposable
     }
 
     /// <summary>True when a modifier fed by the source can still reach the output.</summary>
-    private bool ReachesThroughModifier(SourceNode source, OutputNode output)
+    private bool ReachesThroughModifier(
+        SourceNode source, OutputNode output, HashSet<ModifierNode>? scratch = null)
     {
         foreach (var modifier in Modifiers)
         {
-            if (modifier.Inputs.Contains(source) && IsReachableToOutput(modifier, output, new HashSet<ModifierNode>()))
+            if (!modifier.Inputs.Contains(source))
+            {
+                continue;
+            }
+
+            HashSet<ModifierNode> visited = scratch ?? new HashSet<ModifierNode>();
+            visited.Clear();
+            if (IsReachableToOutput(modifier, output, visited))
             {
                 return true;
             }

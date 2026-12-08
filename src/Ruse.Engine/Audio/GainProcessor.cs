@@ -42,6 +42,47 @@ public sealed class AudioParameter
 
     /// <summary>Writes a new value (safe from any thread; read by the audio thread).</summary>
     public required Action<float> Set { get; init; }
+
+    private int _pendingSet;
+    private float _pendingValue;
+
+    /// <summary>
+    /// The most recent requested value, which is the pending value while a
+    /// write is waiting for the render thread.
+    /// </summary>
+    public float Value =>
+        Volatile.Read(ref _pendingSet) != 0 ? Volatile.Read(ref _pendingValue) : Get();
+
+    /// <summary>
+    /// Writes the value from a non-audio thread. While a graph renderer is
+    /// running the write is queued and applied by the render thread at the next
+    /// block boundary, so a setter that reconfigures an effect cannot race
+    /// <c>Process</c>. With no renderer active the value is applied immediately.
+    /// </summary>
+    public void Request(float value)
+    {
+        if (AudioRealtime.OnRenderThread || !AudioRealtime.IsActive)
+        {
+            Set(value);
+            return;
+        }
+
+        Volatile.Write(ref _pendingValue, value);
+        Volatile.Write(ref _pendingSet, 1);
+        AudioRealtime.Track(this);
+    }
+
+    internal void ApplyPending()
+    {
+        // Clear the flag before reading the value: a write that lands during
+        // this call sets the flag again and is picked up next block.
+        if (Interlocked.Exchange(ref _pendingSet, 0) == 0)
+        {
+            return;
+        }
+
+        Set(Volatile.Read(ref _pendingValue));
+    }
 }
 
 /// <summary>

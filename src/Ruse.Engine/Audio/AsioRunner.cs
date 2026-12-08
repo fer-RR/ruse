@@ -830,6 +830,8 @@ public sealed class AsioOutputSink
         {
             _interleaved = new float[needed];
         }
+
+        _owner.PrepareDirectMix(frames);
     }
 
     public void Render(in AsioProcessBuffers buffers)

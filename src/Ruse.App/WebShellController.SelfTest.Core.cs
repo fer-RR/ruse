@@ -24,6 +24,7 @@ internal sealed partial class WebShellController
         run.Check("elastic restart reset", LatencySelfTest.TestElasticRestartReset());
         run.Check("capture jitter buffer", LatencySelfTest.TestCaptureJitterBuffer());
         run.Check("ring frame alignment", LatencySelfTest.TestRingFrameAlignment());
+    run.Check("subscription reset replaces ring", LatencySelfTest.TestSubscriptionResetReplacesRing());
         run.Check("output wave frame alignment", LatencySelfTest.TestOutputWaveFrameAlignment());
         run.Check("graph swap under load", LatencySelfTest.TestGraphSwapUnderLoad());
         run.Check("graph mutation/compile race", LatencySelfTest.TestGraphMutationCompileRace());

@@ -363,7 +363,8 @@ internal sealed partial class GraphEngine : IDisposable
             var nodeStates = new Dictionary<ModifierNode, NodeState>();
             foreach (var modifier in order)
             {
-                var node = new NodeState(modifier, _blockFrames, _scratchTemp, _scratchSidechain, _scratchDry, _scratchInput);
+                var node = new NodeState(modifier, _blockFrames, _scratchTemp, _scratchSidechain, _scratchDry, _scratchInput,
+                    _invalidate == null ? null : () => ThreadPool.QueueUserWorkItem(_ => _invalidate()));
                 foreach (var source in modifier.Inputs)
                 {
                     modifier.MixerSourceInputs.TryGetValue(source, out var settings);

@@ -94,6 +94,7 @@ internal sealed partial class GraphEngine : IDisposable
             }
             CompileLocked();
             _watchdog = AudioThreadWatchdog.Register("GraphEngine", TimeSpan.FromSeconds(5), OnWatchdogStall);
+            AudioRealtime.Activate();
             _thread = new Thread(Loop)
             {
                 IsBackground = true,
@@ -138,6 +139,14 @@ internal sealed partial class GraphEngine : IDisposable
             return;
         }
 
+        bool activated = false;
+        if (!AudioRealtime.IsActive)
+        {
+            AudioRealtime.Activate();
+            activated = true;
+        }
+
+        AudioRealtime.EnterRenderThread();
         try
         {
             compiled.ForceRenderForTest();
@@ -145,7 +154,13 @@ internal sealed partial class GraphEngine : IDisposable
         }
         finally
         {
+            AudioRealtime.ExitRenderThread();
             compiled.Release();
+            if (activated)
+            {
+                AudioRealtime.Deactivate();
+                AudioRealtime.FlushPending();
+            }
         }
     }
 
@@ -363,6 +378,7 @@ internal sealed partial class GraphEngine : IDisposable
     {
         TimeBeginPeriod(1);
         using var mmcss = MmcssScope.Enter(priority: AvrtPriority.Critical);
+        AudioRealtime.EnterRenderThread();
         try
         {
             while (_running)
@@ -431,6 +447,9 @@ internal sealed partial class GraphEngine : IDisposable
         finally
         {
             TimeEndPeriod(1);
+            AudioRealtime.ExitRenderThread();
+            AudioRealtime.Deactivate();
+            AudioRealtime.FlushPending();
         }
     }
 

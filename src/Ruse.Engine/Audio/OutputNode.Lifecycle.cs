@@ -345,16 +345,8 @@ public sealed partial class OutputNode : IDisposable
         }
 
         _pumpThread = null;
-        _nativeSubscription?.Dispose();
-        _nativeSubscription = null;
-        DisposeRetiredNativeInstances();
-        _recorderConverter = null;
-        _recorderConverted.Clear();
-        ClearEngineAudio();
-        _outputResampler.Reset();
-        _clipGuard.Reset();
-        ClipGuardActive = false;
 
+        // Stop the endpoint callback before clearing the buffers it may read.
         var wasapi = _wasapiOut;
         _wasapiOut = null;
         _exclusiveStream = false;
@@ -371,6 +363,15 @@ public sealed partial class OutputNode : IDisposable
             }
         }
 
+        _nativeSubscription?.Dispose();
+        _nativeSubscription = null;
+        DisposeRetiredNativeInstances();
+        _recorderConverter = null;
+        _recorderConverted.Clear();
+        ClearEngineAudio();
+        _outputResampler.Reset();
+        _clipGuard.Reset();
+        ClipGuardActive = false;
 
         if (_recorder != null)
         {
@@ -492,6 +493,11 @@ public sealed partial class OutputNode : IDisposable
             runner.Faulted += OnAsioFaulted;
             runner.LatencyChanged += OnAsioLatencyChanged;
             AsioStartInfo info = runner.EnsureOutput(sink);
+            if (info.SampleRate != AudioEngineConfig.SampleRate)
+            {
+                throw new InvalidOperationException(
+                    $"The ASIO driver opened at {info.SampleRate} Hz; Ruse's graph path requires 48000 Hz.");
+            }
 
             _asioRunner = runner;
             _asioSink = sink;
@@ -566,6 +572,13 @@ public sealed partial class OutputNode : IDisposable
         var runner = _asioRunner;
         if (runner == null)
         {
+            return;
+        }
+
+        if (runner.SampleRate != AudioEngineConfig.SampleRate)
+        {
+            NotifyStalled(
+                $"The ASIO driver changed to {runner.SampleRate} Hz; Ruse's graph path requires 48000 Hz.");
             return;
         }
 

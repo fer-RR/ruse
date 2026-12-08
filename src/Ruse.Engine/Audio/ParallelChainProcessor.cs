@@ -61,11 +61,31 @@ public sealed class ParallelChainProcessor : IAudioProcessor, IParameterizedProc
 
     public void Process(Span<float> samples, int frames)
     {
-        if (_processors.Length == 0 || samples.IsEmpty)
+        if (_processors.Length == 0 || frames <= 0 || samples.IsEmpty)
         {
             return;
         }
 
+        int maxFrames = Math.Max(1, _dry.Length / 2);
+        if (frames <= maxFrames)
+        {
+            ProcessChunk(samples, frames);
+            return;
+        }
+
+        // A driver block larger than the pre-sized scratch is split instead of
+        // allocating on the render thread.
+        while (frames > 0)
+        {
+            int chunk = Math.Min(maxFrames, frames);
+            ProcessChunk(samples[..(chunk * 2)], chunk);
+            samples = samples[(chunk * 2)..];
+            frames -= chunk;
+        }
+    }
+
+    private void ProcessChunk(Span<float> samples, int frames)
+    {
         float targetSend = _send;
         if (!_primed)
         {
@@ -73,16 +93,12 @@ public sealed class ParallelChainProcessor : IAudioProcessor, IParameterizedProc
             _primed = true;
         }
 
-        if (_dry.Length < samples.Length)
-        {
-            _dry = new float[Math.Max(samples.Length, _dry.Length * 2)];
-        }
-
         samples.CopyTo(_dry);
         var dry = _dry.AsSpan(0, samples.Length);
         _dryDelay?.Process(dry, 2);
         for (int i = 0; i < _processors.Length; i++)
         {
+            RealtimeParameters.Apply(_processors[i]);
             _processors[i].Process(samples, frames);
         }
 

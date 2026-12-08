@@ -43,6 +43,56 @@ public static partial class DspSelfTest
         Check("gain", Math.Abs(gainRms - 0.0884) < 0.003,
             $"RMS {gainRms:0.###}, expected 0.088");
 
+        // Non-finite recursive state must not survive a block-boundary flush.
+        var denormalState = new[] { float.NaN, float.PositiveInfinity, 1e-30f, 0.5f };
+        DenormalMath.Flush(denormalState);
+        Check("denormal non-finite flush",
+            denormalState[0] == 0f && denormalState[1] == 0f &&
+            denormalState[2] == 0f && denormalState[3] == 0.5f,
+            string.Join(", ", denormalState));
+
+        // A driver block larger than the pre-sized scratch is split instead of
+        // being truncated or allocating on the render thread.
+        var parallel = new ParallelChainProcessor(
+            new IAudioProcessor[] { new GainProcessor { Gain = 1f } }, 1f);
+        var parallelBlock = new float[5000 * Channels];
+        Array.Fill(parallelBlock, 0.5f);
+        parallel.Process(parallelBlock, 5000);
+        bool parallelOk = true;
+        for (int i = 0; i < parallelBlock.Length; i++)
+        {
+            if (!float.IsFinite(parallelBlock[i]) || Math.Abs(parallelBlock[i] - 1f) > 0.02f)
+            {
+                parallelOk = false;
+                break;
+            }
+        }
+
+        Check("parallel chunking", parallelOk,
+            $"last {parallelBlock[^1]:0.###}, expected 1.0");
+
+        // A parameter write made while the renderer is live is applied at the
+        // next block boundary, not on the caller's thread.
+        var deferred = new GainProcessor();
+        var deferredParameter = deferred.Parameters.First(parameter => parameter.Name == "Gain");
+        AudioRealtime.Activate();
+        try
+        {
+            deferredParameter.Request(0.25f);
+            bool deferredOk =
+                Math.Abs(deferredParameter.Value - 0.25f) < 1e-6f &&
+                Math.Abs(deferredParameter.Get() - 1f) < 1e-6f;
+            deferredParameter.ApplyPending();
+            deferredOk &= Math.Abs(deferredParameter.Get() - 0.25f) < 1e-6f;
+            Check("deferred parameter", deferredOk,
+                $"value {deferredParameter.Value:0.###}, applied {deferredParameter.Get():0.###}");
+        }
+        finally
+        {
+            AudioRealtime.Deactivate();
+            AudioRealtime.FlushPending();
+        }
+
         var highPass = new HighPassProcessor();
         Set(highPass, "Cutoff", 1000f);
         double highPassPass = Rms(Process(highPass, Tone(2000.0, 0.25, TestFrames)),

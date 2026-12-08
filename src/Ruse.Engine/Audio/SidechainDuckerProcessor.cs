@@ -122,10 +122,13 @@ public sealed class SidechainDuckerProcessor : IAudioProcessor, IParameterizedPr
         float release = Coefficient(_releaseMs);
 
         // If the key link disappears, release its remembered level so the
-        // processor cannot stay ducked forever.
+        // processor cannot stay ducked forever. Apply the coefficient at block
+        // rate: multiplying once per block with a per-sample value made this
+        // take tens of seconds.
         if (!_keyUpdated)
         {
-            _keyLevel *= release;
+            double blockSeconds = frames / (double)SampleRate;
+            _keyLevel *= (float)Math.Exp(-blockSeconds / KeyReleaseSeconds);
         }
 
         _keyUpdated = false;

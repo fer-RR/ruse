@@ -98,11 +98,17 @@ public sealed class StretchPitchProcessor : IAudioProcessor, IParameterizedProce
             return;
         }
 
-        if (frames > MaxFrames)
+        while (frames > 0)
         {
-            frames = MaxFrames;
+            int chunk = Math.Min(MaxFrames, frames);
+            ProcessChunk(samples[..(chunk * Channels)], chunk);
+            samples = samples[(chunk * Channels)..];
+            frames -= chunk;
         }
+    }
 
+    private void ProcessChunk(Span<float> samples, int frames)
+    {
         float pitch = _pitch;
         float formant = _formant;
         if (pitch != _appliedPitch)

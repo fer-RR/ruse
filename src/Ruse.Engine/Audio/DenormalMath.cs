@@ -13,7 +13,8 @@ internal static class DenormalMath
     {
         for (int i = 0; i < values.Length; i++)
         {
-            if (MathF.Abs(values[i]) < Threshold)
+            float value = values[i];
+            if (!float.IsFinite(value) || MathF.Abs(value) < Threshold)
             {
                 values[i] = 0f;
             }
@@ -24,7 +25,8 @@ internal static class DenormalMath
     {
         for (int i = 0; i < values.Length; i++)
         {
-            if (Math.Abs(values[i]) < Threshold)
+            double value = values[i];
+            if (!double.IsFinite(value) || Math.Abs(value) < Threshold)
             {
                 values[i] = 0.0;
             }
@@ -37,7 +39,8 @@ internal static class DenormalMath
         {
             for (int column = 0; column < values.GetLength(1); column++)
             {
-                if (Math.Abs(values[row, column]) < Threshold)
+                double value = values[row, column];
+                if (!double.IsFinite(value) || Math.Abs(value) < Threshold)
                 {
                     values[row, column] = 0.0;
                 }
@@ -46,8 +49,8 @@ internal static class DenormalMath
     }
 
     public static double Flush(double value) =>
-        Math.Abs(value) < Threshold ? 0.0 : value;
+        !double.IsFinite(value) || Math.Abs(value) < Threshold ? 0.0 : value;
 
     public static float Flush(float value) =>
-        MathF.Abs(value) < Threshold ? 0f : value;
+        !float.IsFinite(value) || MathF.Abs(value) < Threshold ? 0f : value;
 }

@@ -141,10 +141,14 @@ internal sealed partial class GraphEngine : IDisposable
             private readonly float[] _sidechain;
             private readonly float[] _dry;
             private readonly float[] _input;
+            private readonly Action? _latencyChanged;
+            private int _latencyChangeSignaled;
+            private IAudioProcessor[] _chain = Array.Empty<IAudioProcessor>();
             private float _wet;
             private float _appliedWidth = 1f;
-            private bool _chainFaulted;
             private bool _nonFiniteLogged;
+            private int[] _effectRetry = Array.Empty<int>();
+            private bool[] _effectReported = Array.Empty<bool>();
 
             public ModifierNode Modifier => _modifier;
 
@@ -154,7 +158,8 @@ internal sealed partial class GraphEngine : IDisposable
                 float[] temp,
                 float[] sidechain,
                 float[] dry,
-                float[] input)
+                float[] input,
+                Action? latencyChanged = null)
             {
                 _modifier = modifier;
                 _blockFrames = Math.Max(1, blockFrames);
@@ -165,6 +170,7 @@ internal sealed partial class GraphEngine : IDisposable
                 _dry = dry;
                 _input = input;
                 _wet = modifier.Enabled ? 1f : 0f;
+                _latencyChanged = latencyChanged;
                 modifier.ClearChainFault();
             }
 
@@ -172,7 +178,19 @@ internal sealed partial class GraphEngine : IDisposable
             public List<NodeInput> SidechainKeys { get; } = new();
             public bool IsFor(ModifierNode modifier) => ReferenceEquals(_modifier, modifier);
             public float SmoothedTimelineGate { get; set; } = 1f;
-            public IAudioProcessor[] Chain { get; set; } = Array.Empty<IAudioProcessor>();
+            public IAudioProcessor[] Chain
+            {
+                get => _chain;
+                set
+                {
+                    _chain = value;
+                    if (_effectRetry.Length != value.Length)
+                    {
+                        _effectRetry = new int[value.Length];
+                        _effectReported = new bool[value.Length];
+                    }
+                }
+            }
             public int Latency { get; set; }
             public int ChainLatency { get; set; }
             public DelayLine? BypassDelay { get; set; }
@@ -522,43 +540,67 @@ internal sealed partial class GraphEngine : IDisposable
                     }
                 }
 
-                if (_chainFaulted)
+                if (Chain.Length > 0)
                 {
-                    if (hasChainLatency)
-                    {
-                        Array.Copy(_dry, _block, _block.Length);
-                    }
+                    Array.Copy(_block, _input, _block.Length);
                 }
-                else
+
+                for (int i = 0; i < Chain.Length; i++)
                 {
-                    if (Chain.Length > 0)
+                    RealtimeParameters.Apply(Chain[i]);
+                    if (_effectRetry[i] > 0)
                     {
-                        Array.Copy(_block, _input, _block.Length);
+                        // Bypass only the failing effect for a few blocks, then
+                        // retry instead of leaving the whole chain dead until a
+                        // recompile.
+                        _effectRetry[i]--;
+                        continue;
                     }
 
                     try
                     {
-                        for (int i = 0; i < Chain.Length; i++)
+                        Array.Copy(_block, _temp, _block.Length);
+                        if (Chain[i] is ISidechainProcessor sidechain)
                         {
-                            if (Chain[i] is ISidechainProcessor sidechain)
-                            {
-                                sidechain.SetSidechain(_sidechain, _blockFrames);
-                            }
-
-                            Chain[i].Process(_block, _blockFrames);
+                            sidechain.SetSidechain(_sidechain, _blockFrames);
                         }
+
+                        Chain[i].Process(_block, _blockFrames);
+                        _effectReported[i] = false;
                     }
                     catch (Exception ex)
                     {
-                        if (!_chainFaulted)
+                        // Restore the block before this effect so one broken
+                        // instance cannot take the rest of the chain down.
+                        Array.Copy(_temp, _block, _block.Length);
+                        _effectRetry[i] = 64;
+                        Chain[i].Reset();
+                        _modifier.ReportChainFault();
+                        if (!_effectReported[i])
                         {
-                            _chainFaulted = true;
-                            _modifier.ReportChainFault();
+                            _effectReported[i] = true;
                             AudioFaultLog.ReportEffectFault(_modifier.Title, ex);
                         }
-
-                        Array.Copy(hasChainLatency ? _dry : _input, _block, _block.Length);
                     }
+                }
+
+                int chainLatency = 0;
+                for (int i = 0; i < Chain.Length; i++)
+                {
+                    chainLatency += Chain[i].LatencySamples;
+                }
+
+                if (chainLatency != ChainLatency &&
+                    _latencyChanged != null &&
+                    Interlocked.Exchange(ref _latencyChangeSignaled, 1) == 0)
+                {
+                    // A runtime latency change invalidates the graph's delay
+                    // compensation. Rebuild off the render thread.
+                    _latencyChanged();
+                }
+                else if (chainLatency == ChainLatency)
+                {
+                    Volatile.Write(ref _latencyChangeSignaled, 0);
                 }
 
                 if (mixer)

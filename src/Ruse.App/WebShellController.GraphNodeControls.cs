@@ -335,9 +335,9 @@ internal sealed partial class WebShellController
         var parameter = parameterized.Parameters[parameterIndex];
         value = Math.Clamp(value, parameter.Min, parameter.Max);
         if (parameter.IsInteger) value = MathF.Round(value);
-        float old = parameter.Get();
+        float old = parameter.Value;
         int latencyBefore = parameterized is IAudioProcessor audioBefore ? audioBefore.LatencySamples : 0;
-        parameter.Set(value);
+        parameter.Request(value);
         if (parameterized is IAudioProcessor audioAfter && audioAfter.LatencySamples != latencyBefore)
         {
             _graph.RefreshModifiers();
@@ -365,7 +365,7 @@ internal sealed partial class WebShellController
             id,
             processor = processorIndex,
             parameter = parameterIndex,
-            value = parameterized.Parameters[parameterIndex].Get(),
+            value = parameterized.Parameters[parameterIndex].Value,
         });
     }
 
@@ -388,12 +388,16 @@ internal sealed partial class WebShellController
         value = Math.Clamp(value, parameter.Min, parameter.Max);
         if (parameter.IsInteger) value = MathF.Round(value);
         int latencyBefore = parameterized is IAudioProcessor audioBefore ? audioBefore.LatencySamples : 0;
-        parameter.Set(value);
+        parameter.Request(value);
         if (parameterized is IAudioProcessor audioAfter && audioAfter.LatencySamples != latencyBefore)
         {
             _graph.RefreshModifiers();
         }
-        if (publish) PublishGraph();
+        if (publish)
+        {
+            PublishParameterChange(id, processorIndex, parameterIndex);
+            PublishGraph();
+        }
     }
 
     private void SetEffectEnabled(string id, bool enabled)

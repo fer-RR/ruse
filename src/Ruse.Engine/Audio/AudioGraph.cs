@@ -18,6 +18,21 @@ public sealed partial class AudioGraph : IDisposable
     // removing a modifier really does remove the audio it carried.
     private readonly Dictionary<OutputNode, HashSet<SourceNode>> _directLinks = new();
 
+    private int _sourceClocksDirty = 1;
+    [ThreadStatic]
+    private static int _suppressClockDirty;
+    private long _sourceClockSignature = long.MinValue;
+    private readonly Dictionary<SourceNode, List<OutputNode>> _sourceClockTargets = new();
+    private readonly HashSet<OutputNode> _sourceClockResamplers = new();
+
+    private void MarkSourceClocksDirty()
+    {
+        if (Volatile.Read(ref _suppressClockDirty) == 0)
+        {
+            Volatile.Write(ref _sourceClocksDirty, 1);
+        }
+    }
+
     // Single-clock renderer shared by every output; see GraphEngine.
     private GraphEngine? _engine;
 
@@ -94,19 +109,26 @@ public sealed partial class AudioGraph : IDisposable
         {
             action();
         }
+
+        MarkSourceClocksDirty();
     }
 
     /// <summary>Runs a graph mutation and returns its result under the same lock.</summary>
     public T WithEngineLock<T>(Func<T> action)
     {
+        T result;
         if (_engine != null)
         {
-            T result = default!;
+            result = default!;
             _engine.RunExclusive(() => result = action());
-            return result;
+        }
+        else
+        {
+            result = action();
         }
 
-        return action();
+        MarkSourceClocksDirty();
+        return result;
     }
 
     /// <summary>Sources wired directly to an output.</summary>

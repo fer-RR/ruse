@@ -208,7 +208,7 @@ internal sealed partial class WebShellController
                             continue;
                         }
 
-                        float value = parameter.Get();
+                        float value = parameter.Value;
                         float range = parameter.Max - parameter.Min;
                         parameters.Add(new ControlParameterDto
                         {
@@ -336,7 +336,7 @@ internal sealed partial class WebShellController
             target = MathF.Round(target);
         }
 
-        parameter.Set(target);
+        parameter.Request(target);
         lock (_controlParameterLock)
         {
             _controlParameterChanges.Add((entry.Id, processorIndex, parameterIndex));

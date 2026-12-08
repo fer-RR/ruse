@@ -264,7 +264,7 @@ internal sealed partial class WebShellController
 
         try
         {
-            parameter.Set(Math.Clamp(write.Value, parameter.Min, parameter.Max));
+            parameter.Request(Math.Clamp(write.Value, parameter.Min, parameter.Max));
             _timelineParameterChanges[
                 (write.NodeId, write.ProcessorIndex, write.ParameterIndex)] = 0;
         }

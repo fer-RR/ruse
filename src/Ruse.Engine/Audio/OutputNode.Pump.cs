@@ -461,6 +461,16 @@ public sealed partial class OutputNode : IDisposable
         }
     }
 
+    /// <summary>Pre-sizes direct scratch before a callback can run.</summary>
+    internal void PrepareDirectMix(int frames)
+    {
+        int needed = Math.Max(1, frames) * 2;
+        if (_directMix.Length < needed)
+        {
+            _directMix = new float[needed];
+        }
+    }
+
     /// <summary>
     /// Renders directly into an interleaved stereo float span for an ASIO
     /// callback. Mirrors <see cref="ReadDirect"/>: same fades, trim, underrun

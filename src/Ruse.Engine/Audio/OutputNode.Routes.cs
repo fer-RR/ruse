@@ -214,6 +214,7 @@ public sealed partial class OutputNode : IDisposable
             for (int i = 0; i < bindings.Length; i++)
             {
                 var binding = bindings[i];
+                binding.Source.ApplyPending();
                 float value = binding.Source.Get();
                 if (value != binding.Last)
                 {

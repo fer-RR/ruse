@@ -274,6 +274,27 @@ public static partial class LatencySelfTest
         return written == 8;
     }
 
+    public static bool TestSubscriptionResetReplacesRing()
+    {
+        using var source = new SourceNode("ring reset", SourceKind.Application);
+        using var subscription = source.Subscribe();
+        int frames = 4096;
+        var oldBlock = new float[frames * 2];
+        Array.Fill(oldBlock, 1f);
+        subscription.Write(oldBlock);
+        var read = new float[frames * 2];
+        subscription.Read(read);
+        subscription.Reset();
+        var fresh = new float[frames * 2];
+        Array.Fill(fresh, 0.25f);
+        subscription.Write(fresh);
+
+        int readFrames = subscription.Read(read) / 2;
+        int probe = Math.Min(readFrames - 1, AudioEngineConfig.CrossfadeFrames + 10);
+        return readFrames > probe &&
+               Math.Abs(read[probe * 2] - 0.25f) < 0.001f;
+    }
+
     public static bool TestElasticRestartReset()
     {
         using var output = OutputNode.CreateForTest(static (_, _) => { });
