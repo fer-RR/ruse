@@ -24,6 +24,13 @@ Keep this short. Nothing is started unless noted.
   paths, and an RTL/user-event/axe component-test harness.
   Remaining: full Lighthouse/axe pass at 80/100/150% and broader component
   coverage. Details in the review report's Phase 2 status.
+- [x] Lyrics MVP (2026-12-08): user-triggered LRCLIB lookup with tag/filename
+  metadata, exact-duration matching, local cache, line-synced panel tied to the
+  file player position, offset nudging, `.lrc` import and remove. Docs:
+  `docs/LYRICS.md`.
+- [ ] Lyrics refinement: choose between multiple LRCLIB matches, word-level
+  highlighting from enhanced LRC/Lyricsfile, and optional Whisper alignment for
+  plain lyrics.
 
 ## Maintenance refactor — 2026-12-07
 

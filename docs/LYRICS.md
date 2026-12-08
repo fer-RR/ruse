@@ -1,0 +1,54 @@
+# Lyrics
+
+The file player can show time-synced lyrics while a file, sample or karaoke stem
+is playing. Lookup is always started by the user; Ruse does not fetch lyrics in
+the background.
+
+## Finding lyrics
+
+1. Add a file player, or run **Separate stems** and use the **Karaoke** player.
+2. Press **Lyrics** in the file player controls.
+3. Ruse reads the track metadata (title, artist and album when available) and
+   the exact file duration, then asks [LRCLIB](https://lrclib.net) for a match.
+4. If a synced LRC exists, the lyrics panel opens and follows the player
+   position. If only plain lyrics exist, they are shown without fake timing.
+5. Use the offset buttons to nudge the timing if a particular copy of the track
+   starts slightly differently.
+
+The button also works on ordinary file players, not only karaoke stems.
+
+## Import and cache
+
+- **Import lyrics** accepts an existing `.lrc` or `.txt` file.
+- Matches are cached under `Documents\Ruse\Lyrics` so a second press works
+  offline. Cache entries are tied to the file path, size and modification time.
+- **Remove** deletes the cached lyrics for that file.
+- The cache is per user and is never uploaded or included in support bundles.
+
+## Match quality
+
+The lookup uses the file tags when present. For stem files such as
+`Karaoke.wav`, Ruse uses the parent folder name (`Artist - Title`) because the
+stem itself usually has no tags. If the filename/folder is not enough, the
+fallback search uses the title and artist text.
+
+LRCLIB matches duration within about two seconds. A different edit, live version
+or remaster can therefore return the wrong timing; use the offset or import a
+correct `.lrc`.
+
+## Licence and privacy
+
+Lyrics are copyrighted. Ruse only fetches them when the user asks, displays them
+locally and caches them for that user. The default provider is LRCLIB, a free
+community database. Do not redistribute fetched lyrics.
+
+Ruse identifies itself in HTTP requests and honours LRCLIB's rate limits and
+`Retry-After` responses. No API key is required.
+
+## Limitations
+
+- Line-level timing is supported first. Word-level timing from enhanced LRC or
+  LRCLIB's word-synced records is not shown yet.
+- Plain lyrics have no timing.
+- Automatic alignment of plain lyrics with the vocals stem (Whisper) is a
+  future experimental step.

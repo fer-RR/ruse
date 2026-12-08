@@ -686,6 +686,22 @@ internal sealed partial class WebShellController
         }
     
         run.Check("file player transport", fileTransportOk);
+
+        var lrcLines = LrcParser.Parse(
+            "[ar:Queen]\n[offset:100]\n[00:01.50]Hello\n[00:02.00][00:03.00]World\n", 50);
+        run.Check("lrc parser",
+            lrcLines.Count == 3 &&
+            lrcLines[0].StartMs == 1650 &&
+            lrcLines[1].StartMs == 2150 &&
+            lrcLines[1].EndMs == 3150 &&
+            lrcLines[2].Text == "World");
+
+        var stemMetadata = LyricsService.DescribeForTest(
+            Path.Combine(Path.GetTempPath(), "Queen - Bohemian Rhapsody", "Karaoke.wav"), 355);
+        run.Check("lyrics stem metadata",
+            stemMetadata.Artist == "Queen" &&
+            stemMetadata.Title == "Bohemian Rhapsody" &&
+            Math.Abs(stemMetadata.DurationSeconds - 355) < 0.01);
     
         var fileNoteSource = new SourceNode("File note test", SourceKind.File);
         fileNoteSource.SetFileNote(60, 72, 25);

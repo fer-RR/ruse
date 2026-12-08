@@ -39,6 +39,7 @@ internal static class RuseFolders
     public static string Exports => Path.Combine(UserRoot, "Exports");
     public static string Notes => Path.Combine(UserRoot, "Notes");
     public static string Support => Path.Combine(UserRoot, "Support");
+    public static string Lyrics => Path.Combine(UserRoot, "Lyrics");
 
     /// <summary>Old top-level folder used before the Ruse folder was grouped.</summary>
     public static string LegacySamples => Path.Combine(MyMusicOrDocuments(), "Ruse Samples");
@@ -48,7 +49,7 @@ internal static class RuseFolders
 
     public static void EnsureAll()
     {
-        foreach (string directory in new[] { UserRoot, Presets, Recordings, Samples, Stems, Voices, Exports, Notes, Support })
+        foreach (string directory in new[] { UserRoot, Presets, Recordings, Samples, Stems, Voices, Exports, Notes, Support, Lyrics })
         {
             try
             {

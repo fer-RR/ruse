@@ -395,6 +395,27 @@ export interface FirstRouteResult {
   severity?: 'warning' | 'info' | string;
 }
 
+export interface LyricsLine {
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+export interface LyricsState {
+  nodeId: string;
+  status: 'loading' | 'synced' | 'plain' | 'instrumental' | 'notfound' | 'error' | 'cleared';
+  title: string;
+  artist: string;
+  album: string;
+  provider?: string | null;
+  providerId?: number | null;
+  offsetMs: number;
+  instrumental: boolean;
+  plainLyrics?: string | null;
+  error?: string | null;
+  lines: LyricsLine[];
+}
+
 export interface NodeTelemetry {
   level: number;
   levelLeft?: number;

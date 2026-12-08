@@ -30,12 +30,13 @@ import type { ExplainerId } from './components/Explainers';
 import GraphCanvas from './components/GraphCanvas';
 import type { FrameHandle } from './components/FrameLayer';
 import MixerPanel from './components/MixerPanel';
+import LyricsPanel from './components/LyricsPanel';
 import TimelineBoundary from './components/TimelineBoundary';
 import { loadDiagnosticsLayout, saveDiagnosticsLayout } from './diagnostics';
 import type {
   CatalogItem, CatalogSnapshot, ChainEditorRequest, FileAnalysis, FirstRouteResult, FrameModel, GraphSnapshot, HistorySnapshot,
   LinkStateUpdate, MediaListModel, MixerInputStateUpdate, MixerStateUpdate, NodeStateUpdate, SettingsModel, StatusMessage,
-  TelemetrySnapshot,
+  TelemetrySnapshot, LyricsState,
 } from './types';
 import {
   isCatalogSnapshot,
@@ -165,6 +166,7 @@ export default function App() {
   }, [startup.visible]);
   const [alert, setAlert] = useState<StatusMessage | null>(null);
   const [toast, setToast] = useState<StatusMessage | null>(null);
+  const [lyrics, setLyrics] = useState<LyricsState | null>(null);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 4500);
@@ -942,6 +944,12 @@ export default function App() {
         setWelcomeFirstRun(false);
         setWelcomeOpen(true);
         break;
+      case 'lyrics-result': {
+        const next = payload as LyricsState | null;
+        if (!next || typeof next.nodeId !== 'string') break;
+        setLyrics(next.status === 'cleared' ? null : next);
+        break;
+      }
       case 'startup-progress': {
         const detail = payload as { progress?: number };
         const progress = Number.isFinite(detail.progress) ? Math.max(0.05, Math.min(1, detail.progress!)) : 0.1;
@@ -2074,6 +2082,20 @@ export default function App() {
         onCreateDesktopShortcut={() => send('create-desktop-shortcut')}
       /></Suspense>}
       {showAudioHelp && <DuplicateAudioDialog warning={primaryWarning} onClose={() => setShowAudioHelp(false)} />}
+      {lyrics && <LyricsPanel
+        state={lyrics}
+        onOffset={offsetMs => {
+          setLyrics({ ...lyrics, offsetMs });
+          send('lyrics-offset', { id: lyrics.nodeId, offsetMs });
+        }}
+        onRefresh={() => send('lyrics-find', { id: lyrics.nodeId, refresh: true })}
+        onImport={() => send('lyrics-import', { id: lyrics.nodeId })}
+        onClear={() => {
+          send('lyrics-clear', { id: lyrics.nodeId });
+          setLyrics(null);
+        }}
+        onClose={() => setLyrics(null)}
+      />}
     </div>
     {startup.visible && (
       <div className={`startup-overlay ${startup.slow ? 'startup-slow' : ''}`} role={startup.slow ? 'alert' : 'status'} aria-live={startup.slow ? 'assertive' : 'polite'}>

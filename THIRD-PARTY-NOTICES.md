@@ -59,6 +59,8 @@ the Ruse installer or portable ZIP.
   https://github.com/JamesNK/Newtonsoft.Json
 - **SharpCompress** — Copyright (c) Adam Hathcock.
   https://github.com/adamhathcock/sharpcompress
+- **TagLibSharp2** — Copyright (c) TagLibSharp2 contributors. MIT.
+  https://github.com/descriptor/TagLibSharp2
 - **OpenTK, OpenTK.Core, OpenTK.Mathematics, OpenTK.Audio.OpenAL** —
   Copyright (c) The Open Toolkit library authors.
   https://github.com/opentk/opentk

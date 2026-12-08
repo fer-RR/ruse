@@ -1517,4 +1517,10 @@ export const fr: Record<string, string> = {
   "Playback": "Lecture",
   "Autoplay file players": "Lire les fichiers automatiquement",
   "Start a file player automatically when it is connected or dropped into a running route. Turn off to keep it stopped until you press Play.": "D?marre automatiquement un lecteur de fichiers lorsqu'il est connect? ou d?pos? dans une route active. D?sactivez pour qu'il reste arr?t? jusqu'? Lecture.",
+  "Find lyrics": "Trouver les paroles",
+  "Lyrics": "Paroles",
+  "Looking for lyrics...": "Recherche des paroles...",
+  "No lyrics found.": "Aucune parole trouv?e.",
+  "Import lyrics": "Importer des paroles",
+  "Offset": "D?calage",
 };

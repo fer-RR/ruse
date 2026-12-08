@@ -1517,4 +1517,10 @@ export const ptBR: Record<string, string> = {
   "Playback": "Reprodu??o",
   "Autoplay file players": "Reproduzir arquivos automaticamente",
   "Start a file player automatically when it is connected or dropped into a running route. Turn off to keep it stopped until you press Play.": "Inicia um player de arquivo automaticamente quando ele ? conectado ou solto em uma rota ativa. Desligue para mant?-lo parado at? voc? pressionar Reproduzir.",
+  "Find lyrics": "Buscar letra",
+  "Lyrics": "Letra",
+  "Looking for lyrics...": "Buscando letra...",
+  "No lyrics found.": "Nenhuma letra encontrada.",
+  "Import lyrics": "Importar letra",
+  "Offset": "Deslocamento",
 };

@@ -564,6 +564,10 @@ internal sealed partial class WebShellController : IDisposable
             case "file-player-resume": ResumeFilePlayer(String(message, "id")); break;
             case "file-player-seek": SeekFilePlayer(String(message, "id"), Number(message, "seconds")); break;
             case "file-player-restart": RestartFilePlayer(String(message, "id")); break;
+            case "lyrics-find": FindLyrics(String(message, "id"), Bool(message, "refresh")); break;
+            case "lyrics-offset": SetLyricsOffset(String(message, "id"), (int)Number(message, "offsetMs")); break;
+            case "lyrics-import": ImportLyrics(String(message, "id")); break;
+            case "lyrics-clear": ClearLyrics(String(message, "id")); break;
             case "stem-download-model": DownloadStemModel(String(message, "id"), String(message, "model")); break;
             case "stem-download": DownloadStemModel("", String(message, "model")); break;
             case "stem-delete": DeleteStemModel(String(message, "model")); break;

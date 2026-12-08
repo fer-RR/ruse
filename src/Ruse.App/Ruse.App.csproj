@@ -37,6 +37,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <PackageReference Include="PiperSharp" Version="1.0.7" />
     <PackageReference Include="SharpCompress" Version="0.50.8" />
+    <PackageReference Include="TagLibSharp2" Version="0.6.0" />
     <PackageReference Include="Vosk" Version="0.3.38" />
     <PackageReference Include="Whisper.net" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
