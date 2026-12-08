@@ -112,8 +112,8 @@ function TtsControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
   const voices = node.ttsVoices ?? [];
   const supportedLanguages = node.ttsLanguages?.length ? new Set(node.ttsLanguages) : null;
   const languageOptions = [
-    ['en', 'English'], ['pt', 'PortuguÃªs (Brasil)'], ['es', 'EspaÃ±ol'], ['fr', 'FranÃ§ais'],
-    ['de', 'Deutsch'], ['it', 'Italiano'], ['ja', 'æ—¥æœ¬èªž'], ['ko', 'í•œêµ­ì–´'], ['zh', 'ç®€ä½“ä¸­æ–‡'],
+    ['en', 'English'], ['pt', 'Português (Brasil)'], ['es', 'Español'], ['fr', 'Français'],
+    ['de', 'Deutsch'], ['it', 'Italiano'], ['ja', '日本語'], ['ko', '한국어'], ['zh', '简体中文'],
   ] as const;
   const playing = node.ttsStatus === 'Generating' || node.ttsStatus === 'Speaking';
   const commitText = () => {
@@ -205,7 +205,7 @@ function TtsControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
         <div className="tts-row">
           <span>{t('Reference voice')}</span>
           <span className="tts-reference-name" title={node.ttsReferenceName ?? ''}>
-            {node.ttsReferenceName || (node.ttsReferencePath ? 'â€”' : t('Default'))}
+            {node.ttsReferenceName || (node.ttsReferencePath ? '—' : t('Default'))}
           </span>
           <button className="small-button" onClick={() => send('tts-reference', { id: node.id })}>{t('Choose WAV')}</button>
           {node.ttsReferencePath && (
@@ -254,7 +254,7 @@ function Vst3ControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
       </div>
       {(node.vst3Vendor || node.vst3Version) && (
         <div className="vst3-meta">
-          {node.vst3Vendor}{node.vst3Version ? ` Â· ${node.vst3Version}` : ''}
+          {node.vst3Vendor}{node.vst3Version ? ` · ${node.vst3Version}` : ''}
         </div>
       )}
       <div className="vst3-actions">
@@ -834,7 +834,7 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
       <header className="node-header">
         <span className="node-icon"><FlavorIcon flavor={data.flavor} /></span>
         <strong
-          title={invalid && data.invalidReason ? `${data.title} â€” ${data.invalidReason}` : data.title}
+          title={invalid && data.invalidReason ? `${data.title} — ${data.invalidReason}` : data.title}
           onDoubleClick={event => {
             event.stopPropagation();
             window.dispatchEvent(new CustomEvent('ruse-rename-node', { detail: { id: data.id, title: data.title, chain: data.flavor === 'chain' } }));

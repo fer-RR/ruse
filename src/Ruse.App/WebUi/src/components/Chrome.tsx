@@ -62,7 +62,7 @@ export function TitleBar({ version }: { version?: string }) {
       <span className="titlebar-caption">STEREO ROUTING UNIT</span>
       {recording.count > 0 && <span className="global-rec"><span className="status-dot" /> REC {formatSeconds(recording.seconds)}{recording.count > 1 ? ` ×${recording.count}` : ''}</span>}
       <div className="window-controls">
-        <WindowButton action="minimize" label={t('Minimize')}><Minus size={24} /></WindowButton>
+        <WindowButton action="minimize" label={t('Minimize')}><Minus /></WindowButton>
         <WindowButton action="maximize" label={t('Maximize or restore')}><Square size={12} /></WindowButton>
         <WindowButton action="close" label={t('Close')} danger><X size={15} /></WindowButton>
       </div>
@@ -119,22 +119,22 @@ export const Toolbar = memo(function Toolbar({ running, audioPlaying, micMuted, 
         <button className="toolbar-icon" disabled={!canUndo} title={withShortcut(canUndo ? t('Undo {label}', { label: t(undoLabel) }) : t('Nothing to undo'), 'undo')} aria-label={t('Undo')} onClick={onUndo}><Undo2 size={15} /></button>
         <button className="toolbar-icon" disabled={!canRedo} title={withShortcut(canRedo ? t('Redo {label}', { label: t(redoLabel) }) : t('Nothing to redo'), 'redo')} aria-label={t('Redo')} onClick={onRedo}><Redo2 size={15} /></button>
         <button className="toolbar-icon" title={withShortcut(t('Tidy up the graph'), 'tidy')} aria-label={t('Tidy up the graph')} onClick={onTidy}><LayoutGrid size={15} /></button>
-        <ToolButton icon={<SlidersHorizontal size={24} />} title={withShortcut(mixerOpen ? t('Hide mixer') : t('Show mixer'), 'mixer')} onClick={onMixer} active={mixerOpen} accent>{t('Mixer')}</ToolButton>
-        <ToolButton icon={<Clock3 size={24} />} title={withShortcut(t('Timeline'), 'timeline')} onClick={onTimeline} active={timelineOpen} accent>{t('Timeline')}</ToolButton>
-        <ToolButton icon={<Stethoscope size={24} />} title={t('Check route')} onClick={onCheckRoute}>{t('Check route')}</ToolButton>
+        <ToolButton icon={<SlidersHorizontal />} title={withShortcut(mixerOpen ? t('Hide mixer') : t('Show mixer'), 'mixer')} onClick={onMixer} active={mixerOpen} accent>{t('Mixer')}</ToolButton>
+        <ToolButton icon={<Clock3 />} title={withShortcut(t('Timeline'), 'timeline')} onClick={onTimeline} active={timelineOpen} accent>{t('Timeline')}</ToolButton>
+        <ToolButton icon={<Stethoscope />} title={t('Check route')} onClick={onCheckRoute}>{t('Check route')}</ToolButton>
       </div>
       <span className="toolbar-separator" />
       <div className="toolbar-group" role="group" aria-label={t('Workspace actions')}>
-        <ToolButton icon={<RefreshCw size={24} />} title={withShortcut(t('Refresh applications and devices'), 'refresh')} onClick={onRefresh}>{t('Refresh')}</ToolButton>
-        <ToolButton icon={<Save size={24} />} title={t('Save routing preset (Ctrl S)')} onClick={onSave}>{t('Save')}</ToolButton>
-        <ToolButton icon={<FolderOpen size={24} />} title={t('Load routing preset (Ctrl O)')} onClick={onLoad}>{t('Load')}</ToolButton>
-        <ToolButton icon={<Trash2 size={24} />} title={t('Clear the graph')} onClick={onClear} danger>{t('Clear')}</ToolButton>
+        <ToolButton icon={<RefreshCw />} title={withShortcut(t('Refresh applications and devices'), 'refresh')} onClick={onRefresh}>{t('Refresh')}</ToolButton>
+        <ToolButton icon={<Save />} title={t('Save routing preset (Ctrl S)')} onClick={onSave}>{t('Save')}</ToolButton>
+        <ToolButton icon={<FolderOpen />} title={t('Load routing preset (Ctrl O)')} onClick={onLoad}>{t('Load')}</ToolButton>
+        <ToolButton icon={<Trash2 />} title={t('Clear the graph')} onClick={onClear} danger>{t('Clear')}</ToolButton>
       </div>
       <div className="toolbar-spacer" />
       <div className="toolbar-group" role="group" aria-label={t('Application actions')}>
-        <ToolButton icon={<MicOff size={24} />} title={withShortcut(micMuted ? t('Unmute every microphone input') : t('Mute every microphone input'), 'muteMics')} onClick={onMicMute} active={micMuted}>{micMuted ? t('Mics muted') : t('Mute mics')}</ToolButton>
-        <ToolButton icon={<Activity size={24} />} title={withShortcut(diagnosticsOpen ? t('Hide diagnostics') : t('Show live diagnostics'), 'diagnostics')} onClick={onDiagnostics} active={diagnosticsOpen} accent>{t('Diagnostics')}</ToolButton>
-        <ToolButton icon={<Settings size={24} />} title={withShortcut(t('Settings'), 'settings')} onClick={onSettings}>{t('Settings')}</ToolButton>
+        <ToolButton icon={<MicOff />} title={withShortcut(micMuted ? t('Unmute every microphone input') : t('Mute every microphone input'), 'muteMics')} onClick={onMicMute} active={micMuted}>{micMuted ? t('Mics muted') : t('Mute mics')}</ToolButton>
+        <ToolButton icon={<Activity />} title={withShortcut(diagnosticsOpen ? t('Hide diagnostics') : t('Show live diagnostics'), 'diagnostics')} onClick={onDiagnostics} active={diagnosticsOpen} accent>{t('Diagnostics')}</ToolButton>
+        <ToolButton icon={<Settings />} title={withShortcut(t('Settings'), 'settings')} onClick={onSettings}>{t('Settings')}</ToolButton>
       </div>
     </div>
   );

@@ -96,7 +96,7 @@ export default function OpusModelCatalog({ models, download }: {
         </div>
       </section>
       <div className="settings-actions">
-        <button className="tool-button" onClick={() => send('translator-open-folder')}><FolderOpen size={24} /> {t('Open translation models folder')}</button>
+        <button className="tool-button" onClick={() => send('translator-open-folder')}><FolderOpen /> {t('Open translation models folder')}</button>
       </div>
       <p className="settings-note">
         {t('OPUS-MT uses one small ONNX model per language pair. English pairs are listed first; other languages pivot through English. English to Japanese and Korean are not available in OPUS-MT, so use Qwen for those targets.')}

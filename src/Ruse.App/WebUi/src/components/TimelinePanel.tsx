@@ -1858,7 +1858,7 @@ function TimelinePanel({
             {
               id: 'add-track',
               label: t('Add track'),
-              icon: <Plus size={24} />,
+              icon: <Plus />,
               onClick: onAddTrack,
             },
             {

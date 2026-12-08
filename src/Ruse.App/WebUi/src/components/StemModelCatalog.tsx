@@ -119,7 +119,7 @@ export default function StemModelCatalog({
         </div>
       </section>
       <div className="settings-actions">
-        <button className="tool-button" onClick={() => send('stem-open-folder')}><FolderOpen size={24} /> {t('Open stems folder')}</button>
+        <button className="tool-button" onClick={() => send('stem-open-folder')}><FolderOpen /> {t('Open stems folder')}</button>
       </div>
       <p className="settings-note">
         {t('Stem model weights are a research-use download and are not bundled with Ruse.')}

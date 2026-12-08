@@ -13,7 +13,8 @@ import { chainLayout, nearestFreePosition } from './layout';
 import { handleGraphDrop } from './graphDrop';
 import { catalogKey } from './library';
 import {
-  SHORTCUTS, hasOpenDialog, hasOpenMenu, isSpaceOwnedByControl, shouldIgnoreShortcut,
+  SHORTCUTS, hasOpenDialog, hasOpenMenu, isInteractiveTarget,
+  isSpaceOwnedByControl, isTimelineTransportTarget, shouldIgnoreShortcut,
 } from './shortcuts';
 import { ensureThemeStyles } from './themeStyles';
 import { getNodeTelemetry, publishTelemetry, setNodeTitles, useUiTelemetry } from './telemetry';
@@ -1238,7 +1239,8 @@ export default function App() {
       if ((event.key === ' ' || event.code === 'Space') &&
           !hasOpenMenu() &&
           !event.ctrlKey && !event.metaKey && !event.altKey &&
-          !isSpaceOwnedByControl(target)) {
+          !isSpaceOwnedByControl(target) &&
+          (!isInteractiveTarget(target) || isTimelineTransportTarget(target))) {
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat) return;
@@ -1661,14 +1663,14 @@ export default function App() {
           <span className="routing-warning-copy">{primaryWarning.message}</span>
           {(graph.warnings?.length ?? 0) > 1 && <span className="routing-warning-count">+{(graph.warnings?.length ?? 1) - 1}</span>}
           <button className="routing-warning-action" onClick={() => setShowAudioHelp(true) }>{t('How to fix')}</button>
-          <button className="routing-warning-dismiss" title={t('Dismiss warning')} aria-label={t('Dismiss warning')} onClick={() => setDismissedWarning(warningSignature)}><X size={24} /></button>
+          <button className="routing-warning-dismiss" title={t('Dismiss warning')} aria-label={t('Dismiss warning')} onClick={() => setDismissedWarning(warningSignature)}><X /></button>
         </div>
       )}
       <div ref={workspaceRef} className={`workspace ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${mixerOpen ? 'mixer-open' : ''}`}>
         {sidebarCollapsed ? (
           <aside className="sidebar-rail" aria-label={t('Library')} title={t('Show library')} onClick={() => setSidebarCollapsed(false)}>
             <button className="sidebar-rail-button" title={t('Show library')} aria-label={t('Show library')} onClick={(event) => { event.stopPropagation(); setSidebarCollapsed(false); }}>
-              <ChevronRight size={24} />
+              <ChevronRight />
             </button>
             <span className="sidebar-rail-label">{t('Library')}</span>
           </aside>
@@ -1693,7 +1695,7 @@ export default function App() {
             <div className="sidebar-edge">
               <div className="sidebar-resizer" role="separator" aria-label={t('Resize library')} title={t('Drag to resize · double-click to hide')} onDoubleClick={() => setSidebarCollapsed(true)} onPointerDown={startSidebarResize} />
               <button className="sidebar-collapse-tab" title={t('Hide library')} aria-label={t('Hide library')} onClick={() => setSidebarCollapsed(true)} onPointerDown={event => event.stopPropagation()}>
-                <ChevronLeft size={24} />
+                <ChevronLeft />
               </button>
             </div>
           </>
@@ -1968,23 +1970,23 @@ export default function App() {
       {canvasMenu && <div className="context-layer" onPointerDown={event => { if (event.target === event.currentTarget) setCanvasMenu(null); } }>
         <div className="context-menu" role="menu" aria-label={t('Canvas')} onKeyDown={onContextMenuKeyDown} style={{ left: menuLeft, top: menuTop } }>
           {canvasMenu.kind === 'node' && menuNode && <>
-            <button role="menuitem" tabIndex={-1} onClick={() => { setRenamePrompt({ id: menuNode.id, title: menuNode.title }); setCanvasMenu(null); } }><Pencil size={24} /> <span className="menu-label">{t('Rename')}</span></button>
-            <button role="menuitem" tabIndex={-1} onClick={() => { send('duplicate', { id: menuNode.id }); setCanvasMenu(null); } }><Copy size={24} /> <span className="menu-label">{t('Duplicate')}</span> <kbd>{SHORTCUTS.duplicate}</kbd></button>
-            {menuNode.isVst3 && !menuNode.isVst3Instrument && <button role="menuitem" tabIndex={-1} onClick={() => { send('vst3-use-as-instrument', { id: menuNode.id }); setCanvasMenu(null); } }><AudioLines size={24} /> <span className="menu-label">{t('Use as instrument')}</span></button>}
-            {menuNode.isVst3Instrument && <button role="menuitem" tabIndex={-1} onClick={() => { send('timeline-add-midi-clip', { id: menuNode.id }); setCanvasMenu(null); } }><Plus size={24} /> <span className="menu-label">{t('New MIDI clip')}</span></button>}
-            {menuNode.faulted && <button role="menuitem" tabIndex={-1} onClick={() => { send('retry-effects', { id: menuNode.id }); setCanvasMenu(null); } }><RefreshCw size={24} /> <span className="menu-label">{t('Retry effects')}</span></button>}
-            {menuNode.canFreezeEffects && <button role="menuitem" tabIndex={-1} onClick={() => { send('freeze-effects', { id: menuNode.id }); setCanvasMenu(null); } }><Snowflake size={24} /> <span className="menu-label">{t('Freeze effects')}</span></button>}
-            <button role="menuitem" tabIndex={-1} onClick={() => { send('mute', { id: menuNode.id, value: !menuNode.muted }); setCanvasMenu(null); } }>{menuNode.muted ? <Volume2 size={24} /> : <VolumeX size={24} />} <span className="menu-label">{menuNode.muted ? t('Unmute node') : t('Mute node')}</span> <kbd>{SHORTCUTS.muteSelected}</kbd></button>
-            {menuNode.isDbMeter && <button role="menuitem" tabIndex={-1} onClick={() => { send('db-meter-orientation', { id: menuNode.id, vertical: !menuDbVertical }); setCanvasMenu(null); } }><ArrowUpDown size={24} /> <span className="menu-label">{menuDbVertical ? t('Make horizontal') : t('Make vertical')}</span></button>}
-            <button role="menuitem" tabIndex={-1} onClick={() => { send('disconnect-node', { id: menuNode.id }); setCanvasMenu(null); } }><Unplug size={24} /> <span className="menu-label">{t('Disconnect routes')}</span></button>
+            <button role="menuitem" tabIndex={-1} onClick={() => { setRenamePrompt({ id: menuNode.id, title: menuNode.title }); setCanvasMenu(null); } }><Pencil /> <span className="menu-label">{t('Rename')}</span></button>
+            <button role="menuitem" tabIndex={-1} onClick={() => { send('duplicate', { id: menuNode.id }); setCanvasMenu(null); } }><Copy /> <span className="menu-label">{t('Duplicate')}</span> <kbd>{SHORTCUTS.duplicate}</kbd></button>
+            {menuNode.isVst3 && !menuNode.isVst3Instrument && <button role="menuitem" tabIndex={-1} onClick={() => { send('vst3-use-as-instrument', { id: menuNode.id }); setCanvasMenu(null); } }><AudioLines /> <span className="menu-label">{t('Use as instrument')}</span></button>}
+            {menuNode.isVst3Instrument && <button role="menuitem" tabIndex={-1} onClick={() => { send('timeline-add-midi-clip', { id: menuNode.id }); setCanvasMenu(null); } }><Plus /> <span className="menu-label">{t('New MIDI clip')}</span></button>}
+            {menuNode.faulted && <button role="menuitem" tabIndex={-1} onClick={() => { send('retry-effects', { id: menuNode.id }); setCanvasMenu(null); } }><RefreshCw /> <span className="menu-label">{t('Retry effects')}</span></button>}
+            {menuNode.canFreezeEffects && <button role="menuitem" tabIndex={-1} onClick={() => { send('freeze-effects', { id: menuNode.id }); setCanvasMenu(null); } }><Snowflake /> <span className="menu-label">{t('Freeze effects')}</span></button>}
+            <button role="menuitem" tabIndex={-1} onClick={() => { send('mute', { id: menuNode.id, value: !menuNode.muted }); setCanvasMenu(null); } }>{menuNode.muted ? <Volume2 /> : <VolumeX />} <span className="menu-label">{menuNode.muted ? t('Unmute node') : t('Mute node')}</span> <kbd>{SHORTCUTS.muteSelected}</kbd></button>
+            {menuNode.isDbMeter && <button role="menuitem" tabIndex={-1} onClick={() => { send('db-meter-orientation', { id: menuNode.id, vertical: !menuDbVertical }); setCanvasMenu(null); } }><ArrowUpDown /> <span className="menu-label">{menuDbVertical ? t('Make horizontal') : t('Make vertical')}</span></button>}
+            <button role="menuitem" tabIndex={-1} onClick={() => { send('disconnect-node', { id: menuNode.id }); setCanvasMenu(null); } }><Unplug /> <span className="menu-label">{t('Disconnect routes')}</span></button>
             <div className="menu-separator" role="separator" />
-            <button role="menuitem" tabIndex={-1} className="danger" onClick={async () => { const id = menuNode.id; setCanvasMenu(null); if (await confirmRecorderRemoval([id])) send('remove', { id }); } }><Trash2 size={24} /> <span className="menu-label">{t('Remove node')}</span> <kbd>{SHORTCUTS.remove}</kbd></button>
+            <button role="menuitem" tabIndex={-1} className="danger" onClick={async () => { const id = menuNode.id; setCanvasMenu(null); if (await confirmRecorderRemoval([id])) send('remove', { id }); } }><Trash2 /> <span className="menu-label">{t('Remove node')}</span> <kbd>{SHORTCUTS.remove}</kbd></button>
           </>}
           {canvasMenu.kind === 'edge' && menuLink && <>
             {menuLink.kind === 'direct' && <>
-              <button role="menuitem" tabIndex={-1} aria-pressed={menuLink.native === true} title={menuLink.nativeBlockedReason || undefined} onClick={() => { send('link-native', { id: menuLink.id, value: menuLink.native !== true }); setCanvasMenu(null); } }><Zap size={24} /> <span className="menu-label">{t('Native passthrough (this cable)')}{menuLink.native === true ? ' ✓' : ''}</span></button>
-              {menuLink.nativeFallback && <button role="menuitem" tabIndex={-1} onClick={() => { send('link-native-cancel-restore', { id: menuLink.id }); setCanvasMenu(null); } }><Zap size={24} /> <span className="menu-label">{t('Cancel native restore')}</span></button>}
-              <button role="menuitem" tabIndex={-1} onClick={() => { openExplainer('native'); setCanvasMenu(null); } }><Info size={24} /> <span className="menu-label">{t('About native passthrough')}</span></button>
+              <button role="menuitem" tabIndex={-1} aria-pressed={menuLink.native === true} title={menuLink.nativeBlockedReason || undefined} onClick={() => { send('link-native', { id: menuLink.id, value: menuLink.native !== true }); setCanvasMenu(null); } }><Zap /> <span className="menu-label">{t('Native passthrough (this cable)')}{menuLink.native === true ? ' ✓' : ''}</span></button>
+              {menuLink.nativeFallback && <button role="menuitem" tabIndex={-1} onClick={() => { send('link-native-cancel-restore', { id: menuLink.id }); setCanvasMenu(null); } }><Zap /> <span className="menu-label">{t('Cancel native restore')}</span></button>}
+              <button role="menuitem" tabIndex={-1} onClick={() => { openExplainer('native'); setCanvasMenu(null); } }><Info /> <span className="menu-label">{t('About native passthrough')}</span></button>
             </>}
             {menuLink.kind === 'sidechain' && <>
               <div className="context-control">
@@ -1999,20 +2001,20 @@ export default function App() {
                 />
                 <span>{Math.round((menuLink.gain ?? 1) * 100)}%</span>
               </div>
-              <button role="menuitem" tabIndex={-1} aria-pressed={menuLink.inverted === true} onClick={() => send('link-polarity', { id: menuLink.id, value: menuLink.inverted !== true })}><RefreshCw size={24} /> <span className="menu-label">{t('Invert key')}{menuLink.inverted === true ? ' ✓' : ''}</span></button>
-              <button role="menuitem" tabIndex={-1} aria-pressed={menuLink.enabled === false} onClick={() => send('link-enabled', { id: menuLink.id, value: menuLink.enabled === false })}><VolumeX size={24} /> <span className="menu-label">{menuLink.enabled === false ? t('Unmute key') : t('Mute key')}</span></button>
+              <button role="menuitem" tabIndex={-1} aria-pressed={menuLink.inverted === true} onClick={() => send('link-polarity', { id: menuLink.id, value: menuLink.inverted !== true })}><RefreshCw /> <span className="menu-label">{t('Invert key')}{menuLink.inverted === true ? ' ✓' : ''}</span></button>
+              <button role="menuitem" tabIndex={-1} aria-pressed={menuLink.enabled === false} onClick={() => send('link-enabled', { id: menuLink.id, value: menuLink.enabled === false })}><VolumeX /> <span className="menu-label">{menuLink.enabled === false ? t('Unmute key') : t('Mute key')}</span></button>
             </>}
-            <button role="menuitem" tabIndex={-1} className="danger" onClick={() => { send('disconnect', { id: menuLink.id }); setCanvasMenu(null); } }><Unplug size={24} /> <span className="menu-label">{t('Disconnect cable')}</span></button>
+            <button role="menuitem" tabIndex={-1} className="danger" onClick={() => { send('disconnect', { id: menuLink.id }); setCanvasMenu(null); } }><Unplug /> <span className="menu-label">{t('Disconnect cable')}</span></button>
           </>}
           {canvasMenu.kind === 'pane' && <>
             <button role="menuitem" tabIndex={-1} onClick={() => {
               if (canvasMenu.flowX != null && canvasMenu.flowY != null) sendAdd(systemItem, findFreeSpot({ x: canvasMenu.flowX, y: canvasMenu.flowY }));
               setCanvasMenu(null);
-            } }><Plus size={24} /> <span className="menu-label">{t('Add system audio')}</span></button>
-            <button role="menuitem" tabIndex={-1} onClick={() => { fitGraph(); setCanvasMenu(null); } }><Maximize2 size={24} /> <span className="menu-label">{t('Fit graph')}</span> <kbd>{SHORTCUTS.fit}</kbd></button>
-            <button role="menuitem" tabIndex={-1} onClick={tidyGraph }><LayoutGrid size={24} /> <span className="menu-label">{t('Tidy up')}</span> <kbd>{SHORTCUTS.tidy}</kbd></button>
+            } }><Plus /> <span className="menu-label">{t('Add system audio')}</span></button>
+            <button role="menuitem" tabIndex={-1} onClick={() => { fitGraph(); setCanvasMenu(null); } }><Maximize2 /> <span className="menu-label">{t('Fit graph')}</span> <kbd>{SHORTCUTS.fit}</kbd></button>
+            <button role="menuitem" tabIndex={-1} onClick={tidyGraph }><LayoutGrid /> <span className="menu-label">{t('Tidy up')}</span> <kbd>{SHORTCUTS.tidy}</kbd></button>
             <div className="menu-separator" role="separator" />
-            <button role="menuitem" tabIndex={-1} className="danger" onClick={() => { setCanvasMenu(null); void requestClear(); } }><Trash2 size={24} /> <span className="menu-label">{t('Clear graph')}</span></button>
+            <button role="menuitem" tabIndex={-1} className="danger" onClick={() => { setCanvasMenu(null); void requestClear(); } }><Trash2 /> <span className="menu-label">{t('Clear graph')}</span></button>
           </>}
         </div>
       </div>}

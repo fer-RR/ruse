@@ -86,7 +86,7 @@ function VolumeControlImpl({ node }: { node: RuseFlowNode['data'] }) {
         aria-label={muted ? t('Unmute node') : t('Mute node')}
         onClick={() => send('mute', { id, value: !muted })}
       >
-        {muted ? <VolumeX size={24} /> : <Volume2 size={24} />}
+        {muted ? <VolumeX /> : <Volume2 />}
       </button>
       {midiButton('mute', node.midiMuteBinding, node.midiMuteLearning, t('Mute node'))}
     </div>
@@ -301,7 +301,7 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
             onChange={event => commitNote(rootNote, targetNote, Number(event.target.value))}
             aria-label={t('Fine tune')}
           />
-          <span>{pitchCents > 0 ? '+' : ''}{pitchCents}Â¢</span>
+          <span>{pitchCents > 0 ? '+' : ''}{pitchCents}¢</span>
         </label>
         <span className="file-player-transpose" title={t('Transpose')}>
           {transpose > 0.001 ? '+' : ''}{transpose.toFixed(2)} st
@@ -328,13 +328,13 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
             <p className="file-analysis-error">{node.fileAnalysisError}</p>
           ) : analysis ? (
             <div className="file-analysis-grid">
-              <div><span>{t('Format')}</span><b>{analysis.extension || 'â€”'} Â· {analysis.encoding}</b></div>
+              <div><span>{t('Format')}</span><b>{analysis.extension || '—'} · {analysis.encoding}</b></div>
               <div><span>{t('Duration')}</span><b>{formatTime(analysis.durationSeconds)}</b></div>
               <div><span>{t('Size')}</span><b>{formatBytes(analysis.fileSizeBytes)}</b></div>
-              <div><span>{t('Bitrate')}</span><b>{analysis.bitrateKbps > 0 ? `${analysis.bitrateKbps} kbps` : 'â€”'}</b></div>
+              <div><span>{t('Bitrate')}</span><b>{analysis.bitrateKbps > 0 ? `${analysis.bitrateKbps} kbps` : '—'}</b></div>
               <div><span>{t('Sample rate')}</span><b>{analysis.sampleRate} Hz</b></div>
               <div><span>{t('Channels')}</span><b>{analysis.channels}</b></div>
-              <div><span>{t('Bits')}</span><b>{analysis.bitsPerSample || 'â€”'}</b></div>
+              <div><span>{t('Bits')}</span><b>{analysis.bitsPerSample || '—'}</b></div>
               <div><span>{t('Frames')}</span><b>{analysis.frameCount.toLocaleString()}</b></div>
               <div><span>{t('Peak')}</span><b>{formatDb(analysis.peakDb)}</b></div>
               <div><span>{t('True peak')}</span><b>{formatDb(analysis.truePeakDb)}</b></div>
@@ -391,7 +391,7 @@ function NetworkAddress({ node }: { node: RuseFlowNode['data'] }) {
 
   return (
     <div className="network-ip">
-      <span>{t('Your LAN IP')}: {ip || 'â€”'}</span>
+      <span>{t('Your LAN IP')}: {ip || '—'}</span>
       <button className="icon-button compact" title={copied ? t('Copied') : t('Copy')} aria-label={copied ? t('Copied') : t('Copy')} onClick={copy}>
         {copied ? <Check size={12} /> : <Copy size={12} />}
       </button>
@@ -421,7 +421,7 @@ function NetworkInputControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
         ? <div className="network-status">{t('Disconnected')}</div>
         : node.networkError
         ? <div className="network-error">{node.networkError}</div>
-        : <div className="network-status">{t('Listening on UDP')} {node.networkPort ?? 7890} Â· {Math.round(node.networkBufferedMs ?? 0)} ms</div>}
+        : <div className="network-status">{t('Listening on UDP')} {node.networkPort ?? 7890} · {Math.round(node.networkBufferedMs ?? 0)} ms</div>}
       <NetworkAddress node={node} />
       <div className="network-actions">
         <button className="small-button" onClick={() => send('mute', { id: node.id, value: !node.muted })}>{node.muted ? t('Connect') : t('Disconnect')}</button>
@@ -616,12 +616,12 @@ function NetworkLinkControls({ node }: { node: RuseFlowNode['data'] }) {
           ? <div className="network-note">{t('Disconnected')}</div>
           : node.networkError
             ? <div className="network-note error">{node.networkError}</div>
-            : <div className="network-note"><span className="network-note-dot" />{t('Voice in/out on UDP')} {voicePort} Â· {Math.round(node.networkBufferedMs ?? 0)} ms</div>}
+            : <div className="network-note"><span className="network-note-dot" />{t('Voice in/out on UDP')} {voicePort} · {Math.round(node.networkBufferedMs ?? 0)} ms</div>}
 
         {!node.muted && telemetry && ((telemetry.networkLostPackets ?? 0) > 0 ||
           (telemetry.networkStreamResets ?? 0) > 0) && (
           <div className="network-note error">
-            {t('Packets lost')} {telemetry.networkLostPackets ?? 0} Â· {t('Stream resets')} {telemetry.networkStreamResets ?? 0}
+            {t('Packets lost')} {telemetry.networkLostPackets ?? 0} · {t('Stream resets')} {telemetry.networkStreamResets ?? 0}
           </div>
         )}
 

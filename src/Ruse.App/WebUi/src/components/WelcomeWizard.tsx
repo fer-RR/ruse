@@ -35,7 +35,7 @@ export default function WelcomeWizard({ settings, firstRun, onChange, onClose, o
               ? <>
                   {firstRun && <button className="primary-button" onClick={onOpenFirstRoute}>{t('Set up my first route')}</button>}
                   <button className="tool-button" onClick={onClose}>{t('Explore on my own')}</button>
-                  <button className="tool-button" onClick={onCreateDesktopShortcut}><MonitorDown size={24} /> {t('Add desktop shortcut')}</button>
+                  <button className="tool-button" onClick={onCreateDesktopShortcut}><MonitorDown /> {t('Add desktop shortcut')}</button>
                 </>
               : <button className="tool-button" onClick={() => setStep((step - 1) as 0 | 1)}>{t('Back')}</button>}
           </div>

@@ -420,7 +420,7 @@ function MixerStrip({ node, outputs, links, inserts, vertical, groupColors, grou
           aria-label={node.muted ? t('Unmute') : t('Mute')}
           onClick={() => send('mute', { id: node.id, value: !node.muted })}
         >
-          {node.muted ? <VolumeX size={24} /> : <Volume2 size={24} />}
+          {node.muted ? <VolumeX /> : <Volume2 />}
         </button>
       </div>
       <MeterBars left={dbLeft} right={dbRight} vertical={vertical} clipping={!!telemetry?.clipping} />
@@ -539,7 +539,7 @@ function MasterStrip({ outputs, vertical }: { outputs: NodeModel[]; vertical: bo
           aria-label={ui.masterMuted ? t('Unmute all outputs') : t('Mute all outputs')}
           onClick={() => send('master-mute', { value: !ui.masterMuted })}
         >
-          {ui.masterMuted ? <VolumeX size={24} /> : <Volume2 size={24} />}
+          {ui.masterMuted ? <VolumeX /> : <Volume2 />}
         </button>
       </div>
       <MasterMeter outputIds={outputs.map(output => output.id)} vertical={vertical} />
@@ -740,7 +740,7 @@ function MixerPanel({ sources, outputs, modifiers, links, onClose, onExplain, on
     <aside className={`mixer-panel ${vertical ? 'vertical' : ''}`} aria-label={t('Mixer')}>
       <div className="mixer-resizer" role="separator" aria-label={t('Resize mixer')} onPointerDown={onResizeStart} />
       <div className="mixer-head">
-        <span className="mixer-title"><SlidersHorizontal size={24} /><span className="eyebrow">{t('Mixer')}</span></span>
+        <span className="mixer-title"><SlidersHorizontal /><span className="eyebrow">{t('Mixer')}</span></span>
         <button
             className="icon-button compact"
             title={`${t('Help')}: ${t('Mixer')}`}
@@ -754,10 +754,10 @@ function MixerPanel({ sources, outputs, modifiers, links, onClose, onExplain, on
             aria-label={vertical ? t('Make horizontal') : t('Make vertical')}
             onClick={() => setVertical(value => !value)}
           >
-            <ArrowUpDown size={24} />
+            <ArrowUpDown />
           </button>
           <button className="icon-button compact" title={t('Hide mixer')} aria-label={t('Hide mixer')} onClick={onClose}>
-            <X size={24} />
+            <X />
           </button>
         </div>
         <div className="mixer-scroll">

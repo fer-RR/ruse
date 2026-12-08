@@ -115,6 +115,10 @@ public sealed partial class OutputNode : IDisposable
         _endpointUnderrunBurst = 0;
         _latencyDowngrades = 0;
         _latencyPenaltyMs = 0;
+        ElasticTargetFrames = 0;
+        ElasticVersion = -1;
+        ElasticUnderrunMark = 0;
+        ElasticLastAdjust = 0;
         ClearEngineAudio();
         if (_testSink == null)
         {

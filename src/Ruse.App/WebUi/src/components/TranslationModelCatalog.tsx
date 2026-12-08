@@ -112,7 +112,7 @@ export default function TranslationModelCatalog({ models, selectedModel, downloa
         </div>
       </section>
       <div className="settings-actions">
-        <button className="tool-button" onClick={() => send('translator-open-folder')}><FolderOpen size={24} /> {t('Open translation models folder')}</button>
+        <button className="tool-button" onClick={() => send('translator-open-folder')}><FolderOpen /> {t('Open translation models folder')}</button>
       </div>
       <p className="settings-note">{t('Translation models download once and then work offline. Whisper translates into English on its own; other target languages use one of these local models. Balanced is recommended for most PCs.')}</p>
     </div>

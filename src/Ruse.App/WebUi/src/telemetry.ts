@@ -143,6 +143,8 @@ function sameDiagnostics(a?: DiagnosticInfo | null, b?: DiagnosticInfo | null): 
     a.outputBufferedMs === b.outputBufferedMs &&
     a.endpointLatencyMs === b.endpointLatencyMs &&
     a.engineQueueMs === b.engineQueueMs &&
+    a.asioBufferFrames === b.asioBufferFrames &&
+    a.asioBufferMs === b.asioBufferMs &&
     a.chainLatencyMs === b.chainLatencyMs &&
     a.shortReadFrames === b.shortReadFrames &&
     a.outputUnderruns === b.outputUnderruns &&
