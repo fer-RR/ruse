@@ -40,9 +40,7 @@ jobs:
       - name: Web UI tests
         shell: cmd
         working-directory: src\Ruse.App\WebUi
-        run: |
-          npm ci
-          npm test
+        run: npm test
 
       - name: Full regression
         shell: pwsh

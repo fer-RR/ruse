@@ -22,6 +22,18 @@ Keep this short. Nothing is started unless noted.
   TypeScript 5.7→7, React Flow 12→13 and lucide-react 0.468→1.88.
 - [x] Replace the TypeScript compiler API in `check-locales.mjs` with
   `oxc-parser`; TypeScript 7 no longer ships the old AST API.
+- [x] Move chunking to `build.rolldownOptions` +
+  `output.codeSplitting.groups`; `manualChunks` is deprecated.
+- [x] Use React Flow changeset helpers in `GraphCanvas`
+  (`getByType`, `add`, `remove`) instead of rebuilding change arrays.
+- [x] Adopt `LucideProvider` defaults and remove 93 repeated `size={14}`
+  icon props.
+- [x] Run `tsc --checkers 4` in the build and add a Web UI PR workflow
+  (typecheck, locales, build, Vitest).
+- [x] Pilot `experimental.bundledDev` (opt-in with `RUSE_BUNDLED_DEV=1`):
+  dev ready 215→181 ms, cold load 613→187 ms, edit + reload 381→165 ms,
+  requests 100→8, blocking long tasks 383→169 ms. Keep opt-in until the
+  feature leaves experimental.
 - [ ] Split the remaining `App.tsx` shell and `TimelinePanel.tsx`. Both are
   now mostly orchestration over already-extracted components and hooks.
 - [ ] `OutputNode.Stop` still joins its pump for up to 5 s on the caller

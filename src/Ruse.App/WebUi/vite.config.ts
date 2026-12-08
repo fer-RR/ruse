@@ -7,20 +7,21 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) {
-            return;
-          }
-          if (id.includes('@xyflow')) return 'flow';
-          if (id.includes('@dnd-kit')) return 'dnd';
-          if (id.includes('lucide-react')) return 'icons';
-          if (id.includes('/react/') || id.includes('react-dom') || id.includes('scheduler')) {
-            return 'react';
-          }
+        codeSplitting: {
+          groups: [
+            { name: 'flow', test: /node_modules[\\/]@xyflow[\\/]/ },
+            { name: 'dnd', test: /node_modules[\\/]@dnd-kit[\\/]/ },
+            { name: 'icons', test: /node_modules[\\/]lucide-react[\\/]/ },
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+          ],
         },
       },
     },
+  },
+  experimental: {
+    // Opt-in; see docs/BACKLOG.md for the pilot measurements.
+    bundledDev: process.env.RUSE_BUNDLED_DEV === '1',
   },
 });
