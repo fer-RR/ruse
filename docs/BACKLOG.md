@@ -13,6 +13,11 @@ Keep this short. Nothing is started unless noted.
 - [x] Decision (2026-12-08): keep LAN chat on the trusted-LAN model; defer
   Authenticode verification until signed release artifacts and a pinned
   publisher identity exist.
+- [x] Phase 1 audio/DSP stability: deferred parameter application, non-finite
+  fault containment, runtime latency recompiles, block-size fixes, direct/ASIO
+  teardown, source-clock caching, MIDI output/queue and recording-anchor fixes.
+  Remaining: live MIDI sub-block scheduling and dedicated elastic/ASIO
+  regressions. Details in the review report's Phase 1 status.
 
 ## Maintenance refactor — 2026-12-07
 

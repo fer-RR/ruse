@@ -478,6 +478,48 @@ Debug/Release builds (0 warnings/errors), 20/20 regression.
 Validation: Debug/Release 0 warnings/errors, 111/111 frontend tests, web build,
 20/20 regression, and isolated OB-Xd VST3 load/state round-trip.
 
+## Phase 1 status — implemented 2026-12-08
+
+- Effect parameter writes from the UI, control API, MIDI learn and timeline
+  automation are queued while the renderer is live and applied by the render
+  thread at the next block boundary (`AudioParameter.Request`,
+  `RealtimeParameters`). This keeps NAudio/native/EQ setters off the audio
+  thread without changing callers that edit an idle graph.
+- Non-finite recursive state is flushed to zero (`DenormalMath`) and a failing
+  effect is bypassed and reset for 64 blocks, then retried, instead of
+  disabling the whole modifier chain. The block is restored to its state before
+  the failing effect.
+- A runtime `LatencySamples` change requests a background graph rebuild so PDC
+  is recomputed instead of staying stale. The current snapshot keeps playing
+  until the replacement is ready.
+- Oversized blocks are split instead of allocated or truncated in
+  `ParallelChainProcessor`, `StretchPitchProcessor` and the parallel send path.
+- Direct-mode teardown stops the WASAPI callback before clearing its buffers;
+  ASIO pre-sizes direct scratch before the callback and rejects a driver rate
+  other than 48 kHz at start and after a reset.
+- Source-clock refresh is dirty-driven, reuses its dictionaries/lists and a
+  single reachability set, and only reruns when routing or clock readiness
+  changes.
+- Sidechain release now applies a block-rate coefficient instead of once per
+  block with a per-sample value.
+- MIDI output uses separate urgent/normal queues (note-offs cannot be dropped
+  behind note-ons), sends outside the output lock, and waits on both queues at
+  once. VST3 shared audio carries request sequence ids; VST3 unload runs off the
+  UI thread.
+- MIDI recording re-anchors its wall-clock mapping when the playhead jumps, so
+  a seek or loop does not shift later notes.
+- New regressions: deferred parameter application, non-finite flush, parallel
+  chunking, and subscription reset replacing the ring.
+
+Remaining for Phase 1: live MIDI is still quantized to the earliest graph
+block (a true sub-block scheduler needs a shared playback-time anchor);
+dedicated elastic growth/decay, endpoint-escalation, ASIO scratch and native
+underrun regressions are not yet added. Hardware soak and a third-party VST3
+matrix remain unavailable.
+
+Validation: 66/66 DSP checks, 111/111 frontend tests, web build, 20/20
+regression, and Debug/Release builds with analyzers at 0 warnings/errors.
+
 ## Implementation plan
 
 ### Phase 0 — release blockers (3–5 days)
