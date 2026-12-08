@@ -157,11 +157,23 @@ public sealed partial class SourceNode : IDisposable
         Faulted?.Invoke(this, reason);
     }
 
-    private void ApplyCaptureBufferPolicy(double packetMs)
+    internal void ApplyCaptureBufferPolicy(double packetMs)
     {
         if (AudioEngineConfig.ManualCaptureBuffer)
         {
-            CaptureBufferMs = Math.Clamp(AudioEngineConfig.CaptureBufferMs, 5, 60);
+            // A target below one capture packet makes the consumer drain the
+            // ring before the next packet arrives, which produces a fade-out
+            // and fade-in on every packet. Keep one graph block plus 50% packet
+            // headroom, even when the user asked for 5 ms.
+            double floor = CaptureFloorMs(packetMs);
+            double configured = AudioEngineConfig.CaptureBufferMs;
+            CaptureBufferMs = Math.Clamp(Math.Max(configured, floor), 5, 60);
+            if (CaptureBufferMs > configured)
+            {
+                Ruse.App.Diagnostics.AppLog.Info(
+                    $"Capture buffer for '{Title}' raised from {configured:0.#} ms to " +
+                    $"{CaptureBufferMs:0.#} ms to cover one {packetMs:0.#} ms packet.");
+            }
             return;
         }
 
@@ -169,7 +181,19 @@ public sealed partial class SourceNode : IDisposable
         // one for scheduling jitter. A low-latency endpoint with a smaller
         // granted period gets a smaller target, but never below 10 ms.
         double target = Math.Ceiling(Math.Max(3.0, packetMs) * 2.0);
-        CaptureBufferMs = Math.Clamp(target, 10.0, 40.0);
+        CaptureBufferMs = Math.Clamp(
+            Math.Max(target, CaptureFloorMs(packetMs)), 10.0, 60.0);
+    }
+
+    internal static double CaptureFloorMs(double packetMs)
+    {
+        double packet = Math.Max(3.0, packetMs);
+        double blockMs = AudioEngineConfig.BlockFrames * 1000.0 /
+            Math.Max(1, AudioEngineConfig.SampleRate);
+        // Cover one packet plus one graph block, and leave 50% headroom for
+        // packet scheduling jitter. This is the smallest target that does not
+        // intentionally starve the ring between packets.
+        return Math.Ceiling(Math.Max(packet * 1.5, packet + blockMs));
     }
 
     /// <summary>
@@ -181,7 +205,15 @@ public sealed partial class SourceNode : IDisposable
     {
         if (AudioEngineConfig.ManualCaptureBuffer)
         {
-            CaptureBufferMs = Math.Clamp(AudioEngineConfig.CaptureBufferMs, 2, 30);
+            double floor = CaptureFloorMs(packetMs);
+            double configured = AudioEngineConfig.CaptureBufferMs;
+            CaptureBufferMs = Math.Clamp(Math.Max(configured, floor), 2, 30);
+            if (CaptureBufferMs > configured)
+            {
+                Ruse.App.Diagnostics.AppLog.Info(
+                    $"ASIO capture buffer for '{Title}' raised from {configured:0.#} ms to " +
+                    $"{CaptureBufferMs:0.#} ms to cover one {packetMs:0.#} ms packet.");
+            }
             return;
         }
 
@@ -426,7 +458,6 @@ public sealed partial class SourceNode : IDisposable
 
     private void StartSystemLoopback()
     {
-        ApplyCaptureBufferPolicy(10.0);
         using var enumerator = new MMDeviceEnumerator();
         Exception? failure = null;
 
@@ -450,6 +481,7 @@ public sealed partial class SourceNode : IDisposable
                     .WithMmcssThreadPriority("Pro Audio")
                     .Build();
 
+                ApplyCaptureBufferPolicy(bufferMs);
                 _loopbackBuffer = new byte[Math.Max(16384, capture.WaveFormat.AverageBytesPerSecond / 5)];
                 SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate,
                     isFloat: IsFloatFormat(capture.WaveFormat),

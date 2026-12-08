@@ -254,6 +254,35 @@ public static partial class LatencySelfTest
         }
     }
 
+    public static bool TestCaptureBufferFloor()
+    {
+        // A manual target below the capture packet must be raised: otherwise
+        // the consumer drains the ring before the next packet and fades every
+        // packet boundary.
+        bool oldManual = AudioEngineConfig.ManualCaptureBuffer;
+        int oldBuffer = AudioEngineConfig.CaptureBufferMs;
+        try
+        {
+            AudioEngineConfig.ManualCaptureBuffer = true;
+            AudioEngineConfig.CaptureBufferMs = 5;
+            using var source = new SourceNode("capture floor", SourceKind.Application);
+            source.ApplyCaptureBufferPolicy(10.0);
+            double floor = SourceNode.CaptureFloorMs(10.0);
+            double blockMs = AudioEngineConfig.BlockFrames * 1000.0 /
+                AudioEngineConfig.SampleRate;
+            double expected = Math.Ceiling(Math.Max(15.0, 10.0 + blockMs));
+
+            return source.CaptureBufferMs >= expected &&
+                Math.Abs(floor - expected) < 0.01 &&
+                SourceNode.CaptureFloorMs(2.5) > 2.5;
+        }
+        finally
+        {
+            AudioEngineConfig.ManualCaptureBuffer = oldManual;
+            AudioEngineConfig.CaptureBufferMs = oldBuffer;
+        }
+    }
+
     public static bool TestRingFrameAlignment()
     {
         var ring = new FloatRingBuffer(1026, 2);
