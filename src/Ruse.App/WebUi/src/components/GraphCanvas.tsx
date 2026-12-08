@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background, BackgroundVariant, MiniMap, Panel, ReactFlow, ViewportPortal,
-  useNodesStore, useReactFlow, useViewportStore,
+  NodeChangeset, useNodesStore, useReactFlow, useViewportStore,
 } from '@xyflow/react';
-import type { Connection, Edge, EdgeChangeset, NodeChange, NodeChangeset } from '@xyflow/react';
+import type { Connection, Edge, EdgeChangeset } from '@xyflow/react';
 import { Maximize2, Minus, Plus, X } from 'lucide-react';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
@@ -112,7 +112,7 @@ export default function GraphCanvas({
   const graphSeen = useRef(false);
   const fitGraphRef = useRef(onFitGraph);
   fitGraphRef.current = onFitGraph;
-  const pendingNodeChanges = useRef<NodeChange<RuseFlowNode>[]>([]);
+  const pendingNodeChanges = useRef(new NodeChangeset<RuseFlowNode>());
   const pendingNodeFrame = useRef(0);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -123,38 +123,31 @@ export default function GraphCanvas({
       pendingNodeFrame.current = 0;
     }
 
-    if (pendingNodeChanges.current.length === 0) {
+    const changes = pendingNodeChanges.current;
+    if (changes.toArray().length === 0) {
       return;
     }
 
-    const changes = pendingNodeChanges.current;
-    pendingNodeChanges.current = [];
+    pendingNodeChanges.current = new NodeChangeset();
     updateGraphNodes(current => applyNodeChangesIfNeeded(changes, current));
   }, []);
 
   const onNodesChange = useCallback((changes: NodeChangeset<RuseFlowNode>) => {
-    const incoming = changes.toArray();
-    if (incoming.length === 0) {
+    const all = changes.toArray();
+    if (all.length === 0) {
       return;
     }
 
     // Position changes arrive on every pointermove. Coalesce them to one
     // animation frame; selection/dimension/remove changes still apply now.
-    let positionOnly = true;
-    for (const change of incoming) {
-      if (change.type !== 'position') {
-        positionOnly = false;
-        break;
-      }
-    }
-
+    const positionOnly = changes.getByType('position').length === all.length;
     if (!positionOnly) {
       flushPendingNodeChanges();
-      updateGraphNodes(current => applyNodeChangesIfNeeded(incoming, current));
+      updateGraphNodes(current => applyNodeChangesIfNeeded(changes, current));
       return;
     }
 
-    pendingNodeChanges.current.push(...incoming);
+    pendingNodeChanges.current.add(all);
     if (pendingNodeFrame.current) {
       return;
     }
@@ -162,8 +155,8 @@ export default function GraphCanvas({
     pendingNodeFrame.current = requestAnimationFrame(() => {
       pendingNodeFrame.current = 0;
       const queued = pendingNodeChanges.current;
-      pendingNodeChanges.current = [];
-      if (queued.length > 0) {
+      pendingNodeChanges.current = new NodeChangeset();
+      if (queued.toArray().length > 0) {
         updateGraphNodes(current => applyNodeChangesIfNeeded(queued, current));
       }
     });
@@ -357,24 +350,24 @@ export default function GraphCanvas({
   }, [graph.links, edgeNodeById, rejectedLinkId, settings.cablePhysics, selectedEdgeIds]);
 
   const onEdgesChange = (changes: EdgeChangeset<Edge>) => {
-    for (const change of changes) {
-      if (change.type === 'remove') {
-        send('disconnect', { id: change.id });
-        setSelectedEdgeIds(current => {
-          if (!current.has(change.id)) return current;
-          const next = new Set(current);
-          next.delete(change.id);
-          return next;
-        });
-      } else if (change.type === 'select') {
-        setSelectedEdgeIds(current => {
-          if (current.has(change.id) === change.selected) return current;
-          const next = new Set(current);
-          if (change.selected) next.add(change.id);
-          else next.delete(change.id);
-          return next;
-        });
-      }
+    for (const change of changes.getByType('remove')) {
+      send('disconnect', { id: change.id });
+      setSelectedEdgeIds(current => {
+        if (!current.has(change.id)) return current;
+        const next = new Set(current);
+        next.delete(change.id);
+        return next;
+      });
+    }
+
+    for (const change of changes.getByType('select')) {
+      setSelectedEdgeIds(current => {
+        if (current.has(change.id) === change.selected) return current;
+        const next = new Set(current);
+        if (change.selected) next.add(change.id);
+        else next.delete(change.id);
+        return next;
+      });
     }
   };
 
@@ -656,10 +649,10 @@ export default function GraphCanvas({
           </Panel>
         )}
         <Panel position="bottom-left" className="canvas-controls">
-          <button title={t('Zoom out')} aria-label={t('Zoom out')} onClick={() => flow.zoomOut({ duration: 120 })}><Minus size={14} /></button>
+          <button title={t('Zoom out')} aria-label={t('Zoom out')} onClick={() => flow.zoomOut({ duration: 120 })}><Minus size={24} /></button>
           <button title={t('Reset zoom')} aria-label={t('Reset zoom')} onClick={() => flow.zoomTo(1, { duration: 160 })}>{Math.round(zoom * 100)}%</button>
-          <button title={t('Zoom in')} aria-label={t('Zoom in')} onClick={() => flow.zoomIn({ duration: 120 })}><Plus size={14} /></button>
-          <button title={t('Fit graph (F)')} aria-label={t('Fit graph')} onClick={onFitGraph}><Maximize2 size={14} /></button>
+          <button title={t('Zoom in')} aria-label={t('Zoom in')} onClick={() => flow.zoomIn({ duration: 120 })}><Plus size={24} /></button>
+          <button title={t('Fit graph (F)')} aria-label={t('Fit graph')} onClick={onFitGraph}><Maximize2 size={24} /></button>
         </Panel>
         {showMiniMap && <MiniMap
           className="ruse-minimap"
