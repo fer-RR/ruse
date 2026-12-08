@@ -1502,4 +1502,7 @@ export const ko: Record<string, string> = {
   "Input latency": "입력 지연",
   "Estimated round trip": "예상 왕복 지연",
   "Estimated round trip adds input capture, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "예상 왕복 지연은 입력 캡처, 렌더 큐, 출력 버퍼, 엔드포인트 주기를 합산합니다. 효과 지연과 장치/하드웨어 시간은 포함하지 않습니다.",
+  "Use 2.5 ms processing blocks and send graph output directly to the device, bypassing the output pump buffer. Turns Automatic off. May cause dropouts on some PCs.": "2.5ms 처리 블록을 사용하고 출력 펌프 버퍼를 우회하여 그래프 출력을 장치로 직접 보냅니다. 자동을 끕니다. 일부 PC에서는 드롭아웃이 발생할 수 있습니다.",
+  "Start at the render queue target and grow it by up to three blocks after underruns.": "렌더 큐 목표에서 시작하고 언더런 후 최대 3블록까지 늘립니다.",
+  "Pauses routing and plays a quiet test tone on the default Windows output for about 15-20 seconds, then applies the most stable profile and turns Automatic off. Routing resumes afterward if it was running. Other outputs may behave differently.": "라우팅을 일시 중지하고 기본 Windows 출력에서 약 15-20초 동안 조용한 테스트 톤을 재생한 뒤 가장 안정적인 프로필을 적용하고 자동을 끕니다. 라우팅이 실행 중이었다면 이후 다시 시작됩니다. 다른 출력은 다르게 동작할 수 있습니다.",
 };

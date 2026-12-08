@@ -1502,4 +1502,7 @@ export const zhCN: Record<string, string> = {
   "Input latency": "输入延迟",
   "Estimated round trip": "预计往返延迟",
   "Estimated round trip adds input capture, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "预计往返延迟包含输入采集、渲染队列、输出缓冲和端点周期，不包含效果延迟及设备或硬件时间。",
+  "Use 2.5 ms processing blocks and send graph output directly to the device, bypassing the output pump buffer. Turns Automatic off. May cause dropouts on some PCs.": "使用 2.5 毫秒处理块，并绕过输出泵缓冲区将图输出直接发送到设备。会关闭自动。在某些电脑上可能导致断音。",
+  "Start at the render queue target and grow it by up to three blocks after underruns.": "从渲染队列目标开始，欠载后最多增加三个块。",
+  "Pauses routing and plays a quiet test tone on the default Windows output for about 15-20 seconds, then applies the most stable profile and turns Automatic off. Routing resumes afterward if it was running. Other outputs may behave differently.": "暂停路由并在默认 Windows 输出上播放约 15-20 秒轻微测试音，然后应用最稳定的配置并关闭自动。如果之前在运行，随后会恢复路由。其他输出可能表现不同。",
 };

@@ -14,11 +14,13 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
     : audioAuto
       ? t('Automatic ({ms} ms)', { ms: 5 })
       : `${blockMs} ms`;
-  const configuredQueue = audioAuto
-    ? t('Automatic ({ms} ms)', { ms: 10 })
-    : settings.engineCushionMode === 'manual'
-      ? `${Math.max(blockMs, settings.engineCushionManualMs ?? 10)} ms`
-      : t('2 blocks ({ms} ms)', { ms: blockMs * 2 });
+  const configuredQueue = lowLatencyEffective
+    ? '2.5 ms'
+    : audioAuto
+      ? t('Automatic ({ms} ms)', { ms: 10 })
+      : settings.engineCushionMode === 'manual'
+        ? `${Math.max(blockMs, settings.engineCushionManualMs ?? 10)} ms`
+        : t('2 blocks ({ms} ms)', { ms: blockMs * 2 });
   const configuredBuffer = lowLatencyEffective
     ? t('Bypassed (direct callback)')
     : audioAuto
@@ -30,9 +32,11 @@ export default function AudioLatencySummary({ settings }: { settings: SettingsMo
           : settings.outputBufferMode === 'low'
             ? t('Low (1 device period)')
             : t('Balanced (2 device periods)');
-  const configuredCapture = settings.captureBufferMode === 'manual'
-    ? `${settings.captureBufferMs ?? 20} ms`
-    : t('Automatic');
+  const configuredCapture = lowLatencyEffective
+    ? `${Math.min(settings.captureBufferMs ?? 20, 5)} ms`
+    : settings.captureBufferMode === 'manual'
+      ? `${settings.captureBufferMs ?? 20} ms`
+      : t('Automatic');
   const liveTotal = liveAudio ? liveAudio.roundTripLatencyMs : 0;
 
   return (

@@ -11,7 +11,7 @@ vi.mock('../audioOptimizer', () => ({
 }));
 
 describe('AudioEngineSettings', () => {
-  it('keeps the engine queue configurable in direct low-latency mode', () => {
+  it('locks engine queue controls that direct low-latency mode ignores', () => {
     const html = renderToStaticMarkup(
       <AudioEngineSettings
         settings={{
@@ -34,7 +34,8 @@ describe('AudioEngineSettings', () => {
     );
     expect(html).toContain('Bypassed (direct callback)');
     expect(html).not.toContain('Manual output buffer target');
-    expect(html).toContain('Manual render queue target');
-    expect(html).toContain('value="30"');
+    expect(html).not.toContain('Manual render queue target');
+    expect(html).not.toContain('value="30"');
+    expect(html).not.toContain('Elastic render queue');
   });
 });

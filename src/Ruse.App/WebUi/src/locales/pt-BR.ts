@@ -1502,4 +1502,7 @@ export const ptBR: Record<string, string> = {
   "Input latency": "Latência de entrada",
   "Estimated round trip": "Latência de ida e volta estimada",
   "Estimated round trip adds input capture, render queue, output buffer and endpoint period. It excludes effect latency and device or hardware time.": "A latência de ida e volta estimada soma a captura de entrada, a fila de renderização, o buffer de saída e o período do endpoint. Não inclui a latência de efeitos nem o tempo do dispositivo ou hardware.",
+  "Use 2.5 ms processing blocks and send graph output directly to the device, bypassing the output pump buffer. Turns Automatic off. May cause dropouts on some PCs.": "Usa blocos de processamento de 2,5 ms e envia a saída do grafo diretamente ao dispositivo, ignorando o buffer da bomba de saída. Desativa Automático. Pode causar falhas em alguns PCs.",
+  "Start at the render queue target and grow it by up to three blocks after underruns.": "Começa no alvo da fila de renderização e cresce até três blocos após underruns.",
+  "Pauses routing and plays a quiet test tone on the default Windows output for about 15-20 seconds, then applies the most stable profile and turns Automatic off. Routing resumes afterward if it was running. Other outputs may behave differently.": "Pausa o roteamento e reproduz um tom de teste suave na saída padrão do Windows por cerca de 15-20 segundos, depois aplica o perfil mais estável e desativa Automático. O roteamento continua depois se estava em execução. Outras saídas podem se comportar de forma diferente.",
 };
