@@ -34,6 +34,14 @@ Keep this short. Nothing is started unless noted.
   dev ready 215→181 ms, cold load 613→187 ms, edit + reload 381→165 ms,
   requests 100→8, blocking long tasks 383→169 ms. Keep opt-in until the
   feature leaves experimental.
+- [x] Audio audit: stop feeding engine/native starvation into the output
+  cushion (it drained the same buffer), let the elastic queue grow by up to
+  three blocks, enable it in Auto, raise the endpoint ring to 80 ms, and
+  separate endpoint starvation. Details:
+  `docs/AUDIO-ENGINE-AUDIT-2026-12-07.md`.
+- [ ] Audio follow-ups: per-output underrun breakdown, show the actual WASAPI
+  mode/fallback per output, longer optimizer confirmation with a routed graph,
+  and a separate native-passthrough prefill target.
 - [ ] Split the remaining `App.tsx` shell and `TimelinePanel.tsx`. Both are
   now mostly orchestration over already-extracted components and hooks.
 - [ ] `OutputNode.Stop` still joins its pump for up to 5 s on the caller
