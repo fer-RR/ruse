@@ -24,17 +24,19 @@ public sealed class AudioFileCapture : IDisposable
     private volatile bool _ended;
     private volatile bool _restart;
     private volatile bool _paused;
+    private long _startTimestamp;
     private volatile int _seekRequest = -1;
     private volatile float _positionSeconds;
     private volatile float _speed = 1f;
     private volatile float _pitchSemitones;
     private volatile bool _tapeMode;
 
-    public AudioFileCapture(string path, bool loop, float speed = 1f)
+    public AudioFileCapture(string path, bool loop, float speed = 1f, long startTimestamp = 0)
     {
         FilePath = path;
         Loop = loop;
         Speed = speed;
+        _startTimestamp = startTimestamp;
         _reader = new AudioFileDecoder(path);
         _channels = Math.Max(1, _reader.WaveFormat.Channels);
         _sampleRate = _reader.WaveFormat.SampleRate;
@@ -102,7 +104,8 @@ public sealed class AudioFileCapture : IDisposable
         _ended = false;
         _restart = false;
         _paused = false;
-        _thread = new Thread(Pump)
+        long startTimestamp = Interlocked.Exchange(ref _startTimestamp, 0);
+        _thread = new Thread(() => Pump(startTimestamp))
         {
             IsBackground = true,
             Name = "AudioFilePump",
@@ -148,10 +151,14 @@ public sealed class AudioFileCapture : IDisposable
         Start();
     }
 
-    private void Pump()
+    private void Pump(long startTimestamp)
     {
         using var mmcss = MmcssScope.Enter();
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long origin = startTimestamp != 0
+            ? startTimestamp
+            : System.Diagnostics.Stopwatch.GetTimestamp();
+        long pausedTicks = 0;
+        long pausedSince = 0;
         long produced = 0;
 
         try
@@ -178,7 +185,12 @@ public sealed class AudioFileCapture : IDisposable
             }
 
                 produced = 0;
-                clock.Restart();
+                origin = System.Diagnostics.Stopwatch.GetTimestamp();
+                pausedTicks = 0;
+                if (_paused)
+                {
+                    pausedSince = origin;
+                }
                 _ended = false;
                 BeginFade();
             }
@@ -187,7 +199,7 @@ public sealed class AudioFileCapture : IDisposable
         {
             if (_paused)
             {
-                clock.Stop();
+                pausedSince = System.Diagnostics.Stopwatch.GetTimestamp();
                 while (_paused && !_stop)
                 {
                     ApplySeek();
@@ -199,7 +211,7 @@ public sealed class AudioFileCapture : IDisposable
                     return;
                 }
 
-                clock.Start();
+                pausedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - pausedSince;
             }
 
             ApplySeek();
@@ -217,11 +229,23 @@ public sealed class AudioFileCapture : IDisposable
                 }
 
                 produced = 0;
-                clock.Restart();
+                origin = System.Diagnostics.Stopwatch.GetTimestamp();
+                pausedTicks = 0;
                 _ended = false;
             }
 
-            long due = (long)(clock.Elapsed.TotalSeconds * _sampleRate);
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (now < origin)
+            {
+                // A batch start gives every file the same future anchor. Wait
+                // here so their first samples land together.
+                Thread.Sleep(1);
+                continue;
+            }
+
+            long elapsed = Math.Max(0, now - origin - pausedTicks);
+            long due = (long)(elapsed * (double)_sampleRate /
+                System.Diagnostics.Stopwatch.Frequency);
             if (produced >= due)
             {
                 Thread.Sleep(1);
@@ -292,7 +316,8 @@ public sealed class AudioFileCapture : IDisposable
                 }
 
                 produced = 0;
-                clock.Restart();
+                origin = System.Diagnostics.Stopwatch.GetTimestamp();
+                pausedTicks = 0;
                 continue;
             }
 

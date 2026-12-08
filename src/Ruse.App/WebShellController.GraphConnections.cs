@@ -766,7 +766,7 @@ internal sealed partial class WebShellController
         TranslationRegistry.StopAll();
         DisposeInactiveOutputs();
         _graph.Dispose();
-        _graph = new AudioGraph { AutoRun = false };
+        _graph = new AudioGraph { AutoRun = false, FileAutoplay = _settings.FileAutoplay };
         _nodes.Clear();
         ClearApplicationProcessTracking();
         _generatorSources.Clear();

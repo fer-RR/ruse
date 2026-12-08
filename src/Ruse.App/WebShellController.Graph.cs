@@ -184,6 +184,11 @@ internal sealed partial class WebShellController
             return;
         }
 
+        if (source.Kind == SourceKind.File && !_graph.FileAutoplay)
+        {
+            return;
+        }
+
         StartRouting();
     }
 

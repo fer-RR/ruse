@@ -265,6 +265,15 @@ public static partial class LatencySelfTest
             source.OverflowedFrames == subscription.OverflowedFrames;
     }
 
+    public static bool TestFileStartWindow()
+    {
+        using var graph = new AudioGraph { AutoRun = false };
+        long first = graph.NextFileStartTimestamp();
+        long second = graph.NextFileStartTimestamp();
+        return first == second &&
+            first > System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+
     public static bool TestCaptureBufferFloor()
     {
         // A manual target below the capture packet must be raised: otherwise

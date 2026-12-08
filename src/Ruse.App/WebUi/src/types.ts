@@ -636,6 +636,7 @@ export interface SettingsModel {
   uiScale: number;
   motionMode: 'system' | 'reduced' | 'full';
   startRoutingOnLaunch: boolean;
+  fileAutoplay: boolean;
   highlightMutedNodes: boolean;
   signalGlow: boolean;
   snapToGrid: boolean;

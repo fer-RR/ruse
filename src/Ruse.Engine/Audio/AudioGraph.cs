@@ -36,6 +36,38 @@ public sealed partial class AudioGraph : IDisposable
     // Single-clock renderer shared by every output; see GraphEngine.
     private GraphEngine? _engine;
 
+    /// <summary>
+    /// Start a file player when it is connected or dropped into a running
+    /// graph. Explicit Play and Start routing still start it when false.
+    /// </summary>
+    public bool FileAutoplay { get; set; } = true;
+
+    private readonly object _fileStartGate = new();
+    private long _fileStartTimestamp;
+    private long _fileStartWindowUntil;
+
+    /// <summary>
+    /// Shared future timestamp for file players started as a group. Sources
+    /// requested within the window get the same anchor, so their first sample
+    /// lands together instead of at each thread's wake time.
+    /// </summary>
+    public long NextFileStartTimestamp()
+    {
+        lock (_fileStartGate)
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (now > _fileStartWindowUntil)
+            {
+                long lead = System.Diagnostics.Stopwatch.Frequency * 30 / 1000;
+                _fileStartTimestamp = now + lead;
+                _fileStartWindowUntil = _fileStartTimestamp +
+                    System.Diagnostics.Stopwatch.Frequency * 300 / 1000;
+            }
+
+            return _fileStartTimestamp;
+        }
+    }
+
     /// <summary>Starts the graph renderer (idempotent).</summary>
     public void StartEngine()
     {

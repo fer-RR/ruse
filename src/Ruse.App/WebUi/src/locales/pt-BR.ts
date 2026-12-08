@@ -1514,4 +1514,7 @@ export const ptBR: Record<string, string> = {
   "Overflowed frames": "Frames descartados por overflow",
   "Elastic cushion": "Folga el?stica",
   "Elastic growths": "Crescimentos el?sticos",
+  "Playback": "Reprodu??o",
+  "Autoplay file players": "Reproduzir arquivos automaticamente",
+  "Start a file player automatically when it is connected or dropped into a running route. Turn off to keep it stopped until you press Play.": "Inicia um player de arquivo automaticamente quando ele ? conectado ou solto em uma rota ativa. Desligue para mant?-lo parado at? voc? pressionar Reproduzir.",
 };

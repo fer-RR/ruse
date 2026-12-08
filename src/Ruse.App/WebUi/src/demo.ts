@@ -77,6 +77,7 @@ export const demoSettings: SettingsModel = {
   uiScale: 1,
   motionMode: 'system',
   startRoutingOnLaunch: false,
+  fileAutoplay: true,
   highlightMutedNodes: true,
   signalGlow: true,
   snapToGrid: true,

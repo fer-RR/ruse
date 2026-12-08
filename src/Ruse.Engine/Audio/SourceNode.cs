@@ -32,6 +32,7 @@ public sealed partial class SourceNode : IDisposable
     private int _sourceSampleRate;
     private int _sourceBitsPerSample = 32;
     private double _fileDurationSeconds;
+    private long _fileStartTimestamp;
     private long _driftFrames;
     private long _driftLastTicks;
     private long _driftLastPacketTicks;
@@ -328,6 +329,33 @@ public sealed partial class SourceNode : IDisposable
         if (wasRunning)
         {
             Start();
+        }
+    }
+
+    /// <summary>
+    /// Starts a file source at a shared Stopwatch timestamp. File players that
+    /// receive the same timestamp produce the same sample at the same time, so
+    /// stems and other grouped files stay phase-aligned.
+    /// </summary>
+    public void StartAt(long startTimestamp)
+    {
+        if (Kind != SourceKind.File || IsRunning)
+        {
+            Start();
+            return;
+        }
+
+        _fileStartTimestamp = startTimestamp;
+        try
+        {
+            Start();
+        }
+        finally
+        {
+            if (_fileStartTimestamp == startTimestamp)
+            {
+                _fileStartTimestamp = 0;
+            }
         }
     }
 

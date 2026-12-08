@@ -1514,4 +1514,7 @@ export const it: Record<string, string> = {
   "Overflowed frames": "Frame in overflow",
   "Elastic cushion": "Cuscinetto elastico",
   "Elastic growths": "Crescite elastiche",
+  "Playback": "Riproduzione",
+  "Autoplay file players": "Riproduci file automaticamente",
+  "Start a file player automatically when it is connected or dropped into a running route. Turn off to keep it stopped until you press Play.": "Avvia automaticamente un lettore di file quando viene collegato o rilasciato in una route attiva. Disattiva per lasciarlo fermo finch? non premi Riproduci.",
 };

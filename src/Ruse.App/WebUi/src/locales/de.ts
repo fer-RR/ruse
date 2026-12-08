@@ -1514,4 +1514,7 @@ export const de: Record<string, string> = {
   "Overflowed frames": "Verworfene Frames (?berlauf)",
   "Elastic cushion": "Elastischer Puffer",
   "Elastic growths": "Elastische Vergr??erungen",
+  "Playback": "Wiedergabe",
+  "Autoplay file players": "Dateispieler automatisch starten",
+  "Start a file player automatically when it is connected or dropped into a running route. Turn off to keep it stopped until you press Play.": "Startet einen Dateispieler automatisch, wenn er mit einer laufenden Route verbunden oder dort abgelegt wird. Ausschalten, damit er bis zum Dr?cken von Wiedergabe gestoppt bleibt.",
 };

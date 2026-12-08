@@ -435,54 +435,77 @@ internal sealed partial class WebShellController
         bool oldMuted = origin.Source?.Muted ?? false;
         bool connected = false;
         var added = new List<(NodeEntry Entry, NodeSnapshot Snapshot, List<LinkEntry> Links)>();
-        for (int index = 0; index < result.Stems.Count; index++)
+        bool autoplay = _graph.FileAutoplay && _graph.AutoRun;
+        _graph.FileAutoplay = false;
+        try
         {
-            StemOutput stem = result.Stems[index];
-            double x = frameX + padding + (index % columns) * (nodeWidth + gap);
-            double y = frameY + padding + header + (index / columns) * (nodeHeight + gap);
-            var entry = AddFilePlayer(
-                x, y, stem.Path, detectNote: false, recordHistory: false);
-            entry.Title = origin.Title + " - " + stem.Name;
-            if (entry.Source != null)
+            for (int index = 0; index < result.Stems.Count; index++)
             {
-                entry.Source.Title = entry.Title;
-            }
-
-            var links = new List<LinkEntry>();
-            if (!string.Equals(stem.Name, "Karaoke", StringComparison.OrdinalIgnoreCase))
-            {
-                foreach (var target in targets)
+                StemOutput stem = result.Stems[index];
+                double x = frameX + padding + (index % columns) * (nodeWidth + gap);
+                double y = frameY + padding + header + (index / columns) * (nodeHeight + gap);
+                var entry = AddFilePlayer(
+                    x, y, stem.Path, detectNote: false, recordHistory: false);
+                entry.Title = origin.Title + " - " + stem.Name;
+                if (entry.Source != null)
                 {
-                    if (!_nodes.TryGetValue(target.To, out var targetEntry))
-                    {
-                        continue;
-                    }
+                    entry.Source.Title = entry.Title;
+                }
 
-                    // RestoreLink applies the link settings through the same
-                    // path as undo/redo, including mixer pan/delay/polarity.
-                    var link = new LinkEntry
+                var links = new List<LinkEntry>();
+                if (!string.Equals(stem.Name, "Karaoke", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var target in targets)
                     {
-                        From = entry.Id,
-                        To = targetEntry.Id,
-                        Kind = target.Kind,
-                        Gain = target.Gain,
-                        Pan = target.Pan,
-                        DelayMs = target.DelayMs,
-                        Enabled = target.Enabled,
-                        Solo = target.Solo,
-                        BusB = target.BusB,
-                        Inverted = target.Inverted,
-                    };
-                    RestoreLink(link);
-                    if (_links.Any(item => item.Id == link.Id))
-                    {
-                        links.Add(CloneLink(link));
-                        connected = true;
+                        if (!_nodes.TryGetValue(target.To, out var targetEntry))
+                        {
+                            continue;
+                        }
+
+                        // RestoreLink applies the link settings through the same
+                        // path as undo/redo, including mixer pan/delay/polarity.
+                        var link = new LinkEntry
+                        {
+                            From = entry.Id,
+                            To = targetEntry.Id,
+                            Kind = target.Kind,
+                            Gain = target.Gain,
+                            Pan = target.Pan,
+                            DelayMs = target.DelayMs,
+                            Enabled = target.Enabled,
+                            Solo = target.Solo,
+                            BusB = target.BusB,
+                            Inverted = target.Inverted,
+                        };
+                        RestoreLink(link);
+                        if (_links.Any(item => item.Id == link.Id))
+                        {
+                            links.Add(CloneLink(link));
+                            connected = true;
+                        }
                     }
                 }
-            }
 
-            added.Add((entry, CaptureNode(entry), links));
+                added.Add((entry, CaptureNode(entry), links));
+            }
+        }
+        finally
+        {
+            _graph.FileAutoplay = autoplay;
+        }
+
+        if (autoplay)
+        {
+            // Start the whole stem group from one anchor so the files remain
+            // sample-aligned even when creating six decoders took a while.
+            long start = _graph.NextFileStartTimestamp();
+            foreach (var item in added)
+            {
+                if (item.Entry.Source is { Kind: SourceKind.File } source)
+                {
+                    source.StartAt(start);
+                }
+            }
         }
 
         if (connected && origin.Source != null)

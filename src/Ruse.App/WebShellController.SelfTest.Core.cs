@@ -25,6 +25,7 @@ internal sealed partial class WebShellController
         run.Check("capture jitter buffer", LatencySelfTest.TestCaptureJitterBuffer());
     run.Check("capture buffer floor", LatencySelfTest.TestCaptureBufferFloor());
     run.Check("subscription overflow counter", LatencySelfTest.TestSubscriptionOverflowCounter());
+    run.Check("file start sync window", LatencySelfTest.TestFileStartWindow());
         run.Check("ring frame alignment", LatencySelfTest.TestRingFrameAlignment());
     run.Check("subscription reset replaces ring", LatencySelfTest.TestSubscriptionResetReplacesRing());
         run.Check("output wave frame alignment", LatencySelfTest.TestOutputWaveFrameAlignment());

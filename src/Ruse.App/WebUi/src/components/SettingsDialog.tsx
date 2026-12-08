@@ -419,6 +419,10 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
               )}
             </SettingsSection>
 
+            <SettingsSection title="Playback">
+              <ToggleSetting label={t('Autoplay file players')} description={t('Start a file player automatically when it is connected or dropped into a running route. Turn off to keep it stopped until you press Play.')} checked={settings.fileAutoplay !== false} onChange={value => onChange({ ...settings, fileAutoplay: value })} />
+            </SettingsSection>
+
             <SettingsSection title="Guided setup" summary={t('Recommended')}>
               <p className="settings-note">{t('Reopen this guide any time from Settings.')}</p>
               <div className="settings-actions">

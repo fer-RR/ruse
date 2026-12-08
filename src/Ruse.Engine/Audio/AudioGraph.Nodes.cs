@@ -122,7 +122,20 @@ public sealed partial class AudioGraph : IDisposable
             return;
         }
 
-        source.Start();
+        if (source.Kind == SourceKind.File)
+        {
+            if (!FileAutoplay)
+            {
+                return;
+            }
+
+            source.StartAt(NextFileStartTimestamp());
+        }
+        else
+        {
+            source.Start();
+        }
+
         StartEngine();
     }
 

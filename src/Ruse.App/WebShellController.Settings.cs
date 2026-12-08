@@ -43,6 +43,8 @@ internal sealed partial class WebShellController
         ApplyWindowTheme();
         ApplyUiScale();
         _settings.StartRoutingOnLaunch = settings.StartRoutingOnLaunch;
+        _settings.FileAutoplay = settings.FileAutoplay;
+        _graph.FileAutoplay = _settings.FileAutoplay;
         _settings.HighlightMutedNodes = settings.HighlightMutedNodes;
         _settings.SignalGlow = settings.SignalGlow;
         _settings.SnapToGrid = settings.SnapToGrid;

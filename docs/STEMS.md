@@ -17,7 +17,9 @@ the stems are added as file players when it finishes.
 4. The non-karaoke stems are connected to the outputs the original player was
    already routed to. If it had no route, the first physical output is used. The
    original player is muted so the stems do not double its signal. A karaoke
-   stem is never connected automatically.
+   stem is never connected automatically. When **Autoplay file players** is on,
+   the whole stem group starts from one shared timestamp so the files stay
+   sample-aligned; turn it off to leave them stopped until you press Play.
 5. Cancel stops the process and removes the temporary files. The model stays
    installed for next time.
 

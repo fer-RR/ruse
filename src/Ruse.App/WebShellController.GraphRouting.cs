@@ -162,11 +162,23 @@ internal sealed partial class WebShellController
                     }
                 }
 
+                long fileStart = _graph.NextFileStartTimestamp();
                 foreach (var item in sourcesToStart)
                 {
                     try
                     {
-                        item.Source.Start();
+                        // File players share one future anchor so stems and
+                        // other grouped files start sample-aligned instead of
+                        // at each thread's wake time.
+                        if (item.Source.Kind == SourceKind.File)
+                        {
+                            item.Source.StartAt(fileStart);
+                        }
+                        else
+                        {
+                            item.Source.Start();
+                        }
+
                         started++;
                     }
                     catch (Exception ex)

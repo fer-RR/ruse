@@ -661,6 +661,7 @@ internal sealed class SettingsDto
     public double UiScale { get; set; } = 1.0;
     public string MotionMode { get; set; } = "system";
     public bool StartRoutingOnLaunch { get; set; }
+    public bool FileAutoplay { get; set; } = true;
     public bool HighlightMutedNodes { get; set; } = true;
     public bool SignalGlow { get; set; } = true;
     public bool SnapToGrid { get; set; } = true;

@@ -433,11 +433,12 @@ public sealed partial class SourceNode : IDisposable
             throw new FileNotFoundException("Choose an audio file for this player.", FilePath);
         }
 
-        var capture = new AudioFileCapture(FilePath, FileLoop, FileSpeed)
+        var capture = new AudioFileCapture(FilePath, FileLoop, FileSpeed, _fileStartTimestamp)
         {
             PitchSemitones = FilePitchSemitones,
             TapeMode = FileTapeMode,
         };
+        _fileStartTimestamp = 0;
         _fileDurationSeconds = capture.DurationSeconds;
         SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate,
             bitsPerSample: capture.WaveFormat.BitsPerSample);

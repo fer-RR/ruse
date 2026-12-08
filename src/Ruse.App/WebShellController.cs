@@ -1273,6 +1273,7 @@ internal sealed partial class WebShellController : IDisposable
             UiScale = _settings.UiScale,
             MotionMode = _settings.MotionMode,
             StartRoutingOnLaunch = _settings.StartRoutingOnLaunch,
+        FileAutoplay = _settings.FileAutoplay,
             HighlightMutedNodes = _settings.HighlightMutedNodes,
             SignalGlow = _settings.SignalGlow,
             SnapToGrid = _settings.SnapToGrid,

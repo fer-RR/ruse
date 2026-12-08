@@ -239,6 +239,9 @@ public sealed class AppSettings
     /// <summary>Start the restored graph automatically once the window is ready.</summary>
     public bool StartRoutingOnLaunch { get; set; }
 
+    /// <summary>Start a file player when it is connected to a running route.</summary>
+    public bool FileAutoplay { get; set; } = true;
+
     private static StorageLocations _locations = new();
 
     static AppSettings()

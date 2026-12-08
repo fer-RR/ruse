@@ -483,7 +483,7 @@ internal sealed partial class WebShellController
 
         try
         {
-            source.Start();
+            source.StartAt(_graph.NextFileStartTimestamp());
             PublishGraph();
             PublishTelemetry(force: true);
             SetStatus($"{entry.Title}: playing.");
