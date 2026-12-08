@@ -2,6 +2,15 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Full application review — 2026-12-08
+
+- [x] Completed a cross-cutting review of audio, effects, VST3, MIDI, UI/UX,
+  performance, security and CI. Findings and phased plan:
+  `docs/FULL-APP-REVIEW-2026-12-08.md`.
+- [ ] Phase 0 release blockers: compressor make-up sign, VST3 host lifecycle,
+  ring-clear race, native/source underrun mitigation, C# PR CI, release tag
+  check, chat crypto/updater signature decision.
+
 ## Maintenance refactor — 2026-12-07
 
 - [x] Split `WebShellController.Graph.cs` (4,086 lines) into focused source,
