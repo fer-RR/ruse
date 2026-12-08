@@ -564,7 +564,6 @@ export const ptBR: Record<string, string> = {
   "Rescan VST3 plugins": "Procurar plugins VST3 novamente",
   "No VST3 effects found.": "Nenhum efeito VST3 encontrado.",
   "This removes it from the library. Nodes already on the canvas are not affected.": "Isso remove o item da biblioteca. Os nós já presentes na tela não são afetados.",
-  "Aggressive output cushion": "Folga de saída agressiva",
   "Target one endpoint period instead of two. Lower latency, higher risk of dropouts.": "Usa um período do endpoint em vez de dois. Menor latência, maior risco de falhas.",
   "Resize mixer": "Redimensionar mixer",
   "Solo": "Solo",

@@ -99,7 +99,6 @@ export const demoSettings: SettingsModel = {
   controlApiToken: '',
   updateAutoCheck: false,
   updateCheckIntervalDays: 1,
-  aggressiveOutputCushion: false,
   useGpu: false,
   isolateVst3: true,
   transcriberModel: '',

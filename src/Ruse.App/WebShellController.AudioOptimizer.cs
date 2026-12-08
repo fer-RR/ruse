@@ -88,7 +88,6 @@ internal sealed partial class WebShellController
         _settings.EngineCushionMode = "manual";
         _settings.EngineCushionManualMs = (int)Math.Round(winner.Candidate.EngineCushionMs);
         _settings.ElasticRing = winner.Candidate.ElasticRing;
-        _settings.AggressiveOutputCushion = winner.Candidate.OutputBufferMode == "low";
         _settings.Save();
         ConfigureAudioEngine();
     }

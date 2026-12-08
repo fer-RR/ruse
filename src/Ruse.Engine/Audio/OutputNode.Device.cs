@@ -164,9 +164,6 @@ public sealed partial class OutputNode : IDisposable
     // Small enough for low latency, large enough to absorb a scheduling hiccup.
     private const double TargetBufferMs = 12;
 
-    /// <summary>Target one endpoint period instead of two when true.</summary>
-    public static volatile bool AggressiveCushion;
-
     // Native plugins start at 6 ms. A route that keeps underrunning steps up
     // to 10/14/18 ms through the automatic cushion downgrade.
     private const double NativePluginTargetBufferMs = 6;
@@ -211,13 +208,13 @@ public sealed partial class OutputNode : IDisposable
 
             if (endpointMs <= 0)
             {
-                endpointMs = AggressiveCushion ? 4 : TargetBufferMs;
+                endpointMs = TargetBufferMs;
             }
 
             int periods = AudioEngineConfig.OutputBufferPeriods;
             if (periods <= 0)
             {
-                periods = AggressiveCushion ? 1 : 2;
+                periods = 2;
             }
 
             double minimum = periods > 1 ? 6 : 3;

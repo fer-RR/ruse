@@ -162,7 +162,6 @@ public static class AudioConfigOptimizer
 
         AudioEngineConfig.Configure(blockFrames, cushionFrames, periods, candidate.OutputBufferManualMs);
         AudioEngineConfig.ElasticRing = candidate.ElasticRing;
-        OutputNode.AggressiveCushion = candidate.OutputBufferMode == "low";
         OutputNode.DirectGraphOutput = candidate.BlockMs <= 2.5;
         OutputNode.ClipGuardLookaheadFrames = candidate.BlockMs <= 2.5 ? 16 : 64;
     }

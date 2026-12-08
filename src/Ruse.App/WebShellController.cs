@@ -153,7 +153,6 @@ internal sealed partial class WebShellController : IDisposable
         InitializeChat();
         ModelRuntime.UseGpu = _settings.UseGpu;
         Vst3ProcessorFactory.UseIsolation = _settings.IsolateVst3;
-        OutputNode.AggressiveCushion = _settings.AggressiveOutputCushion;
         OutputNode.ClipGuardEnabled = _settings.ClipGuard;
         OutputNode.LowLatencyWasapi = _settings.LowLatencyWasapi;
         OutputNode.RawMode = _settings.RawWasapiOutput;
@@ -1285,7 +1284,6 @@ internal sealed partial class WebShellController : IDisposable
             UpdateCheckIntervalDays = _settings.UpdateCheckIntervalDays is 1 or 7 or 30
                 ? _settings.UpdateCheckIntervalDays
                 : 1,
-            AggressiveOutputCushion = _settings.AggressiveOutputCushion,
             ClipGuard = _settings.ClipGuard,
             LowLatencyWasapi = _settings.LowLatencyWasapi,
             RawWasapiOutput = _settings.RawWasapiOutput,

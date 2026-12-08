@@ -564,7 +564,6 @@ export const zhCN: Record<string, string> = {
   "Rescan VST3 plugins": "重新扫描 VST3 插件",
   "No VST3 effects found.": "未找到 VST3 效果。",
   "This removes it from the library. Nodes already on the canvas are not affected.": "这会从库中删除该项。画布上已有的节点不会受到影响。",
-  "Aggressive output cushion": "激进输出缓冲",
   "Target one endpoint period instead of two. Lower latency, higher risk of dropouts.": "目标为一个端点周期而非两个。延迟更低，但断音风险更高。",
   "Resize mixer": "调整混音器大小",
   "Solo": "独奏",

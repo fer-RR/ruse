@@ -236,9 +236,6 @@ public sealed class AppSettings
     /// <summary>Start with one block and grow the engine ring only after underruns.</summary>
     public bool ElasticRing { get; set; }
 
-    /// <summary>Target one endpoint period of output cushion instead of two.</summary>
-    public bool AggressiveOutputCushion { get; set; }
-
     /// <summary>Start the restored graph automatically once the window is ready.</summary>
     public bool StartRoutingOnLaunch { get; set; }
 

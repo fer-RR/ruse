@@ -564,7 +564,6 @@ export const ja: Record<string, string> = {
   "Rescan VST3 plugins": "VST3 プラグインを再スキャン",
   "No VST3 effects found.": "VST3 エフェクトが見つかりません。",
   "This removes it from the library. Nodes already on the canvas are not affected.": "ライブラリから削除します。キャンバス上のノードには影響しません。",
-  "Aggressive output cushion": "積極的な出力バッファ",
   "Target one endpoint period instead of two. Lower latency, higher risk of dropouts.": "2周期ではなく1周期を目標にします。低遅延になりますが、音切れのリスクが高まります。",
   "Resize mixer": "ミキサーのサイズ変更",
   "Solo": "ソロ",

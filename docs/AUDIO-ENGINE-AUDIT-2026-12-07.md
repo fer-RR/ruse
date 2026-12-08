@@ -21,7 +21,6 @@ Local `settings.json` at audit time:
 "CrossfadeMs": 2,
 "EngineCushionMode": "auto",
 "ElasticRing": false,
-"AggressiveOutputCushion": true,
 "ClipGuard": false
 ```
 
@@ -138,12 +137,14 @@ click-prone minimum. The same applies to block and buffer values that Auto
 overrides. The UI now disables ignored controls, but stale values remain in the
 file.
 
-### 9. `AggressiveOutputCushion` is misleading — low
+### 9. `AggressiveOutputCushion` was dead state — removed
 
-The setting is persisted as `true`, but `RenderTargetBufferMs` only consults it
-when the endpoint period is unknown or the configured period count is zero. In
-the normal balanced/manual path it has no effect. Leaving it in the UI invites
-users to believe they changed something.
+The persisted flag only affected `RenderTargetBufferMs` when the endpoint
+latency was unknown or the period count was zero. Production always supplies
+two periods and a real endpoint latency, and `ConfigureAudioEngine` overwrote
+the saved value. It was removed from the settings model, DTO, support report,
+optimizer, self-tests and locales. Use `OutputBufferMode = "low"` for one
+endpoint period.
 
 ### 10. Exclusive fallback and low-latency fallback were invisible — medium
 

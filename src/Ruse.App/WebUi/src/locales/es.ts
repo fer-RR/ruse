@@ -564,7 +564,6 @@ export const es: Record<string, string> = {
   "Rescan VST3 plugins": "Volver a buscar plugins VST3",
   "No VST3 effects found.": "No se encontraron efectos VST3.",
   "This removes it from the library. Nodes already on the canvas are not affected.": "Esto lo elimina de la biblioteca. Los nodos que ya están en el lienzo no se modifican.",
-  "Aggressive output cushion": "Colchón de salida agresivo",
   "Target one endpoint period instead of two. Lower latency, higher risk of dropouts.": "Usa un periodo del endpoint en vez de dos. Menor latencia, mayor riesgo de cortes.",
   "Resize mixer": "Cambiar tamaño del mezclador",
   "Solo": "Solo",

@@ -19,7 +19,6 @@ public static partial class LatencySelfTest
         int oldPeriods = AudioEngineConfig.OutputBufferPeriods;
         int oldManualMs = AudioEngineConfig.OutputBufferManualMs;
         bool oldElastic = AudioEngineConfig.ElasticRing;
-        bool oldAggressive = OutputNode.AggressiveCushion;
         var failures = new List<string>();
 
         try
@@ -28,7 +27,6 @@ public static partial class LatencySelfTest
             int cushion = AudioEngineConfig.CushionFramesForMs(5.0);
             AudioEngineConfig.Configure(block, cushion, 1, 0);
             AudioEngineConfig.ElasticRing = true;
-            OutputNode.AggressiveCushion = true;
 
             if (AudioEngineConfig.BlockFrames != 120)
             {
@@ -141,7 +139,6 @@ public static partial class LatencySelfTest
         {
             AudioEngineConfig.Configure(oldBlock, oldCushion, oldPeriods, oldManualMs);
             AudioEngineConfig.ElasticRing = oldElastic;
-            OutputNode.AggressiveCushion = oldAggressive;
         }
 
         return new LowLatencyTestResult(false,

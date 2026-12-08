@@ -564,7 +564,6 @@ export const ko: Record<string, string> = {
   "Rescan VST3 plugins": "VST3 플러그인 다시 검색",
   "No VST3 effects found.": "VST3 효과를 찾을 수 없습니다.",
   "This removes it from the library. Nodes already on the canvas are not affected.": "라이브러리에서 제거합니다. 캔버스에 이미 있는 노드는 영향을 받지 않습니다.",
-  "Aggressive output cushion": "적극적인 출력 버퍼",
   "Target one endpoint period instead of two. Lower latency, higher risk of dropouts.": "2주기 대신 1주기를 목표로 합니다. 지연은 낮아지지만 끊김 위험이 커집니다.",
   "Resize mixer": "믹서 크기 조정",
   "Solo": "솔로",

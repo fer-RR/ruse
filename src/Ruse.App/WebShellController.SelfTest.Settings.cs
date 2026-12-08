@@ -31,7 +31,6 @@ internal sealed partial class WebShellController
             MinimizeToTray = true,
             TrayPromptShown = true,
             ShowWelcomeScreen = false,
-            AggressiveOutputCushion = true,
             MidiEnabled = true,
             MidiInputDevice = "Test MIDI",
             MidiTransportInputDevice = "Test MCU",
@@ -214,7 +213,6 @@ internal sealed partial class WebShellController
             appSettingsBack.MinimizeToTray &&
             appSettingsBack.TrayPromptShown &&
             !appSettingsBack.ShowWelcomeScreen &&
-            appSettingsBack.AggressiveOutputCushion &&
             appSettingsBack.MidiEnabled &&
             appSettingsBack.MidiInputDevice == "Test MIDI" &&
             appSettingsBack.MidiTransportInputDevice == "Test MCU" &&
@@ -253,7 +251,6 @@ internal sealed partial class WebShellController
             ShowWelcomeScreen = false,
             GpuAvailable = true,
             GpuDeviceName = "Test GPU",
-            AggressiveOutputCushion = true,
             MidiEnabled = true,
             MidiInputDevice = "Test MIDI",
             MidiTransportInputDevice = "Test MCU",
@@ -293,7 +290,6 @@ internal sealed partial class WebShellController
             !settingsBack.ShowWelcomeScreen &&
             settingsBack.GpuAvailable &&
             settingsBack.GpuDeviceName == "Test GPU" &&
-            settingsBack.AggressiveOutputCushion &&
             settingsBack.MidiEnabled &&
             settingsBack.MidiInputDevice == "Test MIDI" &&
             settingsBack.MidiTransportInputDevice == "Test MCU" &&

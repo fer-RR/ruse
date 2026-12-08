@@ -680,7 +680,6 @@ internal sealed class SettingsDto
     public string ControlApiToken { get; set; } = "";
     public bool UpdateAutoCheck { get; set; }
     public int UpdateCheckIntervalDays { get; set; } = 1;
-    public bool AggressiveOutputCushion { get; set; }
     public bool ClipGuard { get; set; } = true;
     public bool LowLatencyWasapi { get; set; } = true;
     public bool RawWasapiOutput { get; set; }

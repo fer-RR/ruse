@@ -255,18 +255,23 @@ internal sealed partial class WebShellController
             run.Check("test MIDI device", clockCount > 5 && noteCount > 0 && ccCount > 0);
         }
     
-        bool previousCushion = OutputNode.AggressiveCushion;
+        int previousPeriods = AudioEngineConfig.OutputBufferPeriods;
         using (var cushionNode = OutputNode.CreateForTest(static (_, _) => { }))
         {
-            OutputNode.AggressiveCushion = false;
-            double safeCushion = cushionNode.TargetCushionMs;
-            OutputNode.AggressiveCushion = true;
-            double aggressiveCushion = cushionNode.TargetCushionMs;
-            run.Check("aggressive cushion target", aggressiveCushion < safeCushion &&
-                                                aggressiveCushion >= 3);
+            try
+            {
+                AudioEngineConfig.OutputBufferPeriods = 2;
+                double safeCushion = cushionNode.TargetCushionMs;
+                AudioEngineConfig.OutputBufferPeriods = 1;
+                double lowCushion = cushionNode.TargetCushionMs;
+                run.Check("output buffer periods", lowCushion < safeCushion &&
+                                                    lowCushion >= 3);
+            }
+            finally
+            {
+                AudioEngineConfig.OutputBufferPeriods = previousPeriods;
+            }
         }
-    
-        OutputNode.AggressiveCushion = previousCushion;
     
         var catalogJson = JsonSerializer.Serialize(new CatalogDto
         {

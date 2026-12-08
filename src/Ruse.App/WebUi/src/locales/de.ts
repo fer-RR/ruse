@@ -564,7 +564,6 @@ export const de: Record<string, string> = {
   "Rescan VST3 plugins": "VST3-Plugins erneut suchen",
   "No VST3 effects found.": "Keine VST3-Effekte gefunden.",
   "This removes it from the library. Nodes already on the canvas are not affected.": "Dies entfernt es aus der Bibliothek. Knoten auf dem Canvas bleiben unverändert.",
-  "Aggressive output cushion": "Aggressive Ausgangspufferung",
   "Target one endpoint period instead of two. Lower latency, higher risk of dropouts.": "Zielt auf eine Endpunktperiode statt zwei. Geringere Latenz, höheres Aussetzerrisiko.",
   "Resize mixer": "Mixer-Größe ändern",
   "Solo": "Solo",

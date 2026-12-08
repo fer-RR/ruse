@@ -105,8 +105,6 @@ internal sealed partial class WebShellController
         _settings.EngineCushionMode = settings.EngineCushionMode ?? "auto";
         _settings.EngineCushionManualMs = Math.Clamp(settings.EngineCushionManualMs, 2, 50);
         _settings.ElasticRing = settings.ElasticRing;
-        _settings.AggressiveOutputCushion = settings.AggressiveOutputCushion;
-        OutputNode.AggressiveCushion = _settings.AggressiveOutputCushion;
         _settings.ClipGuard = settings.ClipGuard;
         OutputNode.ClipGuardEnabled = _settings.ClipGuard;
         _settings.LowLatencyWasapi = settings.LowLatencyWasapi;

@@ -655,7 +655,6 @@ export interface SettingsModel {
   controlApiToken?: string;
   updateAutoCheck: boolean;
   updateCheckIntervalDays: number;
-  aggressiveOutputCushion: boolean;
   clipGuard?: boolean;
   lowLatencyWasapi?: boolean;
   rawWasapiOutput?: boolean;

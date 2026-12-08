@@ -190,7 +190,6 @@ internal sealed partial class WebShellController
                 rawWasapiOutput = _settings.RawWasapiOutput,
                 exclusiveOutput = _settings.ExclusiveOutput,
                 nativePassthrough = _settings.PreferNativePassthrough,
-                aggressiveCushion = _settings.AggressiveOutputCushion,
                 clipGuard = _settings.ClipGuard,
             },
             speech = new
