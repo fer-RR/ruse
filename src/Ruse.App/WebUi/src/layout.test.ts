@@ -151,6 +151,17 @@ describe('filePlayerIdsByFrame', () => {
     expect(map.get('right')).toEqual(['right']);
   });
 
+  it('includes players whose center sits exactly on a frame edge', () => {
+    const map = filePlayerIdsByFrame(frames, [
+      player('left-edge', { x: -100, y: 100 }),
+      player('top-edge', { x: 100, y: -50 }),
+      player('bottom-edge', { x: 100, y: 250 }),
+      player('right-edge', { x: 300, y: 100 }),
+    ]);
+
+    expect(map.get('left')).toEqual(['left-edge', 'top-edge', 'bottom-edge', 'right-edge']);
+  });
+
   it('ignores other sources and players without a file', () => {
     const map = filePlayerIdsByFrame(frames, [
       player('mic', { isFilePlayer: false }),

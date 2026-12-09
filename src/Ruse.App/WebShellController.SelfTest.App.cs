@@ -217,7 +217,52 @@ internal sealed partial class WebShellController
         {
             FrameTemplateLibrary.Remove(savedTemplate);
         }
-    
+
+        var membershipFrame = new FrameDto { X = 0, Y = 0, Width = 100, Height = 100 };
+        var centeredNode = new NodeEntry
+        {
+            Id = "frame-membership-center",
+            Kind = "source",
+            Flavor = "",
+            Title = "",
+            Subtitle = "",
+            Accent = "",
+            X = 40,
+            Y = 40,
+            Width = 20,
+            Height = 20,
+        };
+        var edgeNode = new NodeEntry
+        {
+            Id = "frame-membership-edge",
+            Kind = "source",
+            Flavor = "",
+            Title = "",
+            Subtitle = "",
+            Accent = "",
+            X = 90,
+            Y = 40,
+            Width = 20,
+            Height = 20,
+        };
+        var outsideNode = new NodeEntry
+        {
+            Id = "frame-membership-outside",
+            Kind = "source",
+            Flavor = "",
+            Title = "",
+            Subtitle = "",
+            Accent = "",
+            X = 91,
+            Y = 40,
+            Width = 20,
+            Height = 20,
+        };
+        run.Check("frame membership edges",
+            IsInsideFrame(centeredNode, membershipFrame) &&
+            IsInsideFrame(edgeNode, membershipFrame) &&
+            !IsInsideFrame(outsideNode, membershipFrame));
+
         var insertTemplate = new FrameTemplate
         {
             Name = "Web parity insert",

@@ -481,22 +481,6 @@ internal sealed partial class WebShellController
             return;
         }
 
-        // The group Play button starts all file players at once. Offer the
-        // same behavior as the node button: resume a paused player and leave
-        // one that is already playing alone.
-        if (source.FilePaused)
-        {
-            source.ResumeFile();
-            PublishTelemetry(force: true);
-            SetStatus($"{entry.Title}: playing.");
-            return;
-        }
-
-        if (source.IsRunning)
-        {
-            return;
-        }
-
         try
         {
             source.StartAt(_graph.NextFileStartTimestamp());

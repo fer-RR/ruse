@@ -602,6 +602,7 @@ internal sealed partial class WebShellController : IDisposable
             case "link-native-cancel-restore": CancelNativeRestore(String(message, "id")); break;
             case "disconnect-node": DisconnectNode(String(message, "id")); break;
             case "frames": SetFrames(Payload<FramesPayload>(message)); break;
+            case "frame-file-players": SetFrameFilePlayers(String(message, "id"), Bool(message, "playing")); break;
             case "save-frame-template": SaveFrameTemplate(Payload<FrameRefPayload>(message)); break;
             case "insert-template": InsertFrameTemplate(Payload<TemplateInsertPayload>(message)); break;
             case "template-delete": DeleteFrameTemplate(String(message, "name")); break;

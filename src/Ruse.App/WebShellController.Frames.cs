@@ -1,4 +1,5 @@
 using Ruse.App.Audio;
+using Ruse.App.Diagnostics;
 
 namespace Ruse.App;
 
@@ -38,15 +39,7 @@ internal sealed partial class WebShellController
         }
 
         var included = new HashSet<string>(_nodes.Values
-            .Where(entry =>
-            {
-                double width = entry.Width ?? 204;
-                double height = entry.Height ?? 120;
-                double centerX = entry.X + width / 2;
-                double centerY = entry.Y + height / 2;
-                return centerX >= frame.X && centerX <= frame.X + frame.Width &&
-                       centerY >= frame.Y && centerY <= frame.Y + frame.Height;
-            })
+            .Where(entry => IsInsideFrame(entry, frame))
             .Select(entry => entry.Id));
 
         if (included.Count == 0)
@@ -69,6 +62,157 @@ internal sealed partial class WebShellController
         _catalog.FrameTemplates = BuildFrameTemplateCatalog();
         Post("catalog", _catalog);
         SetStatus($"Saved template '{frame.Name}' ({included.Count} nodes).");
+    }
+
+    /// <summary>
+    /// True when the node's center is inside the frame. The web UI uses the
+    /// same rule to decide whether a frame gets transport buttons.
+    /// </summary>
+    private static bool IsInsideFrame(NodeEntry entry, FrameDto frame)
+    {
+        double width = entry.Width ?? 204;
+        double height = entry.Height ?? 120;
+        double centerX = entry.X + width / 2;
+        double centerY = entry.Y + height / 2;
+        return centerX >= frame.X && centerX <= frame.X + frame.Width &&
+               centerY >= frame.Y && centerY <= frame.Y + frame.Height;
+    }
+
+    /// <summary>
+    /// Starts or stops every file player whose center is inside the frame.
+    /// Starting routing from a frame only starts that frame's files, so the
+    /// button does not leak into other groups.
+    /// </summary>
+    private async void SetFrameFilePlayers(string frameId, bool playing)
+    {
+        try
+        {
+            var frame = _frames.FirstOrDefault(item => item.Id == frameId);
+            if (frame == null)
+            {
+                return;
+            }
+
+            var ids = _nodes.Values
+                .Where(entry => entry.Source is { Kind: SourceKind.File, HasFile: true } &&
+                                IsInsideFrame(entry, frame))
+                .Select(entry => entry.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            if (ids.Count == 0)
+            {
+                SetStatus("This group has no file players with a file.");
+                return;
+            }
+
+            if (!playing)
+            {
+                if (_routingStartTask is { IsCompleted: false } startingBeforeStop)
+                {
+                    await startingBeforeStop.ConfigureAwait(true);
+                }
+                if (_disposed)
+                {
+                    return;
+                }
+
+                StopFrameFilePlayers(ids);
+                return;
+            }
+
+            if (_routingStopTask is { IsCompleted: false } stopping)
+            {
+                await stopping.ConfigureAwait(true);
+            }
+            if (_disposed)
+            {
+                return;
+            }
+            if (_routingStartTask is { IsCompleted: false } starting)
+            {
+                await starting.ConfigureAwait(true);
+            }
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (!_graph.AutoRun)
+            {
+                StartRouting(ids);
+                if (_routingStartTask is { } startTask)
+                {
+                    await startTask.ConfigureAwait(true);
+                }
+                return;
+            }
+
+            StartFrameFilePlayers(ids);
+        }
+        catch (Exception ex)
+        {
+            ShowError("Could not play the file players in this group: " + ex.Message, ex);
+        }
+    }
+
+    private void StartFrameFilePlayers(IReadOnlySet<string> ids)
+    {
+        var players = _nodes.Values
+            .Where(entry => ids.Contains(entry.Id) &&
+                            entry.Source is { Kind: SourceKind.File, HasFile: true } source)
+            .Select(entry => entry.Source!)
+            .ToList();
+        if (players.Count == 0)
+        {
+            return;
+        }
+
+        long fileStart = _graph.NextFileStartTimestamp();
+        int started = 0;
+        foreach (var source in players)
+        {
+            if (source.FilePaused)
+            {
+                source.ResumeFile();
+                started++;
+            }
+            else if (!source.IsRunning)
+            {
+                source.StartAt(fileStart);
+                started++;
+            }
+        }
+
+        PublishGraph();
+        PublishTelemetry(force: true);
+        SetStatus(started > 0
+            ? $"{started} file player(s) in this group: playing."
+            : "The file players in this group are already playing.");
+    }
+
+    private void StopFrameFilePlayers(IReadOnlySet<string> ids)
+    {
+        int stopped = 0;
+        foreach (var entry in _nodes.Values)
+        {
+            if (!ids.Contains(entry.Id) || entry.Source is not { Kind: SourceKind.File } source)
+            {
+                continue;
+            }
+
+            try
+            {
+                source.Stop();
+                stopped++;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warning($"Could not stop '{entry.Title}': {ex.Message}");
+            }
+        }
+
+        PublishGraph();
+        PublishTelemetry(force: true);
+        SetStatus($"{stopped} file player(s) in this group: stopped.");
     }
 
     private void InsertFrameTemplate(TemplateInsertPayload? request)

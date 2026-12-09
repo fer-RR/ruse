@@ -22,8 +22,8 @@ interface FrameLayerProps {
   onRename: (frame: FrameModel) => void;
   onSaveTemplate: (frame: FrameModel) => void;
   onRemove: (frame: FrameModel) => void;
-  onPlayFrame: (ids: string[]) => void;
-  onStopFrame: (ids: string[]) => void;
+  onPlayFrame: (frameId: string) => void;
+  onStopFrame: (frameId: string) => void;
 }
 
 function FrameLayer({
@@ -81,7 +81,7 @@ function FrameLayer({
                     onPointerDown={event => event.stopPropagation()}
                     onClick={event => {
                       event.stopPropagation();
-                      onPlayFrame(playerIds);
+                      onPlayFrame(frame.id);
                     }}
                   >
                     <Play size={10} />
@@ -93,7 +93,7 @@ function FrameLayer({
                     onPointerDown={event => event.stopPropagation()}
                     onClick={event => {
                       event.stopPropagation();
-                      onStopFrame(playerIds);
+                      onStopFrame(frame.id);
                     }}
                   >
                     <Square size={10} />

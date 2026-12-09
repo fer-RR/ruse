@@ -156,13 +156,11 @@ export default function GraphCanvas({
     () => filePlayerIdsByFrame(frames, graph.nodes),
     [frames, graph.nodes],
   );
-  const playFrameFilePlayers = useCallback((ids: string[]) => {
-    if (ids.length === 0) return;
-    if (!running) send('transport', { running: true });
-    ids.forEach(id => send('file-player-start', { id }));
-  }, [running]);
-  const stopFrameFilePlayers = useCallback((ids: string[]) => {
-    ids.forEach(id => send('file-player-stop', { id }));
+  const playFrameFilePlayers = useCallback((frameId: string) => {
+    send('frame-file-players', { id: frameId, playing: true });
+  }, []);
+  const stopFrameFilePlayers = useCallback((frameId: string) => {
+    send('frame-file-players', { id: frameId, playing: false });
   }, []);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(() => new Set());
   const [zoom, setZoom] = useState(1);

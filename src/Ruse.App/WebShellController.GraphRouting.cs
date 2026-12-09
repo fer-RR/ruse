@@ -22,7 +22,7 @@ internal sealed partial class WebShellController
         }
     }
 
-    private void StartRouting()
+    private void StartRouting(IReadOnlySet<string>? fileIds = null)
     {
         EnsureAppCatalogForRouting();
         if (_routingStopTask is { IsCompleted: false })
@@ -37,11 +37,14 @@ internal sealed partial class WebShellController
             return;
         }
 
+        _pendingFileStartIds = fileIds;
         _routingStartTask = StartRoutingAsync();
     }
 
     private async Task StartRoutingAsync()
     {
+        IReadOnlySet<string>? fileIds = _pendingFileStartIds;
+        _pendingFileStartIds = null;
         try
         {
             if (_disposed)
@@ -129,10 +132,20 @@ internal sealed partial class WebShellController
                 {
                     continue;
                 }
-                if (source.Kind == SourceKind.File && !source.HasFile)
+                if (source.Kind == SourceKind.File)
                 {
-                    playersWithoutFile++;
-                    continue;
+                    if (!source.HasFile)
+                    {
+                        playersWithoutFile++;
+                        continue;
+                    }
+
+                    // A group Play starts routing but must not start file
+                    // players from other frames.
+                    if (fileIds != null && !fileIds.Contains(entry.Id))
+                    {
+                        continue;
+                    }
                 }
 
                 if (source.Kind == SourceKind.Network && source.Muted)

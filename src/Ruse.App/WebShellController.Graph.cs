@@ -18,6 +18,7 @@ internal sealed partial class WebShellController
     private bool _routeTestToneNodeCreated;
     private Task? _routingStartTask;
     private Task? _routingStopTask;
+    private IReadOnlySet<string>? _pendingFileStartIds;
     private bool _restartAfterStop;
 
     private void AddFromMessage(BridgeMessage message)
