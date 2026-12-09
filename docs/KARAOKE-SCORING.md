@@ -35,7 +35,8 @@ the same folder and then in `Documents\Ruse\Stems\<source name>`.
 
 - **Pitch (60%)**: each reference note is compared with the microphone pitch
   frame by frame. Octaves are folded by default: the correct pitch class in any
-  octave counts. Every frame in a note counts, including missed or silent
+  octave counts, so a deeper voice can sing an octave below and a higher voice
+  an octave above. Every frame in a note counts, including missed or silent
   frames, so stopping halfway through a phrase is not free.
 - **Rhythm (25%)**: the first voiced frame of each note is compared with the
   reference note start. A note is worth full timing credit within 60 ms, falls
@@ -51,6 +52,10 @@ the same folder and then in `Documents\Ruse\Stems\<source name>`.
 The reference analyser skips silence and low-confidence frames, smooths the
 pitch contour and groups stable semitones into notes. Notes outside the normal
 lead-vocal range are discarded.
+
+The pitch lane folds your live note into the reference octave for drawing, so it
+lines up with the notes; the note name beside the score still shows the octave
+you actually sang.
 
 ## Lazy loading
 

@@ -82,7 +82,7 @@ public static class ScoreReferenceAnalyzer
             tracker.Add(stereo.AsSpan(0, count * 2), count);
             bool voiced = tracker.TryGetPitch(out float hz) &&
                           tracker.Confidence >= MinConfidence &&
-                          hz >= 60f && hz <= 1100f &&
+                          hz >= 45f && hz <= 1200f &&
                           rms >= MinRms;
             processedFrames += count;
             double timeMs = processedFrames * 1000.0 / SampleRate;
@@ -219,7 +219,7 @@ public static class ScoreReferenceAnalyzer
         }
 
         int midi = (int)Math.Round(midiSum / frames);
-        if (midi < 36 || midi > 84)
+        if (midi < 33 || midi > 88)
         {
             // Very low/high detections are almost always octave or harmonic
             // errors for a lead vocal.

@@ -123,6 +123,8 @@ public sealed class ScoreEngine
 
             double referenceMidi = note.Midi + _transposeSemitones;
             double difference = frame.Midi - referenceMidi;
+            // Octave-independent: a singer can use a lower or higher octave
+            // that fits their voice. Only the pitch class and tolerance count.
             difference = ((difference + 6.0) % 12.0 + 12.0) % 12.0 - 6.0;
             if (Math.Abs(difference) <= _toleranceSemitones)
             {

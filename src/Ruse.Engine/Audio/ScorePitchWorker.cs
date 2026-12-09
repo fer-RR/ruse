@@ -71,7 +71,7 @@ public sealed class ScorePitchWorker : IDisposable
             _tracker.Add(block.AsSpan(0, frames * 2), frames);
             bool valid = _tracker.TryGetPitch(out float hz) &&
                          _tracker.Confidence >= 0.35f &&
-                         hz >= 60f && hz <= 1100f;
+                         hz >= 45f && hz <= 1200f;
             float midi = 0f;
             float cents = 0f;
             if (valid)

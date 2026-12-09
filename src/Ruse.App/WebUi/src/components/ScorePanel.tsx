@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Play, Square, X } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { foldToOctave, noteAt } from '../scoreMath';
 import { useScoreNotes, useScoreState } from '../scoreStore';
 import type { CatalogItem, LyricsState } from '../types';
 import '../styles/score.css';
@@ -75,13 +76,17 @@ export default function ScorePanel({
 
     lastPositionRef.current = pitchPosition;
     if (state.pitchValid) {
-      trail.push({ position: pitchPosition, midi: state.pitchMidi });
+      const reference = noteAt(notes, pitchPosition);
+      trail.push({
+        position: pitchPosition,
+        midi: reference ? foldToOctave(state.pitchMidi, reference.midi) : state.pitchMidi,
+      });
       if (trail.length > 300) trail.shift();
     }
 
     const cutoff = pitchPosition - 8;
     while (trail.length > 0 && trail[0].position < cutoff) trail.shift();
-  }, [state]);
+  }, [notes, state]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -173,8 +178,14 @@ export default function ScorePanel({
     }
 
     if (state.pitchValid) {
+      const referenceMidi = state.currentNoteMidi > 0
+        ? state.currentNoteMidi
+        : noteAt(notes, pitchPosition)?.midi ?? 0;
+      const displayMidi = referenceMidi > 0
+        ? foldToOctave(state.pitchMidi, referenceMidi)
+        : state.pitchMidi;
       const x = xFor(pitchPosition);
-      const y = yFor(state.pitchMidi);
+      const y = yFor(displayMidi);
       context.fillStyle = good;
       context.beginPath();
       context.arc(Math.max(2, Math.min(width - 2, x)), Math.max(2, Math.min(height - 2, y)), 4, 0, Math.PI * 2);
