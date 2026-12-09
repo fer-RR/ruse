@@ -53,6 +53,7 @@ internal sealed partial class WebShellController
     {
         IReadOnlySet<string>? fileIds = _pendingFileStartIds;
         _pendingFileStartIds = null;
+        _recoveryFileIds = null;
         try
         {
             if (_disposed)

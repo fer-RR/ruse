@@ -66,6 +66,7 @@ internal sealed partial class WebShellController : IDisposable
     private int _graphVersion;
     private bool _running;
     private bool _routingFaultStopped;
+    private IReadOnlySet<string>? _recoveryFileIds;
     private bool _micMuted;
     private bool _disposed;
     private bool _shutdownSaved;

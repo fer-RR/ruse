@@ -38,7 +38,9 @@ public sealed partial class AudioGraph : IDisposable
 
     /// <summary>
     /// Start a file player when it is connected or dropped into a running
-    /// graph. Explicit Play and Start routing still start it when false.
+    /// graph, and when routing starts normally. Explicit Play and group Play
+    /// still start it when false; device-fault recovery resumes the file
+    /// players that were already playing.
     /// </summary>
     public bool FileAutoplay { get; set; } = true;
 

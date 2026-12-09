@@ -36,13 +36,15 @@ heard when a route is connected or disconnected.
 - Changing a queued player's file removes its queued job. Downloading or
   deleting a model waits until the queue is empty.
 - New stem players are always added stopped, even when **Autoplay file players**
-  is on. The original player is still muted when its stems are connected.
+  is on. The original player is still muted when its stems are connected; use
+  the frame's Play button to start the group aligned.
 
 ## Routing and audio
 
 - **Autoplay file players** is now respected when routing starts, including
   automatic routing on launch. With it off, file players stay stopped until
-  Play is pressed; group Play still starts only the selected players.
+  Play is pressed; group Play still starts only the selected players. Device
+  fault recovery still resumes the players that were already playing.
 - The first block after an audio graph rebuild now fades from the last sample
   the previous graph produced. Connecting or disconnecting a route no longer
   steps the waveform and pops.

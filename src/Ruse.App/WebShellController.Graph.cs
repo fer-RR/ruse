@@ -1035,6 +1035,12 @@ internal sealed partial class WebShellController
         PublishGraph();
         if (_running && !_graph.Outputs.Any(output => output.IsRunning))
         {
+            // Recovery is not a fresh start: resume the file players that were
+            // playing before the device fault even when autoplay is off.
+            _recoveryFileIds = _nodes.Values
+                .Where(candidate => candidate.Source is { Kind: SourceKind.File, IsRunning: true })
+                .Select(candidate => candidate.Id)
+                .ToHashSet(StringComparer.Ordinal);
             StopRouting();
             _routingFaultStopped = true;
         }

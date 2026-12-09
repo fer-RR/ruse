@@ -273,6 +273,11 @@ internal sealed partial class WebShellController
         {
             if (!_disposed)
             {
+                while (_stemQueue.Count > 0)
+                {
+                    PublishStem(_stemQueue.Dequeue().NodeId, new StemProgress("idle", 0));
+                }
+
                 SetStatus("Stem queue stopped: " + ex.Message, isError: true);
             }
         }
@@ -340,7 +345,7 @@ internal sealed partial class WebShellController
     {
         if (_stemCancel != null || _stemQueueRunning || _stemQueue.Count > 0)
         {
-            SetStatus("Stop the stem queue before deleting a model.", isError: true);
+            SetStatus("Wait for the stem queue to finish before deleting a model.", isError: true);
             return;
         }
 
@@ -665,7 +670,7 @@ internal sealed partial class WebShellController
             });
 
         SetStatus(connected
-            ? $"Stems ready in {result.Directory}. The original player is muted to avoid doubling. Stem players are stopped."
-            : $"Stems ready in {result.Directory}. No output was found to connect automatically. Stem players are stopped.");
+            ? $"Stems ready in {result.Directory}. The original player is muted to avoid doubling. Stem players are stopped; use the frame Play button."
+            : $"Stems ready in {result.Directory}. No output was found to connect automatically. Stem players are stopped; use the frame Play button.");
     }
 }

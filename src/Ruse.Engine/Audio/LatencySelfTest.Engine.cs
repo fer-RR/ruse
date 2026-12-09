@@ -947,7 +947,8 @@ public static partial class LatencySelfTest
                 return false;
             }
 
-            float middle = read[(AudioEngineConfig.CrossfadeFrames / 2) * 2];
+            int fadeFrames = Math.Min(240, AudioEngineConfig.CrossfadeFrames);
+            float middle = read[(Math.Max(1, fadeFrames) / 2) * 2];
             return Math.Abs(read[0] - 0.5f) < 1e-4f &&
                    Math.Abs(read[1] - 0.5f) < 1e-4f &&
                    middle > 0.15f && middle < 0.35f &&

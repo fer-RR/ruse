@@ -38,17 +38,10 @@ internal sealed partial class WebShellController
         _scoreNodeId = id;
         _scoreBest = 0;
 
-        // Pick up a microphone that was plugged in after startup, and give the
-        // panel the same device list the backend is about to use.
-        try
-        {
-            RefreshDevices();
-            Post("catalog", _catalog);
-        }
-        catch
-        {
-            // Scoring can still use the last known device list.
-        }
+        // Pick up a microphone that was plugged in after startup without
+        // blocking the UI thread on device enumeration. The refresh posts the
+        // catalog, and the panel adopts the new default if it has none.
+        RefreshDevicesIfChanged(force: true);
 
         if (!_nodes.TryGetValue(id, out var entry) ||
             entry.Source is not { Kind: SourceKind.File } source ||
@@ -68,7 +61,9 @@ internal sealed partial class WebShellController
                 !string.Equals(item.Direction, "output", StringComparison.OrdinalIgnoreCase))
             .OrderBy(item => item.Virtual)
             .FirstOrDefault();
-        _scoreMicDeviceId = existingMic?.DeviceId ?? DeviceIdOf(defaultMic) ?? "";
+        _scoreMicDeviceId = !string.IsNullOrWhiteSpace(existingMic?.DeviceId)
+            ? existingMic!.DeviceId
+            : DeviceIdOf(defaultMic) ?? "";
         _scoreMicName = existingMic?.Title ?? defaultMic?.Name ?? "";
 
         string? vocalPath = FindVocalStem(source.FilePath);
@@ -276,7 +271,9 @@ internal sealed partial class WebShellController
             _scoreMicSource = existing;
             _scoreMicTemporary = false;
             _scoreMicStarted = false;
-            _scoreMicDeviceId = existing.DeviceId ?? wanted;
+            _scoreMicDeviceId = string.IsNullOrWhiteSpace(existing.DeviceId)
+                ? wanted
+                : existing.DeviceId;
             _scoreMicName = existing.Title;
             if (!existing.IsRunning)
             {

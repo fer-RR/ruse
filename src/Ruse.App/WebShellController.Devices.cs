@@ -150,10 +150,11 @@ internal sealed partial class WebShellController
         bool restartRouting = recovered && _routingFaultStopped;
         if (restartRouting)
         {
-            StartRouting();
+            StartRouting(_recoveryFileIds);
         }
         else if (recovered)
         {
+            _recoveryFileIds = null;
             SetStatus("Audio device reconnected; routing resumed.");
         }
 

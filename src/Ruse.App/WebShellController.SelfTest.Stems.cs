@@ -187,10 +187,10 @@ internal sealed partial class WebShellController
         bool oldFileAutoplay = _graph.FileAutoplay;
         try
         {
-            // Avoid starting real outputs from AddFilePlayer in the headless
-            // test. Stem players are added with autoplay suppressed too, so
-            // they must stay stopped even when autoplay is on.
-            _graph.AutoRun = false;
+            // AddFilePlayer returns early while AutoRun is true, so this stays
+            // headless. Autoplay is on: the old explicit start block would run
+            // the stem players here, so the stopped assertion is meaningful.
+            _graph.AutoRun = true;
             _graph.FileAutoplay = true;
             string originPath = Path.Combine(root, "origin.wav");
             WriteStemTestWav(originPath);
@@ -246,6 +246,27 @@ internal sealed partial class WebShellController
                 !HasStemJob("queue-test-a") &&
                 HasStemJob("queue-test-b"));
             RemoveQueuedStemJob("queue-test-b");
+
+            var queueOptions = new StemExportOptions(
+                48000, StemOutputFormat.WavFloat, false);
+            var removedQueueEntry = RegisterSource(
+                new SourceNode("Queue delete", SourceKind.File), 0, 0);
+            _stemQueue.Enqueue(new StemJob(
+                removedQueueEntry.Id, "htdemucs", queueOptions));
+            RemoveEntryInternal(removedQueueEntry.Id);
+            run.Check("deleting a node drops its queued stem job",
+                !HasStemJob(removedQueueEntry.Id));
+
+            var activeQueueEntry = RegisterSource(
+                new SourceNode("Active queue delete", SourceKind.File), 0, 0);
+            using var activeCancel = new CancellationTokenSource();
+            _stemNodeId = activeQueueEntry.Id;
+            _stemCancel = activeCancel;
+            RemoveEntryInternal(activeQueueEntry.Id);
+            run.Check("deleting a node cancels its active stem job",
+                activeCancel.IsCancellationRequested);
+            _stemNodeId = null;
+            _stemCancel = null;
 
             var frame = _frames.LastOrDefault(candidate =>
                 candidate.Name == "Stems: Stem graph origin");

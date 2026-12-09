@@ -617,6 +617,13 @@ internal sealed partial class WebShellController
     private void RemoveEntryInternal(string id)
     {
         if (!_nodes.TryGetValue(id, out var entry)) return;
+        if (!_disposed)
+        {
+            // Drop a queued stem job for this node, or cancel the active one,
+            // before the node disappears.
+            CancelStemJob(id);
+        }
+
         if (string.Equals(_chat.Snapshot().OwnerNodeId, id, StringComparison.Ordinal))
         {
             _chat.Stop();

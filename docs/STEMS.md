@@ -19,7 +19,8 @@ the stems are added as file players when it finishes.
    already routed to. If it had no route, the first physical output is used. The
    original player is muted so the stems do not double its signal. A karaoke
    stem is never connected automatically. Stem players are always added stopped,
-   even when **Autoplay file players** is on; press Play when you are ready.
+   even when **Autoplay file players** is on; use the frame's Play button when
+   you are ready so the group starts aligned.
 5. Cancel removes a queued job or stops the active one; other queued jobs keep
    running. The model stays installed for next time.
 
