@@ -3,6 +3,7 @@ import { GripVertical, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useNodeTelemetry } from '../telemetry';
 import type { LyricsState } from '../types';
+import '../styles/lyrics.css';
 
 const POSITION_KEY = 'ruse.lyrics-panel-position';
 
@@ -40,7 +41,25 @@ export default function LyricsPanel({
   const panelRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<{ pointerId: number; dx: number; dy: number } | null>(null);
   const [position, setPosition] = useState<PanelPosition | null>(readPosition);
+  const positionRef = useRef<PanelPosition | null>(position);
   const positionMs = Math.round((telemetry?.filePositionSeconds ?? 0) * 1000);
+
+  const setPanelPosition = useCallback((next: PanelPosition | null) => {
+    positionRef.current = next;
+    setPosition(next);
+  }, []);
+
+  const persistPosition = useCallback((next: PanelPosition | null) => {
+    try {
+      if (next) {
+        window.localStorage.setItem(POSITION_KEY, JSON.stringify(next));
+      } else {
+        window.localStorage.removeItem(POSITION_KEY);
+      }
+    } catch {
+      // Storage is optional; dragging still works without persistence.
+    }
+  }, []);
 
   const clamp = useCallback((x: number, y: number) => {
     const panel = panelRef.current;
@@ -56,24 +75,19 @@ export default function LyricsPanel({
   }, []);
 
   useEffect(() => {
-    const keepVisible = () =>
-      setPosition(current => current ? clamp(current.x, current.y) : current);
+    const keepVisible = () => {
+      const current = positionRef.current;
+      if (!current) return;
+      const next = clamp(current.x, current.y);
+      if (next.x !== current.x || next.y !== current.y) {
+        setPanelPosition(next);
+        persistPosition(next);
+      }
+    };
     keepVisible();
     window.addEventListener('resize', keepVisible);
     return () => window.removeEventListener('resize', keepVisible);
-  }, [clamp]);
-
-  useEffect(() => {
-    try {
-      if (position) {
-        window.localStorage.setItem(POSITION_KEY, JSON.stringify(position));
-      } else {
-        window.localStorage.removeItem(POSITION_KEY);
-      }
-    } catch {
-      // Storage is optional; dragging still works without persistence.
-    }
-  }, [position]);
+  }, [clamp, persistPosition, setPanelPosition]);
 
   const currentIndex = useMemo(() => {
     if (state.lines.length === 0) return -1;
@@ -122,13 +136,14 @@ export default function LyricsPanel({
   const moveDrag = (event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    setPosition(clamp(event.clientX - drag.dx, event.clientY - drag.dy));
+    setPanelPosition(clamp(event.clientX - drag.dx, event.clientY - drag.dy));
   };
 
   const endDrag = (event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
+    persistPosition(positionRef.current);
     try {
       event.currentTarget.releasePointerCapture(event.pointerId);
     } catch {
@@ -138,13 +153,14 @@ export default function LyricsPanel({
 
   const resetPosition = (event: React.MouseEvent<HTMLElement>) => {
     if ((event.target as HTMLElement).closest('button')) return;
-    setPosition(null);
+    setPanelPosition(null);
+    persistPosition(null);
   };
 
   const nudgePosition = (event: React.KeyboardEvent<HTMLElement>) => {
     const step = event.shiftKey ? 32 : 8;
     const rect = panelRef.current?.getBoundingClientRect();
-    const base = position ?? (rect ? { x: rect.left, y: rect.top } : { x: 8, y: 8 });
+    const base = positionRef.current ?? (rect ? { x: rect.left, y: rect.top } : { x: 8, y: 8 });
     let x = base.x;
     let y = base.y;
     switch (event.key) {
@@ -156,7 +172,9 @@ export default function LyricsPanel({
     }
 
     event.preventDefault();
-    setPosition(clamp(x, y));
+    const next = clamp(x, y);
+    setPanelPosition(next);
+    persistPosition(next);
   };
 
   return (

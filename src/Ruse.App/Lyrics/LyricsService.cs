@@ -55,11 +55,11 @@ internal sealed class LyricsState
 internal static class LyricsService
 {
     private const string BaseUrl = "https://lrclib.net";
-    private static readonly HttpClient Client = new()
+    private static readonly Lazy<HttpClient> Client = new(() => new HttpClient
     {
         Timeout = TimeSpan.FromSeconds(12),
         MaxResponseContentBufferSize = 2 * 1024 * 1024,
-    };
+    });
 
     private static readonly HashSet<string> StemNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -279,6 +279,20 @@ internal static class LyricsService
                 {
                     return BuildLocalEntry(
                         sourceSidecar, BuildMetadata(filePath, durationSeconds), offsetMs);
+                }
+
+                // The original file may also carry embedded lyrics or use an
+                // artist-title filename in the same folder.
+                if (File.Exists(stem.SourceFile))
+                {
+                    CacheEntry? sourceLocal = TryLoadNamedLocalLyrics(
+                        stem.SourceFile,
+                        BuildMetadata(stem.SourceFile, 0),
+                        offsetMs);
+                    if (sourceLocal != null)
+                    {
+                        return sourceLocal;
+                    }
                 }
             }
         }
@@ -668,7 +682,7 @@ internal static class LyricsService
             request.Headers.TryAddWithoutValidation("Accept", "application/json");
 
             using HttpResponseMessage response =
-                await Client.SendAsync(request, token).ConfigureAwait(false);
+                await Client.Value.SendAsync(request, token).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound && allowNotFound)
             {
                 return null;

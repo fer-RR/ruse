@@ -11,10 +11,11 @@ internal sealed record ParsedLyricWord(long StartMs, long EndMs, string Text);
 /// </summary>
 internal static class LyricsFileParser
 {
-    private static readonly IDeserializer Deserializer = new DeserializerBuilder()
-        .WithNamingConvention(UnderscoredNamingConvention.Instance)
-        .IgnoreUnmatchedProperties()
-        .Build();
+    private static readonly Lazy<IDeserializer> Deserializer = new(() =>
+        new DeserializerBuilder()
+            .WithNamingConvention(UnderscoredNamingConvention.Instance)
+            .IgnoreUnmatchedProperties()
+            .Build());
 
     public static IReadOnlyList<ParsedLyricLine> Parse(string yaml, int extraOffsetMs = 0)
     {
@@ -26,7 +27,7 @@ internal static class LyricsFileParser
         LyricsFileDocument? document;
         try
         {
-            document = Deserializer.Deserialize<LyricsFileDocument>(yaml);
+            document = Deserializer.Value.Deserialize<LyricsFileDocument>(yaml);
         }
         catch
         {

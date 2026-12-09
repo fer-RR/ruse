@@ -30,7 +30,6 @@ import type { ExplainerId } from './components/Explainers';
 import GraphCanvas from './components/GraphCanvas';
 import type { FrameHandle } from './components/FrameLayer';
 import MixerPanel from './components/MixerPanel';
-import LyricsPanel from './components/LyricsPanel';
 import TimelineBoundary from './components/TimelineBoundary';
 import { loadDiagnosticsLayout, saveDiagnosticsLayout } from './diagnostics';
 import type {
@@ -62,6 +61,7 @@ const WelcomeWizard = lazy(() => import('./components/WelcomeWizard'));
 const FirstRouteDialog = lazy(() => import('./components/FirstRouteDialog'));
 const SupportReportDialog = lazy(() => import('./components/SupportReportDialog'));
 const ProcessPickerDialog = lazy(() => import('./components/ProcessPickerDialog'));
+const LyricsPanel = lazy(() => import('./components/LyricsPanel'));
 
 function sendSettings(next: SettingsModel): void {
   const rest: Record<string, unknown> = { ...next };
@@ -2088,7 +2088,7 @@ export default function App() {
         onCreateDesktopShortcut={() => send('create-desktop-shortcut')}
       /></Suspense>}
       {showAudioHelp && <DuplicateAudioDialog warning={primaryWarning} onClose={() => setShowAudioHelp(false)} />}
-      {lyrics && <LyricsPanel
+      {lyrics && <Suspense fallback={null}><LyricsPanel
         state={lyrics}
         onOffset={offsetMs => {
           setLyrics({ ...lyrics, offsetMs });
@@ -2101,7 +2101,7 @@ export default function App() {
           setLyrics(null);
         }}
         onClose={() => setLyrics(null)}
-      />}
+      /></Suspense>}
     </div>
     {startup.visible && (
       <div className={`startup-overlay ${startup.slow ? 'startup-slow' : ''}`} role={startup.slow ? 'alert' : 'status'} aria-live={startup.slow ? 'assertive' : 'polite'}>

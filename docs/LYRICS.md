@@ -20,7 +20,10 @@ the background.
 6. Drag the panel by its header to move it, or focus the grip button and use the
    arrow keys. Double-click the header to return it to the default corner.
 
-The button also works on ordinary file players, not only karaoke stems.
+The button also works on ordinary file players, not only karaoke stems. The
+panel, its styles and the LRCLIB/YAML helpers are loaded on demand: the normal
+app startup does not create the lyrics HTTP client or initialise the YAML
+parser.
 
 When LRCLIB has a word-synced **Lyricsfile** or the imported `.lrc` is enhanced
 LRC (`[00:12.00]<00:12.00>word <00:12.30>word`), the current line highlights one
