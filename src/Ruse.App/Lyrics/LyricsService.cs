@@ -14,7 +14,8 @@ internal sealed record LyricsMetadata(
     string Title,
     string Artist,
     string Album,
-    double DurationSeconds);
+    double DurationSeconds,
+    string? EmbeddedLyrics = null);
 
 internal sealed class LyricsLineDto
 {
@@ -65,6 +66,11 @@ internal static class LyricsService
         "vocals", "drums", "bass", "other", "guitar", "piano", "karaoke",
     };
 
+    private static readonly string[] LocalLyricsExtensions =
+    {
+        ".lrc", ".txt", ".lyrics", ".lyricsfile.yaml", ".lyrics.yaml",
+    };
+
     private sealed class CacheEntry
     {
         public string Title { get; set; } = "";
@@ -99,12 +105,33 @@ internal static class LyricsService
         CancellationToken token)
     {
         CacheEntry? cache = LoadCache(filePath);
-        if (!refresh && cache != null)
+        int offsetMs = cache?.OffsetMs ?? 0;
+
+        // A .lrc/.txt/.lyricsfile next to the audio (or named after the song in
+        // the Lyrics folder) always wins over the network for a normal lookup.
+        CacheEntry? sidecar = TryLoadSidecarLyrics(filePath, durationSeconds, offsetMs);
+        if (!refresh)
         {
-            return BuildState(nodeId, cache, error: null);
+            if (sidecar != null)
+            {
+                SaveCache(filePath, sidecar);
+                return BuildState(nodeId, sidecar, error: null);
+            }
+
+            if (cache != null)
+            {
+                return BuildState(nodeId, cache, error: null);
+            }
         }
 
         LyricsMetadata metadata = BuildMetadata(filePath, durationSeconds);
+        CacheEntry? local = sidecar ?? TryLoadNamedLocalLyrics(filePath, metadata, offsetMs);
+        if (!refresh && local != null)
+        {
+            SaveCache(filePath, local);
+            return BuildState(nodeId, local, error: null);
+        }
+
         try
         {
             LrclibRecord? record = await LookupAsync(metadata, token).ConfigureAwait(false);
@@ -143,10 +170,11 @@ internal static class LyricsService
         }
         catch (Exception ex)
         {
-            if (cache != null)
+            CacheEntry? fallback = local ?? cache;
+            if (fallback != null)
             {
-                // An offline refresh should still show the cached lyrics.
-                return BuildState(nodeId, cache, ex.Message);
+                // An offline refresh should still show local or cached lyrics.
+                return BuildState(nodeId, fallback, ex.Message);
             }
 
             return new LyricsState
@@ -217,6 +245,236 @@ internal static class LyricsService
         catch
         {
         }
+    }
+
+    private static CacheEntry? TryLoadSidecarLyrics(
+        string filePath,
+        double durationSeconds,
+        int offsetMs)
+    {
+        string? directory = Path.GetDirectoryName(filePath);
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            return null;
+        }
+
+        var names = new List<string>();
+        AddCandidate(names, Path.GetFileNameWithoutExtension(filePath));
+        AddCandidate(names, Path.GetFileName(directory));
+
+        // Stems keep a metadata.json with the original source path. That lets a
+        // .lrc downloaded next to the original song work for every stem too.
+        StemMetadata? stem = StemMetadata.TryRead(directory);
+        if (stem != null)
+        {
+            AddCandidate(names, stem.Artist + " - " + stem.Title);
+            AddCandidate(names, stem.Title);
+            string? sourceDirectory = Path.GetDirectoryName(stem.SourceFile);
+            if (!string.IsNullOrWhiteSpace(sourceDirectory) &&
+                !string.Equals(sourceDirectory, directory, StringComparison.OrdinalIgnoreCase))
+            {
+                AddCandidate(names, Path.GetFileNameWithoutExtension(stem.SourceFile));
+                string? sourceSidecar = FindLocalLyrics(sourceDirectory, names);
+                if (sourceSidecar != null)
+                {
+                    return BuildLocalEntry(
+                        sourceSidecar, BuildMetadata(filePath, durationSeconds), offsetMs);
+                }
+            }
+        }
+
+        string? found = FindLocalLyrics(directory, names);
+        return found == null
+            ? null
+            : BuildLocalEntry(found, BuildMetadata(filePath, durationSeconds), offsetMs);
+    }
+
+    private static CacheEntry? TryLoadNamedLocalLyrics(
+        string filePath,
+        LyricsMetadata metadata,
+        int offsetMs)
+    {
+        var names = new List<string>();
+        if (!string.IsNullOrWhiteSpace(metadata.Artist) &&
+            !string.IsNullOrWhiteSpace(metadata.Title))
+        {
+            AddCandidate(names, metadata.Artist + " - " + metadata.Title);
+        }
+
+        AddCandidate(names, metadata.Title);
+        AddCandidate(names, "lyrics");
+
+        string? directory = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            string? found = FindLocalLyrics(directory, names);
+            if (found != null)
+            {
+                CacheEntry? entry = BuildLocalEntry(found, metadata, offsetMs);
+                if (entry != null)
+                {
+                    return entry;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(metadata.EmbeddedLyrics))
+        {
+            return BuildEmbeddedEntry(metadata, offsetMs);
+        }
+
+        return null;
+    }
+
+    private static string? FindLocalLyrics(string directory, IReadOnlyList<string> names)
+    {
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            return null;
+        }
+
+        string[] folders =
+        {
+            directory,
+            Path.Combine(directory, "Lyrics"),
+            RuseFolders.Lyrics,
+        };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string folder in folders)
+        {
+            if (!seen.Add(folder) || !Directory.Exists(folder))
+            {
+                continue;
+            }
+
+            foreach (string name in names)
+            {
+                foreach (string extension in LocalLyricsExtensions)
+                {
+                    string path = Path.Combine(folder, name + extension);
+                    if (File.Exists(path))
+                    {
+                        return path;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static CacheEntry? BuildLocalEntry(
+        string path,
+        LyricsMetadata metadata,
+        int offsetMs)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length > 2_000_000)
+            {
+                return null;
+            }
+
+            string text = File.ReadAllText(path);
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return null;
+            }
+
+            string extension = Path.GetExtension(path).ToLowerInvariant();
+            var entry = new CacheEntry
+            {
+                Title = metadata.Title,
+                Artist = metadata.Artist,
+                Album = metadata.Album,
+                DurationSeconds = metadata.DurationSeconds,
+                OffsetMs = offsetMs,
+                FetchedAtUtc = DateTimeOffset.UtcNow,
+            };
+
+            if (extension is ".yaml" or ".yml")
+            {
+                if (LyricsFileParser.Parse(text, 0).Count == 0)
+                {
+                    return null;
+                }
+
+                entry.LyricsFile = text;
+                entry.Provider = "Local lyricsfile";
+            }
+            else if (LrcParser.Parse(text).Count > 0)
+            {
+                entry.SyncedLyrics = text;
+                entry.Provider = "Local " + extension;
+            }
+            else
+            {
+                entry.PlainLyrics = text;
+                entry.Provider = "Local lyrics";
+            }
+
+            return entry;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static CacheEntry BuildEmbeddedEntry(LyricsMetadata metadata, int offsetMs)
+    {
+        string text = metadata.EmbeddedLyrics ?? "";
+        var entry = new CacheEntry
+        {
+            Title = metadata.Title,
+            Artist = metadata.Artist,
+            Album = metadata.Album,
+            DurationSeconds = metadata.DurationSeconds,
+            OffsetMs = offsetMs,
+            Provider = "File tags",
+            FetchedAtUtc = DateTimeOffset.UtcNow,
+        };
+        if (LrcParser.Parse(text).Count > 0)
+        {
+            entry.SyncedLyrics = text;
+        }
+        else
+        {
+            entry.PlainLyrics = text;
+        }
+
+        return entry;
+    }
+
+    private static void AddCandidate(List<string> names, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        string value = SafeFileName(name);
+        if (value.Length > 0 &&
+            !names.Contains(value, StringComparer.OrdinalIgnoreCase))
+        {
+            names.Add(value);
+        }
+    }
+
+    private static string SafeFileName(string name)
+    {
+        char[] invalid = Path.GetInvalidFileNameChars();
+        char[] chars = name.Trim().ToCharArray();
+        for (int index = 0; index < chars.Length; index++)
+        {
+            if (Array.IndexOf(invalid, chars[index]) >= 0)
+            {
+                chars[index] = '_';
+            }
+        }
+
+        return new string(chars).Trim();
     }
 
     private static LyricsState BuildState(string nodeId, CacheEntry cache, string? error)
@@ -500,14 +758,43 @@ internal static class LyricsService
     internal static LyricsMetadata DescribeForTest(string filePath, double durationSeconds) =>
         BuildMetadata(filePath, durationSeconds);
 
+    internal static LyricsState? FindLocalForTest(
+        string nodeId,
+        string filePath,
+        double durationSeconds)
+    {
+        CacheEntry? entry = TryLoadSidecarLyrics(filePath, durationSeconds, offsetMs: 0) ??
+            TryLoadNamedLocalLyrics(
+                filePath, BuildMetadata(filePath, durationSeconds), offsetMs: 0);
+        return entry == null ? null : BuildState(nodeId, entry, error: null);
+    }
+
     private static LyricsMetadata BuildMetadata(string filePath, double durationSeconds)
     {
         string title = "";
         string artist = "";
         string album = "";
+        string? embeddedLyrics = null;
         string stemName = Path.GetFileNameWithoutExtension(filePath);
         bool isStem = StemNames.Contains(stemName);
-        if (!isStem)
+        if (isStem)
+        {
+            string? parent = Path.GetDirectoryName(filePath);
+            StemMetadata? stemMetadata = string.IsNullOrWhiteSpace(parent)
+                ? null
+                : StemMetadata.TryRead(parent);
+            if (stemMetadata != null)
+            {
+                title = stemMetadata.Title?.Trim() ?? "";
+                artist = stemMetadata.Artist?.Trim() ?? "";
+                album = stemMetadata.Album?.Trim() ?? "";
+                if (durationSeconds <= 0 && stemMetadata.DurationSeconds > 0)
+                {
+                    durationSeconds = stemMetadata.DurationSeconds;
+                }
+            }
+        }
+        else
         {
             try
             {
@@ -517,6 +804,11 @@ internal static class LyricsService
                     title = tag.Title?.Trim() ?? "";
                     artist = tag.Artist?.Trim() ?? "";
                     album = tag.Album?.Trim() ?? "";
+                    embeddedLyrics = tag.Lyrics?.Trim();
+                    if (string.IsNullOrWhiteSpace(embeddedLyrics))
+                    {
+                        embeddedLyrics = null;
+                    }
                 }
             }
             catch
@@ -562,7 +854,8 @@ internal static class LyricsService
             string.IsNullOrWhiteSpace(title) ? name : title,
             artist,
             album,
-            durationSeconds);
+            durationSeconds,
+            embeddedLyrics);
     }
 
     private static string CachePath(string filePath)

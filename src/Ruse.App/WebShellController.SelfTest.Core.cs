@@ -733,6 +733,59 @@ internal sealed partial class WebShellController
             stemMetadata.Artist == "Queen" &&
             stemMetadata.Title == "Bohemian Rhapsody" &&
             Math.Abs(stemMetadata.DurationSeconds - 355) < 0.01);
+
+        string lyricsRoot = Path.Combine(
+            Path.GetTempPath(), "ruse-lyrics-local-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(lyricsRoot);
+            string audioPath = Path.Combine(lyricsRoot, "Queen - Local Song.flac");
+            string lrcPath = Path.Combine(lyricsRoot, "Queen - Local Song.lrc");
+            File.WriteAllText(lrcPath, "[00:01.00]Local line\n");
+            LyricsState? localLyrics = LyricsService.FindLocalForTest(
+                "local", audioPath, 120);
+            run.Check("lyrics local sidecar",
+                localLyrics is { Status: "synced" } &&
+                localLyrics.Lines.Count == 1 &&
+                localLyrics.Lines[0].Text == "Local line" &&
+                localLyrics.Provider?.StartsWith("Local", StringComparison.Ordinal) == true);
+
+            string stemRoot = Path.Combine(lyricsRoot, "Queen - Local Song");
+            Directory.CreateDirectory(stemRoot);
+            var metadata = new StemMetadata
+            {
+                Title = "Local Song",
+                Artist = "Queen",
+                Album = "Local Album",
+                DurationSeconds = 120,
+                SourceFile = audioPath,
+            };
+            metadata.Write(stemRoot);
+            LyricsMetadata recognized = LyricsService.DescribeForTest(
+                Path.Combine(stemRoot, "Karaoke.wav"), 0);
+            run.Check("stem metadata recognition",
+                recognized.Artist == "Queen" &&
+                recognized.Title == "Local Song" &&
+                recognized.Album == "Local Album" &&
+                Math.Abs(recognized.DurationSeconds - 120) < 0.01);
+
+            LyricsState? stemLyrics = LyricsService.FindLocalForTest(
+                "stem", Path.Combine(stemRoot, "Karaoke.wav"), 0);
+            run.Check("stem lyrics from source sidecar",
+                stemLyrics is { Status: "synced" } &&
+                stemLyrics.Lines.Count == 1 &&
+                stemLyrics.Lines[0].Text == "Local line");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(lyricsRoot, recursive: true);
+            }
+            catch
+            {
+            }
+        }
     
         var fileNoteSource = new SourceNode("File note test", SourceKind.File);
         fileNoteSource.SetFileNote(60, 72, 25);

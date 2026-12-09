@@ -7,6 +7,9 @@ using System.Text.RegularExpressions;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using Ruse.App.Diagnostics;
+using TagLibSharp2.Core;
+using TagLibSharp2.Riff;
+using TagLibSharp2.Xiph;
 
 namespace Ruse.App;
 
@@ -402,7 +405,9 @@ internal static partial class StemSeparationService
                     $"The stem separator exited with code {process.ExitCode}: {detail}");
             }
 
-            var stems = MoveStems(work, outputName, model, options, token);
+            var stems = MoveStems(
+                work, inputPath, outputName, model, options,
+                frames / (double)DemucsSampleRate, token);
             progress?.Report(new StemProgress("done", 100));
             return new StemResult(Path.GetDirectoryName(stems[0].Path)!, stems);
         }
@@ -424,15 +429,19 @@ internal static partial class StemSeparationService
 
     private static List<StemOutput> MoveStems(
         string work,
+        string inputPath,
         string outputName,
         StemModel model,
         StemExportOptions options,
+        double durationSeconds,
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         string directory = UniqueDirectory(
             RuseFolders.Ensure(ResolveOutputRoot(options.OutputDirectory)), outputName);
         Directory.CreateDirectory(directory);
+        StemMetadata metadata = StemMetadata.Create(
+            inputPath, outputName, model, options, durationSeconds);
         var outputs = new List<StemOutput>();
         try
         {
@@ -448,6 +457,7 @@ internal static partial class StemSeparationService
 
                 string destination = Path.Combine(directory, OutputFileName(stem, options.Format));
                 ConvertAudio(source, destination, options, token);
+                ApplyStemTags(destination, StemNames[stem], metadata);
                 outputs.Add(new StemOutput(StemNames[stem], destination));
             }
 
@@ -460,10 +470,13 @@ internal static partial class StemSeparationService
                     directory, OutputFileName("karaoke", options.Format));
                 float gain = peak > 0.99f ? 0.99f / peak : 1f;
                 ConvertAudio(karaokeSource, destination, options, token, gain);
+                ApplyStemTags(destination, StemNames["karaoke"], metadata);
                 outputs.Add(new StemOutput(StemNames["karaoke"], destination));
             }
 
             token.ThrowIfCancellationRequested();
+            metadata.Stems = outputs.Select(output => output.Name).ToList();
+            metadata.Write(directory);
             return outputs;
         }
         catch
@@ -518,6 +531,128 @@ internal static partial class StemSeparationService
         }
 
         WriteFloatWav(provider, destination, token);
+    }
+
+    internal static void ApplyStemTags(string path, string stemName, StemMetadata metadata)
+    {
+        try
+        {
+            if (path.EndsWith(".flac", StringComparison.OrdinalIgnoreCase))
+            {
+                WriteFlacTags(path, stemName, metadata);
+            }
+            else if (path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+            {
+                WriteWavTags(path, stemName, metadata);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning(
+                $"Could not write metadata to {Path.GetFileName(path)}: {ex.Message}");
+        }
+    }
+
+    private static void WriteFlacTags(string path, string stemName, StemMetadata metadata)
+    {
+        FlacFileReadResult result = FlacFile.ReadFromFile(path, DefaultFileSystem.Instance);
+        if (!result.IsSuccess || result.File is not { } file)
+        {
+            return;
+        }
+
+        if (file.Tag is not { } tag)
+        {
+            return;
+        }
+
+        tag.Title = metadata.Title;
+        tag.Artist = metadata.Artist;
+        tag.Album = metadata.Album;
+        tag.AlbumArtist = metadata.AlbumArtist;
+        tag.Year = metadata.Year;
+        tag.Genre = metadata.Genre;
+        tag.Track = metadata.Track;
+        tag.TotalTracks = metadata.TotalTracks;
+        tag.DiscNumber = metadata.DiscNumber;
+        tag.TotalDiscs = metadata.TotalDiscs;
+        tag.Comment = StemComment(metadata, stemName);
+        tag.Grouping = "Ruse stems";
+        tag.EncoderSettings = "Ruse stem separation";
+        tag.DateTagged = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        if (!string.IsNullOrWhiteSpace(metadata.Isrc))
+        {
+            tag.Isrc = metadata.Isrc;
+        }
+
+        if (!string.IsNullOrWhiteSpace(metadata.MusicBrainzTrackId))
+        {
+            tag.MusicBrainzTrackId = metadata.MusicBrainzTrackId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(metadata.MusicBrainzReleaseId))
+        {
+            tag.MusicBrainzReleaseId = metadata.MusicBrainzReleaseId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(metadata.MusicBrainzArtistId))
+        {
+            tag.MusicBrainzArtistId = metadata.MusicBrainzArtistId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(metadata.MusicBrainzRecordingId))
+        {
+            tag.MusicBrainzRecordingId = metadata.MusicBrainzRecordingId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(metadata.AcoustIdId))
+        {
+            tag.AcoustIdId = metadata.AcoustIdId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(metadata.Barcode))
+        {
+            tag.Barcode = metadata.Barcode;
+        }
+
+        if (!string.IsNullOrWhiteSpace(metadata.CatalogNumber))
+        {
+            tag.CatalogNumber = metadata.CatalogNumber;
+        }
+
+        file.SaveToFile(path, DefaultFileSystem.Instance);
+    }
+
+    private static void WriteWavTags(string path, string stemName, StemMetadata metadata)
+    {
+        WavFileReadResult result = WavFile.ReadFromFile(path, DefaultFileSystem.Instance);
+        if (!result.IsSuccess || result.File is not { } file)
+        {
+            return;
+        }
+
+        RiffInfoTag info = file.InfoTag ?? new RiffInfoTag();
+        info.Title = metadata.Title;
+        info.Artist = metadata.Artist;
+        info.Album = metadata.Album;
+        info.Year = metadata.Year;
+        info.Track = metadata.Track;
+        info.Genre = metadata.Genre;
+        info.Comment = StemComment(metadata, stemName);
+        info.Software = "Ruse";
+        file.InfoTag = info;
+        file.SaveToFile(path, DefaultFileSystem.Instance);
+    }
+
+    private static string StemComment(StemMetadata metadata, string stemName)
+    {
+        string marker = string.IsNullOrWhiteSpace(metadata.ModelName)
+            ? $"Ruse stem: {stemName}"
+            : $"Ruse stem: {stemName} ({metadata.ModelName})";
+        return string.IsNullOrWhiteSpace(metadata.Comment)
+            ? marker
+            : $"{metadata.Comment} · {marker}";
     }
 
     private static void WriteFloatWav(

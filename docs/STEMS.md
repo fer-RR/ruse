@@ -62,6 +62,27 @@ piano).
 - Each separation gets its own subfolder named after the source file; a suffix
   is added if the folder already has files.
 
+## Metadata
+
+Every stem folder gets a `metadata.json` sidecar with the source track's title,
+artist, album, album artist, year, genre, track/disc numbers, comment, ISRC,
+MusicBrainz identifiers, AcoustID, barcode, catalogue number, duration, source
+path, source size, modification time and the separation model used. This lets
+the lyrics lookup and other tools recognise the stems even after they are moved
+or the source file is renamed.
+
+The same basic tags are also written into the stem files themselves:
+
+- WAV files receive RIFF INFO title, artist, album, year, track, genre, comment
+  and software fields.
+- FLAC files receive the full set, including the extended MusicBrainz and
+  AcoustID fields.
+- The comment field keeps the original comment (when present) and appends
+  `Ruse stem: <name> (<model>)`.
+
+Tag writes are best-effort: if a codec rejects the metadata, the audio and
+`metadata.json` are still written.
+
 ## Layout
 
 Stems are placed in a frame next to the original player. Two columns are used

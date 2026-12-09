@@ -1,6 +1,8 @@
 using System.IO;
 using NAudio.Wave;
 using Ruse.App.Audio;
+using TagLibSharp2.Core;
+using TagLibSharp2.Riff;
 
 namespace Ruse.App;
 
@@ -37,6 +39,61 @@ internal sealed partial class WebShellController
             StemSeparationService.SafeName("CON") != "CON" &&
             StemSeparationService.SafeName("com1") != "com1");
         run.Check("stem karaoke is input minus vocals", TestKaraokeMix());
+        run.Check("stem metadata tags", TestStemMetadataTags());
+    }
+
+    private static bool TestStemMetadataTags()
+    {
+        string root = Path.Combine(
+            Path.GetTempPath(), "ruse-stem-meta-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string path = Path.Combine(root, "Vocals.wav");
+            var format = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+            using (var writer = new WaveFileWriter(path, format))
+            {
+                writer.WriteSamples(new float[4800 * 2], 0, 4800 * 2);
+            }
+
+            var metadata = new StemMetadata
+            {
+                Title = "Bohemian Rhapsody",
+                Artist = "Queen",
+                Album = "A Night at the Opera",
+                Comment = "Original comment",
+                ModelName = "HTDemucs 4-source",
+            };
+            StemSeparationService.ApplyStemTags(path, "Vocals", metadata);
+
+            WavFileReadResult result = WavFile.ReadFromFile(path, DefaultFileSystem.Instance);
+            if (!result.IsSuccess || result.File is not { } file)
+            {
+                return false;
+            }
+
+            RiffInfoTag? info = file.InfoTag;
+            return info != null &&
+                   info.Title == "Bohemian Rhapsody" &&
+                   info.Artist == "Queen" &&
+                   info.Album == "A Night at the Opera" &&
+                   info.Comment != null &&
+                   info.Comment.Contains("Ruse stem: Vocals", StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch
+            {
+            }
+        }
     }
 
     private static bool TestKaraokeMix()

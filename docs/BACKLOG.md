@@ -28,9 +28,17 @@ Keep this short. Nothing is started unless noted.
   metadata, exact-duration matching, local cache, line-synced panel tied to the
   file player position, offset nudging, `.lrc` import and remove. Docs:
   `docs/LYRICS.md`.
-- [x] Lyrics refinement (2026-12-08): movable/resizable-position panel with
-  persisted placement, word-level highlighting from enhanced LRC and LRCLIB
-  word-synced Lyricsfiles, and word-sync preference in search results.
+- [x] Lyrics refinement (2026-12-08): movable panel with persisted placement,
+  word-level highlighting from enhanced LRC and LRCLIB word-synced Lyricsfiles,
+  and word-sync preference in search results.
+- [x] Local-first lyrics (2026-12-08): sidecar `.lrc`/`.txt`/Lyricsfile,
+  `Lyrics` subfolder, `Documents\Ruse\Lyrics` names, embedded tag lyrics and
+  stem source-folder lookup run before LRCLIB. A sidecar can therefore be
+  downloaded once and never fetched again.
+- [x] Stem metadata (2026-12-08): every stem folder keeps a `metadata.json`
+  with source tags, identifiers, duration, source path and model; WAV/FLAC
+  stems also receive embedded title/artist/album/comment tags. Lyrics lookup
+  uses this sidecar to find lyrics saved next to the original song.
 - [ ] Lyrics refinement next: choose between multiple LRCLIB matches and
   optional Whisper alignment for plain lyrics.
 
