@@ -26,6 +26,47 @@ const RouteCheckDialog = lazy(() => import('./RouteCheckDialog'));
 const nodeTypes = { ruseNode: RuseNode };
 const edgeTypes = { ruseEdge: RuseEdge };
 
+/**
+ * The minimap only exists when a node is outside the viewport. Keeping the
+ * viewport subscription in this leaf means panning does not re-render the
+ * entire ReactFlow subtree in GraphCanvas.
+ */
+function MiniMapGate({ enabled, timelineOpen }: { enabled: boolean; timelineOpen: boolean }) {
+  const viewportWidth = useViewportStore(state => state.width);
+  const viewportHeight = useViewportStore(state => state.height);
+  const viewportTransform = useViewportStore(state => state.transform);
+  const flowNodes = useNodesStore(state => state.nodes);
+  const show = useMemo(() => {
+    if (!enabled || !viewportWidth || !viewportHeight) return false;
+    const [tx, ty, zoom] = viewportTransform;
+    const left = -tx / zoom;
+    const top = -ty / zoom;
+    const right = (viewportWidth - tx) / zoom;
+    const bottom = (viewportHeight - ty) / zoom;
+    return flowNodes.some(node => {
+      const width = node.measured?.width ?? 204;
+      const height = node.measured?.height ?? 140;
+      return node.position.x + width < left ||
+        node.position.x > right ||
+        node.position.y + height < top ||
+        node.position.y > bottom;
+    });
+  }, [enabled, viewportWidth, viewportHeight, viewportTransform, flowNodes]);
+
+  if (!show) return null;
+  return (
+    <MiniMap
+      className="ruse-minimap"
+      style={timelineOpen ? { bottom: 'min(var(--timeline-dock-height, 340px), calc(100% - 120px))' } : undefined}
+      pannable
+      zoomable
+      nodeColor={node => (node.data as RuseFlowNode['data']).accent}
+      nodeStrokeWidth={2}
+      maskColor="rgba(7, 10, 14, 0.76)"
+    />
+  );
+}
+
 interface GraphCanvasProps {
   graph: GraphSnapshot;
   settings: SettingsModel;
@@ -110,6 +151,7 @@ export default function GraphCanvas({
   const { t } = useI18n();
   const flow = useReactFlow();
   const nodes = useGraphNodes();
+  const flowNodes = useNodesStore(state => state.nodes);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(() => new Set());
   const [zoom, setZoom] = useState(1);
   const graphSeen = useRef(false);
@@ -583,28 +625,6 @@ export default function GraphCanvas({
     }
   };
 
-  const viewportWidth = useViewportStore(state => state.width);
-  const viewportHeight = useViewportStore(state => state.height);
-  const viewportTransform = useViewportStore(state => state.transform);
-  const flowNodes = useNodesStore(state => state.nodes);
-  const anyNodeOffscreen = useMemo(() => {
-    if (!viewportWidth || !viewportHeight) return false;
-    const [tx, ty, zoomValue] = viewportTransform;
-    const left = -tx / zoomValue;
-    const top = -ty / zoomValue;
-    const right = (viewportWidth - tx) / zoomValue;
-    const bottom = (viewportHeight - ty) / zoomValue;
-    return flowNodes.some(node => {
-      const width = node.measured?.width ?? 204;
-      const height = node.measured?.height ?? 140;
-      return node.position.x + width < left ||
-        node.position.x > right ||
-        node.position.y + height < top ||
-        node.position.y > bottom;
-    });
-  }, [viewportWidth, viewportHeight, viewportTransform, flowNodes]);
-  const showMiniMap = graph.nodes.length > 0 && settings.minimapMode !== 1 && anyNodeOffscreen;
-
   return (
     <>
       <ReactFlow
@@ -703,15 +723,10 @@ export default function GraphCanvas({
           <button title={t('Zoom in')} aria-label={t('Zoom in')} onClick={() => flow.zoomIn({ duration: 120 })}><Plus size={24} /></button>
           <button title={t('Fit graph (F)')} aria-label={t('Fit graph')} onClick={onFitGraph}><Maximize2 size={24} /></button>
         </Panel>
-        {showMiniMap && <MiniMap
-          className="ruse-minimap"
-          style={timelineOpen ? { bottom: 'min(var(--timeline-dock-height, 340px), calc(100% - 120px))' } : undefined}
-          pannable
-          zoomable
-          nodeColor={node => (node.data as RuseFlowNode['data']).accent}
-          nodeStrokeWidth={2}
-          maskColor="rgba(7, 10, 14, 0.76)"
-        />}
+        <MiniMapGate
+          enabled={graph.nodes.length > 0 && settings.minimapMode !== 1}
+          timelineOpen={timelineOpen}
+        />
         <RouteHintOverlay nodes={nodes} links={graph.links} sourceSignature={sourceSignature} />
       </ReactFlow>
       {showRouteCheck && (

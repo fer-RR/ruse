@@ -13,16 +13,12 @@ export default function RouteHintOverlay({ nodes, links, sourceSignature }: {
   links: LinkModel[];
   sourceSignature: string;
 }) {
-  const { t } = useI18n();
   const telemetry = useGlobalTelemetry();
   const [hintId, setHintId] = useState<string | null>(null);
   const soundStarted = useRef(new Map<string, number>());
   const dismissed = useRef(new Set<string>());
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
-  const width = useViewportStore(state => state.width);
-  const height = useViewportStore(state => state.height);
-  const transform = useViewportStore(state => state.transform);
 
   const connected = useMemo(() => {
     const ids = new Set<string>();
@@ -73,7 +69,14 @@ export default function RouteHintOverlay({ nodes, links, sourceSignature }: {
 
   const node = hintId ? nodes.find(candidate => candidate.id === hintId) : undefined;
   if (!node) return null;
+  return <RouteHintBubble node={node} />;
+}
 
+function RouteHintBubble({ node }: { node: RuseFlowNode }) {
+  const { t } = useI18n();
+  const width = useViewportStore(state => state.width);
+  const height = useViewportStore(state => state.height);
+  const transform = useViewportStore(state => state.transform);
   const nodeWidth = node.measured?.width ?? 204;
   const nodeHeight = node.measured?.height ?? 140;
   const [translateX, translateY, zoom] = transform;
