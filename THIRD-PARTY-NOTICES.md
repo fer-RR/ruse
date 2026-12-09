@@ -66,8 +66,11 @@ the Ruse installer or portable ZIP.
 - **OpenTK, OpenTK.Core, OpenTK.Mathematics, OpenTK.Audio.OpenAL** —
   Copyright (c) The Open Toolkit library authors.
   https://github.com/opentk/opentk
-- **React, React DOM, Scheduler, zustand, use-sync-external-store, classcat** —
-  https://react.dev, https://github.com/pmndrs/zustand,
+- **React, React DOM, React Compiler Runtime, Scheduler, zustand,
+  use-sync-external-store, classcat** —
+  https://react.dev,
+  https://github.com/facebook/react/tree/main/packages/react-compiler-runtime,
+  https://github.com/pmndrs/zustand,
   https://github.com/dai-shi/use-sync-external-store,
   https://github.com/tobiaslins/classcat
 - **@xyflow/react / @xyflow/system** — Copyright (c) webkid GmbH.

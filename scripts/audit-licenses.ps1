@@ -94,7 +94,7 @@ function Test-NoticeCoverage([string]$id) {
     if ($lower -match '^newtonsoft' -and $notices -match "Newtonsoft") { return $true }
     if ($lower -match '^sharpcompress' -and $notices -match "SharpCompress") { return $true }
     if ($lower -match '^numsharp' -and $notices -match "NumSharp") { return $true }
-    if ($lower -match '^(react|react-dom|scheduler)$' -and $notices -match "React") { return $true }
+    if ($lower -match '^(react|react-dom|react-compiler-runtime|scheduler)$' -and $notices -match "React") { return $true }
     if ($lower -match '^@xyflow|^zustand|^classcat|^use-sync-external-store' -and
         $notices -match "React Flow dependencies") {
         return $true
