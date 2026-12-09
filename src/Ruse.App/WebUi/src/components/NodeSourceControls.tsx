@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import {
-  Activity, Check, ClipboardPaste, Copy, FileText, FolderOpen, Play, Radio, Save, Settings, Sparkles, Square, Volume2, VolumeX, X,
+  Activity, Check, ClipboardPaste, Copy, FileText, FolderOpen, Mic, Play, Radio, Save, Settings, Sparkles, Square, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { send } from '../bridge';
 import { formatGainDb, nextVolumeValue } from '../gain';
@@ -232,6 +232,14 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
           onClick={() => send('lyrics-find', { id: node.id, refresh: false })}
         >
           <FileText size={11} /> {t('Lyrics')}
+        </button>
+        <button
+          className="small-button"
+          disabled={!hasFile}
+          title={t('Sing with karaoke scoring')}
+          onClick={() => send('score-open', { id: node.id })}
+        >
+          <Mic size={11} /> {t('Sing')}
         </button>
         <button
           className="icon-button compact"

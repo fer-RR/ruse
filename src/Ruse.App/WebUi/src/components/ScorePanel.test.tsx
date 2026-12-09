@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import ScorePanel from './ScorePanel';
+import { publishScore, publishScoreNotes } from '../scoreStore';
+import type { ScoreState } from '../types';
+
+afterEach(() => {
+  cleanup();
+  publishScore(null);
+  publishScoreNotes([]);
+});
+
+function state(overrides: Partial<ScoreState> = {}): ScoreState {
+  return {
+    nodeId: 'karaoke',
+    status: 'ready',
+    progress: 1,
+    total: 0,
+    best: 0,
+    notesHit: 0,
+    notesTotal: 12,
+    combo: 0,
+    pitchValid: false,
+    pitchMidi: 0,
+    pitchCents: 0,
+    pitchHz: 0,
+    pitchConfidence: 0,
+    positionSeconds: 0,
+    durationSeconds: 180,
+    currentNoteStartMs: 0,
+    currentNoteEndMs: 0,
+    currentNoteMidi: 0,
+    latencyMs: 100,
+    toleranceSemitones: 1,
+    ...overrides,
+  };
+}
+
+describe('ScorePanel', () => {
+  it('starts from the ready state with the current latency and difficulty', async () => {
+    publishScore(state());
+    const onStart = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <ScorePanel
+        lyrics={null}
+        onStart={onStart}
+        onStop={() => {}}
+        onLatency={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('Karaoke score')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith(100, 1);
+  });
+
+  it('shows the running score and a stop action', () => {
+    publishScore(state({ status: 'running', total: 84, notesHit: 8, combo: 4 }));
+    const onStop = vi.fn();
+
+    render(
+      <ScorePanel
+        lyrics={null}
+        onStart={() => {}}
+        onStop={onStop}
+        onLatency={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('84')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+  });
+
+  it('shows the backend error', () => {
+    publishScore(state({
+      status: 'error',
+      error: 'Scoring needs the vocal stem. Separate stems first.',
+    }));
+
+    render(
+      <ScorePanel
+        lyrics={null}
+        onStart={() => {}}
+        onStop={() => {}}
+        onLatency={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('Scoring needs the vocal stem. Separate stems first.')).toBeTruthy();
+  });
+});

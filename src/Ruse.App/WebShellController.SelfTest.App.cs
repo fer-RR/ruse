@@ -263,6 +263,9 @@ internal sealed partial class WebShellController
             IsInsideFrame(edgeNode, membershipFrame) &&
             !IsInsideFrame(outsideNode, membershipFrame));
 
+        run.Check("score engine", TestScoreEngine());
+        run.Check("score reference analysis", TestScoreReference());
+
         var insertTemplate = new FrameTemplate
         {
             Name = "Web parity insert",
@@ -700,5 +703,83 @@ internal sealed partial class WebShellController
     
         ClearGraph();
         ClearHistory();
+    }
+    private static bool TestScoreEngine()
+    {
+        var reference = new ScoreReference
+        {
+            DurationMs = 2000,
+            Notes =
+            [
+                new ScoreNote { StartMs = 0, EndMs = 1000, Midi = 60 },
+                new ScoreNote { StartMs = 1000, EndMs = 2000, Midi = 64 },
+            ],
+        };
+
+        var engine = new ScoreEngine(reference, toleranceSemitones: 1, latencyMs: 0);
+        for (int index = 0; index < 50; index++)
+        {
+            engine.AddFrame(new ScorePitchFrame(true, 60.5f, 50, 277, 0.9f, index), index * 0.02);
+        }
+
+        for (int index = 0; index < 50; index++)
+        {
+            // One octave above the second note; octave folding should accept it.
+            engine.AddFrame(new ScorePitchFrame(true, 76.4f, 40, 554, 0.9f, index), 1.0 + index * 0.02);
+        }
+
+        ScoreSnapshot folded = engine.Snapshot();
+
+        var strict = new ScoreEngine(reference, toleranceSemitones: 0.5, latencyMs: 0);
+        for (int index = 0; index < 50; index++)
+        {
+            strict.AddFrame(new ScorePitchFrame(true, 61.0f, 100, 277, 0.9f, index), index * 0.02);
+        }
+
+        ScoreSnapshot missed = strict.Snapshot();
+        return folded.Total > 99.0 && folded.NotesHit == 2 && missed.Total < 0.1;
+    }
+
+    private static bool TestScoreReference()
+    {
+        string path = Path.Combine(
+            Path.GetTempPath(), "ruse-score-" + Guid.NewGuid().ToString("N") + ".wav");
+        try
+        {
+            const int rate = 48000;
+            const double seconds = 1.8;
+            int samples = (int)(rate * seconds);
+            var pcm = new short[samples];
+            for (int index = 0; index < samples; index++)
+            {
+                double time = index / (double)rate;
+                double frequency = time < 0.6 ? 220 : time < 1.2 ? 330 : 440;
+                double envelope = time < 0.1 || time > 1.7
+                    ? 0
+                    : 0.55 * Math.Sin(Math.PI * 2 * frequency * time);
+                pcm[index] = (short)(Math.Clamp(envelope, -1, 1) * short.MaxValue);
+            }
+
+            using (var writer = new WaveFileWriter(path, new WaveFormat(rate, 16, 1)))
+            {
+                var bytes = new byte[pcm.Length * 2];
+                Buffer.BlockCopy(pcm, 0, bytes, 0, bytes.Length);
+                writer.Write(bytes, 0, bytes.Length);
+            }
+
+            ScoreReference reference = ScoreReferenceAnalyzer.Analyze(path);
+            return reference.Notes.Count >= 2 &&
+                   reference.Notes.Any(note => Math.Abs(note.Midi - 57) <= 1) &&
+                   reference.Notes.Any(note => Math.Abs(note.Midi - 64) <= 1) &&
+                   reference.Notes.Any(note => Math.Abs(note.Midi - 69) <= 1);
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
     }
 }

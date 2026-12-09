@@ -423,6 +423,36 @@ export interface LyricsState {
   lines: LyricsLine[];
 }
 
+export interface ScoreNote {
+  startMs: number;
+  endMs: number;
+  midi: number;
+}
+
+export interface ScoreState {
+  nodeId: string;
+  status: 'preparing' | 'ready' | 'running' | 'finished' | 'error' | string;
+  progress: number;
+  error?: string | null;
+  total: number;
+  best: number;
+  notesHit: number;
+  notesTotal: number;
+  combo: number;
+  pitchValid: boolean;
+  pitchMidi: number;
+  pitchCents: number;
+  pitchHz: number;
+  pitchConfidence: number;
+  positionSeconds: number;
+  durationSeconds: number;
+  currentNoteStartMs: number;
+  currentNoteEndMs: number;
+  currentNoteMidi: number;
+  latencyMs: number;
+  toleranceSemitones: number;
+}
+
 export interface NodeTelemetry {
   level: number;
   levelLeft?: number;

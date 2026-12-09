@@ -410,6 +410,44 @@ internal sealed class GraphDto
     public bool Running { get; set; }
 }
 
+internal sealed class ScoreNoteDto
+{
+    public double StartMs { get; set; }
+    public double EndMs { get; set; }
+    public int Midi { get; set; }
+}
+
+internal sealed class ScoreNotesDto
+{
+    public string NodeId { get; set; } = "";
+    public List<ScoreNoteDto> Notes { get; set; } = new();
+}
+
+internal sealed class ScoreStateDto
+{
+    public string NodeId { get; set; } = "";
+    public string Status { get; set; } = "idle";
+    public double Progress { get; set; }
+    public string? Error { get; set; }
+    public double Total { get; set; }
+    public double Best { get; set; }
+    public int NotesHit { get; set; }
+    public int NotesTotal { get; set; }
+    public int Combo { get; set; }
+    public bool PitchValid { get; set; }
+    public float PitchMidi { get; set; }
+    public float PitchCents { get; set; }
+    public float PitchHz { get; set; }
+    public float PitchConfidence { get; set; }
+    public double PositionSeconds { get; set; }
+    public double DurationSeconds { get; set; }
+    public double CurrentNoteStartMs { get; set; }
+    public double CurrentNoteEndMs { get; set; }
+    public int CurrentNoteMidi { get; set; }
+    public double LatencyMs { get; set; }
+    public double ToleranceSemitones { get; set; }
+}
+
 internal sealed class GraphWarningDto
 {
     public string SourceId { get; set; } = "";

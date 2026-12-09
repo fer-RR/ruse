@@ -1,0 +1,93 @@
+using System.Diagnostics;
+
+namespace Ruse.App.Audio;
+
+/// <summary>
+/// Reads the singer's microphone from a private source subscription and
+/// publishes a pitch frame roughly every 20 ms. The worker never runs on the
+/// audio render thread.
+/// </summary>
+public sealed class ScorePitchWorker : IDisposable
+{
+    private const int BlockFrames = 960; // 20 ms at 48 kHz.
+    private readonly SourceNode.Subscription _subscription;
+    private readonly NotePitchTracker _tracker = new(highResolution: true);
+    private readonly Thread _thread;
+    private volatile bool _running = true;
+
+    public ScorePitchWorker(SourceNode.Subscription subscription)
+    {
+        _subscription = subscription;
+        _thread = new Thread(Loop)
+        {
+            IsBackground = true,
+            Name = "Ruse score pitch",
+            Priority = ThreadPriority.BelowNormal,
+        };
+        _thread.Start();
+    }
+
+    public event Action<ScorePitchFrame>? Frame;
+
+    public void Dispose()
+    {
+        if (!_running)
+        {
+            return;
+        }
+
+        _running = false;
+        if (Thread.CurrentThread != _thread && _thread.IsAlive)
+        {
+            _thread.Join(1000);
+        }
+    }
+
+    private void Loop()
+    {
+        var block = new float[BlockFrames * 2];
+        while (_running)
+        {
+            int read = _subscription.Read(block);
+            if (read <= 0)
+            {
+                Thread.Sleep(2);
+                continue;
+            }
+
+            int frames = read / 2;
+            if (frames <= 0)
+            {
+                continue;
+            }
+
+            _tracker.Add(block.AsSpan(0, frames * 2), frames);
+            bool valid = _tracker.TryGetPitch(out float hz) &&
+                         _tracker.Confidence >= 0.35f &&
+                         hz >= 60f && hz <= 1100f;
+            float midi = 0f;
+            float cents = 0f;
+            if (valid)
+            {
+                midi = (float)(69.0 + 12.0 * Math.Log2(hz / 440.0));
+                int nearest = (int)Math.Round(midi);
+                cents = (float)((midi - nearest) * 100.0);
+            }
+
+            try
+            {
+                Frame?.Invoke(new ScorePitchFrame(
+                    valid,
+                    midi,
+                    cents,
+                    valid ? hz : 0f,
+                    _tracker.Confidence,
+                    Stopwatch.GetTimestamp()));
+            }
+            catch
+            {
+                // A UI subscriber must not be able to stop the capture worker.
+            }
+        }
+    }
+}

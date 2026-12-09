@@ -568,6 +568,12 @@ internal sealed partial class WebShellController : IDisposable
             case "lyrics-offset": SetLyricsOffset(String(message, "id"), (int)Number(message, "offsetMs")); break;
             case "lyrics-import": ImportLyrics(String(message, "id")); break;
             case "lyrics-clear": ClearLyrics(String(message, "id")); break;
+            case "score-open": OpenScore(String(message, "id")); break;
+            case "score-start": StartScore(String(message, "id"), Number(message, "latencyMs", 100), Number(message, "tolerance", 1)); break;
+            case "score-stop": StopScore(); break;
+            case "score-close": CloseScore(); break;
+            case "score-latency": SetScoreLatency(Number(message, "value", 100)); break;
+            case "score-tolerance": SetScoreTolerance(Number(message, "value", 1)); break;
             case "stem-download-model": DownloadStemModel(String(message, "id"), String(message, "model")); break;
             case "stem-download": DownloadStemModel("", String(message, "model")); break;
             case "stem-delete": DeleteStemModel(String(message, "model")); break;

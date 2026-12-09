@@ -32,10 +32,11 @@ import type { FrameHandle } from './components/FrameLayer';
 import MixerPanel from './components/MixerPanel';
 import TimelineBoundary from './components/TimelineBoundary';
 import { loadDiagnosticsLayout, saveDiagnosticsLayout } from './diagnostics';
+import { publishScore, publishScoreNotes } from './scoreStore';
 import type {
   CatalogItem, CatalogSnapshot, ChainEditorRequest, FileAnalysis, FirstRouteResult, FrameModel, GraphSnapshot, HistorySnapshot,
   LinkStateUpdate, MediaListModel, MixerInputStateUpdate, MixerStateUpdate, NodeStateUpdate, SettingsModel, StatusMessage,
-  TelemetrySnapshot, LyricsState,
+  TelemetrySnapshot, LyricsState, ScoreNote, ScoreState,
 } from './types';
 import {
   isCatalogSnapshot,
@@ -62,6 +63,7 @@ const FirstRouteDialog = lazy(() => import('./components/FirstRouteDialog'));
 const SupportReportDialog = lazy(() => import('./components/SupportReportDialog'));
 const ProcessPickerDialog = lazy(() => import('./components/ProcessPickerDialog'));
 const LyricsPanel = lazy(() => import('./components/LyricsPanel'));
+const ScorePanel = lazy(() => import('./components/ScorePanel'));
 
 function sendSettings(next: SettingsModel): void {
   const rest: Record<string, unknown> = { ...next };
@@ -167,6 +169,7 @@ export default function App() {
   const [alert, setAlert] = useState<StatusMessage | null>(null);
   const [toast, setToast] = useState<StatusMessage | null>(null);
   const [lyrics, setLyrics] = useState<LyricsState | null>(null);
+  const [scoreNodeId, setScoreNodeId] = useState<string | null>(null);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 4500);
@@ -323,6 +326,13 @@ export default function App() {
       setLyrics(null);
     }
   }, [graph.nodes, lyrics]);
+  useEffect(() => {
+    if (!scoreNodeId || graph.nodes.some(node => node.id === scoreNodeId)) return;
+    send('score-close');
+    setScoreNodeId(null);
+    publishScore(null);
+    publishScoreNotes([]);
+  }, [graph.nodes, scoreNodeId]);
   useEffect(() => { framesRef.current = frames; }, [frames]);
   useEffect(() => { settingsRef.current = settings; }, [settings]);
   useEffect(() => {
@@ -954,6 +964,20 @@ export default function App() {
         if (!next || typeof next.nodeId !== 'string') break;
         if (!Array.isArray(next.lines)) next.lines = [];
         setLyrics(next.status === 'cleared' ? null : next);
+        break;
+      }
+      case 'score-state': {
+        const next = payload as ScoreState | null;
+        if (!next || typeof next.nodeId !== 'string') break;
+        if (next.status === 'preparing') publishScoreNotes([]);
+        publishScore(next);
+        setScoreNodeId(current => current === next.nodeId ? current : next.nodeId);
+        break;
+      }
+      case 'score-notes': {
+        const next = payload as { nodeId?: string; notes?: ScoreNote[] } | null;
+        if (!next || typeof next.nodeId !== 'string') break;
+        publishScoreNotes(Array.isArray(next.notes) ? next.notes : []);
         break;
       }
       case 'startup-progress': {
@@ -2101,6 +2125,22 @@ export default function App() {
           setLyrics(null);
         }}
         onClose={() => setLyrics(null)}
+      /></Suspense>}
+      {scoreNodeId && <Suspense fallback={null}><ScorePanel
+        lyrics={lyrics?.nodeId === scoreNodeId ? lyrics : null}
+        onStart={(latencyMs, tolerance) => send('score-start', {
+          id: scoreNodeId,
+          latencyMs,
+          tolerance,
+        })}
+        onStop={() => send('score-stop')}
+        onLatency={value => send('score-latency', { value })}
+        onClose={() => {
+          send('score-close');
+          setScoreNodeId(null);
+          publishScore(null);
+          publishScoreNotes([]);
+        }}
       /></Suspense>}
     </div>
     {startup.visible && (
