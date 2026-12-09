@@ -31,6 +31,7 @@ internal sealed partial class WebShellController
         run.Check("output wave frame alignment", LatencySelfTest.TestOutputWaveFrameAlignment());
         run.Check("graph swap under load", LatencySelfTest.TestGraphSwapUnderLoad());
         run.Check("graph mutation/compile race", LatencySelfTest.TestGraphMutationCompileRace());
+        run.Check("engine graph boundary fade", LatencySelfTest.TestEngineBlockBoundaryFade());
         run.Check("modifier fault recovery", LatencySelfTest.TestModifierFaultRecovery());
         run.Check("network packet reorder", LatencySelfTest.TestNetworkPacketReorder());
         run.Check("mixer node pan/mute/solo/crossfade/auto gain/width", LatencySelfTest.TestMixerNode());

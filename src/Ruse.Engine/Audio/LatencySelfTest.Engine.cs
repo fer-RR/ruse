@@ -927,6 +927,39 @@ public static partial class LatencySelfTest
         }
     }
 
+    public static bool TestEngineBlockBoundaryFade()
+    {
+        var output = OutputNode.CreateForTest(static (_, _) => { });
+        try
+        {
+            var previous = new float[240 * 2];
+            Array.Fill(previous, 0.5f);
+            output.SubmitEngineBlock(previous);
+
+            var next = new float[240 * 2];
+            output.SubmitEngineBlock(next, fadeFromPrevious: true);
+
+            var discard = new float[240 * 2];
+            var read = new float[240 * 2];
+            if (output.ReadOfflineBlock(discard) != discard.Length ||
+                output.ReadOfflineBlock(read) != read.Length)
+            {
+                return false;
+            }
+
+            float middle = read[(AudioEngineConfig.CrossfadeFrames / 2) * 2];
+            return Math.Abs(read[0] - 0.5f) < 1e-4f &&
+                   Math.Abs(read[1] - 0.5f) < 1e-4f &&
+                   middle > 0.15f && middle < 0.35f &&
+                   Math.Abs(read[^2]) < 1e-3f &&
+                   Math.Abs(read[^1]) < 1e-3f;
+        }
+        finally
+        {
+            output.Dispose();
+        }
+    }
+
     public static bool TestTimelineMarkersAndCopy()
     {
         var timeline = new TimelineService();

@@ -230,7 +230,42 @@ public sealed partial class OutputNode : IDisposable
     public double EngineQueuePercent =>
         _engineBuffer.AvailableToRead / (48000.0 * 2 * EngineRingSeconds) * 100.0;
 
-    internal void SubmitEngineBlock(ReadOnlySpan<float> block) => _engineBuffer.Write(block);
+    private float _engineLastSubmittedLeft;
+    private float _engineLastSubmittedRight;
+
+    /// <summary>
+    /// Queues one rendered block. The first block of a rebuilt graph fades in
+    /// from the last sample the previous graph submitted, so a route change
+    /// cannot step the waveform at the boundary.
+    /// </summary>
+    internal void SubmitEngineBlock(Span<float> block, bool fadeFromPrevious = false)
+    {
+        if (fadeFromPrevious && block.Length >= 2)
+        {
+            int frames = block.Length / 2;
+            int fade = Math.Min(frames, AudioEngineConfig.CrossfadeFrames);
+            if (fade > 0)
+            {
+                float left = _engineLastSubmittedLeft;
+                float right = _engineLastSubmittedRight;
+                float span = Math.Max(1, fade - 1);
+                for (int frame = 0; frame < fade; frame++)
+                {
+                    float t = frame / span;
+                    int index = frame * 2;
+                    block[index] = left + ((block[index] - left) * t);
+                    block[index + 1] = right + ((block[index + 1] - right) * t);
+                }
+            }
+        }
+
+        int written = _engineBuffer.Write(block);
+        if (written >= 2)
+        {
+            _engineLastSubmittedLeft = block[written - 2];
+            _engineLastSubmittedRight = block[written - 1];
+        }
+    }
 
     public void SetOutputClockResampler(bool enabled)
     {
@@ -250,6 +285,8 @@ public sealed partial class OutputNode : IDisposable
         _engineFadeIn = 0;
         _engineLastLeft = 0f;
         _engineLastRight = 0f;
+        _engineLastSubmittedLeft = 0f;
+        _engineLastSubmittedRight = 0f;
     }
 
     internal bool ApplyClipGuard(float[] mix, int frames)

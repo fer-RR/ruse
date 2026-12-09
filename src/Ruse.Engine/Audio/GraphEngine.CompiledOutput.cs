@@ -32,6 +32,7 @@ internal sealed partial class GraphEngine : IDisposable
             private float _groupGain = 1f;
             private bool _groupMuted;
             private bool _groupSolo;
+            private bool _firstBlock = true;
 
             public OutputState(OutputNode output, int blockFrames, float[] mix, float[] temp)
             {
@@ -68,7 +69,7 @@ internal sealed partial class GraphEngine : IDisposable
                 {
                     Array.Clear(_mix);
                     _output.SetMixResult(0f, 0f, -60f, -60f, false);
-                    _output.SubmitEngineBlock(_mix);
+                    Submit();
                     return;
                 }
 
@@ -260,7 +261,13 @@ internal sealed partial class GraphEngine : IDisposable
                     float.IsFinite(dbLeft) ? dbLeft : -60f,
                     float.IsFinite(dbRight) ? dbRight : -60f,
                     clipped);
-                _output.SubmitEngineBlock(_mix);
+                Submit();
+            }
+
+            private void Submit()
+            {
+                _output.SubmitEngineBlock(_mix, _firstBlock);
+                _firstBlock = false;
             }
 
             private void Add(float[] source) => AddInto(_mix, source);

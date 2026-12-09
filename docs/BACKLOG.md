@@ -383,6 +383,9 @@ Keep this short. Nothing is started unless noted.
   a 10 ms USB mic, 10 ms for a low-latency endpoint), engine queue (2 blocks),
   output buffer (device periods + exclusive margin) and endpoint period.
   Effects add their own latency on top.
+- [x] Fade the first block of every rebuilt graph from the last sample the
+  previous graph submitted, so connecting or disconnecting a route no longer
+  steps the waveform.
 - [ ] Crossfade compiled snapshots when an effect's latency changes (pitch
   shift 43/85 ms, harmonizer, RNNoise/DeepFilterNet, compressor lookahead).
 - [ ] Smooth third-party room-reverb Size and harmonizer mode transitions.
