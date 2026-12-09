@@ -26,6 +26,8 @@ internal sealed partial class WebShellController
     private double _scoreLatencyMs = 100;
     private double _scoreTolerance = 1;
     private double _scoreBest;
+    private string _scoreMicDeviceId = "";
+    private string _scoreMicName = "";
     private int _scoreGeneration;
 
     private void OpenScore(string id)
@@ -45,6 +47,15 @@ internal sealed partial class WebShellController
         }
 
         _scoreKaraokeSource = source;
+        var existingMic = _nodes.Values
+            .Select(entry => entry.Source)
+            .FirstOrDefault(candidate => candidate is { Kind: SourceKind.Device });
+        var defaultMic = _catalog.Inputs.FirstOrDefault(item =>
+            !string.IsNullOrWhiteSpace(item.DeviceId) &&
+            !string.Equals(item.Direction, "output", StringComparison.OrdinalIgnoreCase));
+        _scoreMicDeviceId = existingMic?.DeviceId ?? defaultMic?.DeviceId ?? "";
+        _scoreMicName = existingMic?.Title ?? defaultMic?.Name ?? "";
+
         string? vocalPath = FindVocalStem(source.FilePath);
         if (vocalPath == null)
         {
@@ -142,7 +153,7 @@ internal sealed partial class WebShellController
         PostScoreState("ready", progress: 1);
     }
 
-    private void StartScore(string id, double latencyMs, double toleranceSemitones)
+    private void StartScore(string id, double latencyMs, double toleranceSemitones, string micDeviceId)
     {
         if (_scoreReference == null || _scoreNodeId != id)
         {
@@ -182,7 +193,7 @@ internal sealed partial class WebShellController
 
         try
         {
-            if (!EnsureScoreMicrophone())
+            if (!EnsureScoreMicrophone(micDeviceId))
             {
                 PostScoreError("No microphone input is available.");
                 return;
@@ -214,16 +225,41 @@ internal sealed partial class WebShellController
         }
     }
 
-    private bool EnsureScoreMicrophone()
+    private bool EnsureScoreMicrophone(string? requestedDeviceId)
     {
-        SourceNode? existing = _nodes.Values
-            .Select(entry => entry.Source)
-            .FirstOrDefault(candidate => candidate is { Kind: SourceKind.Device });
+        string wanted = (requestedDeviceId ?? "").Trim();
+        SourceNode? existing = wanted.Length > 0
+            ? _nodes.Values
+                .Select(entry => entry.Source)
+                .FirstOrDefault(candidate =>
+                    candidate is { Kind: SourceKind.Device } &&
+                    string.Equals(candidate.DeviceId, wanted, StringComparison.OrdinalIgnoreCase))
+            : _nodes.Values
+                .Select(entry => entry.Source)
+                .FirstOrDefault(candidate => candidate is { Kind: SourceKind.Device });
+
+        CatalogItemDto? input = null;
+        if (existing == null)
+        {
+            input = wanted.Length > 0
+                ? _catalog.Inputs.FirstOrDefault(item =>
+                    string.Equals(item.DeviceId, wanted, StringComparison.OrdinalIgnoreCase))
+                : _catalog.Inputs.FirstOrDefault(item =>
+                    !string.IsNullOrWhiteSpace(item.DeviceId) &&
+                    !string.Equals(item.Direction, "output", StringComparison.OrdinalIgnoreCase));
+            if (input?.DeviceId == null)
+            {
+                return false;
+            }
+        }
+
         if (existing != null)
         {
             _scoreMicSource = existing;
             _scoreMicTemporary = false;
             _scoreMicStarted = false;
+            _scoreMicDeviceId = existing.DeviceId ?? wanted;
+            _scoreMicName = existing.Title;
             if (!existing.IsRunning)
             {
                 existing.Start();
@@ -232,15 +268,7 @@ internal sealed partial class WebShellController
         }
         else
         {
-            CatalogItemDto? input = _catalog.Inputs.FirstOrDefault(item =>
-                !string.IsNullOrWhiteSpace(item.DeviceId) &&
-                !string.Equals(item.Direction, "output", StringComparison.OrdinalIgnoreCase));
-            if (input?.DeviceId == null)
-            {
-                return false;
-            }
-
-            var temporary = new SourceNode(input.Name, SourceKind.Device, deviceId: input.DeviceId);
+            var temporary = new SourceNode(input!.Name, SourceKind.Device, deviceId: input.DeviceId);
             try
             {
                 temporary.Start();
@@ -254,6 +282,8 @@ internal sealed partial class WebShellController
             _scoreMicSource = temporary;
             _scoreMicTemporary = true;
             _scoreMicStarted = true;
+            _scoreMicDeviceId = input.DeviceId ?? wanted;
+            _scoreMicName = input.Name;
         }
 
         _scoreSubscription = _scoreMicSource.Subscribe();
@@ -423,6 +453,8 @@ internal sealed partial class WebShellController
             Error = message,
             LatencyMs = _scoreLatencyMs,
             ToleranceSemitones = _scoreTolerance,
+            MicDeviceId = _scoreMicDeviceId,
+            MicName = _scoreMicName,
         });
     }
 
@@ -460,11 +492,16 @@ internal sealed partial class WebShellController
             DurationSeconds = Math.Max(0, duration),
             LatencyMs = _scoreLatencyMs,
             ToleranceSemitones = _scoreTolerance,
+            MicDeviceId = _scoreMicDeviceId,
+            MicName = _scoreMicName,
         };
 
         if (snapshot is { } value)
         {
             state.Total = value.Total;
+            state.PitchScore = value.PitchScore;
+            state.RhythmScore = value.RhythmScore;
+            state.ExpressionScore = value.ExpressionScore;
             state.NotesHit = value.NotesHit;
             state.NotesTotal = value.NotesTotal;
             state.Combo = value.Combo;

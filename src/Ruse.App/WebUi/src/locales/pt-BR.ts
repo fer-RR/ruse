@@ -1548,4 +1548,7 @@ export const ptBR: Record<string, string> = {
   "Hard": "Difícil",
   "Reference ready: {count} notes. Start when you are ready.": "Referência pronta: {count} notas. Comece quando quiser.",
   "Sing with the karaoke.": "Cante com o karaokê.",
+  "Rhythm": "Ritmo",
+  "Expression": "Expressão",
+  "No microphone": "Nenhum microfone",
 };

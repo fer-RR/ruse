@@ -1548,4 +1548,7 @@ export const ja: Record<string, string> = {
   "Hard": "むずかしい",
   "Reference ready: {count} notes. Start when you are ready.": "参照データ準備完了: {count} 音。準備ができたら開始してください。",
   "Sing with the karaoke.": "カラオケに合わせて歌ってください。",
+  "Rhythm": "リズム",
+  "Expression": "表現力",
+  "No microphone": "マイクがありません",
 };

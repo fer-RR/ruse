@@ -569,7 +569,7 @@ internal sealed partial class WebShellController : IDisposable
             case "lyrics-import": ImportLyrics(String(message, "id")); break;
             case "lyrics-clear": ClearLyrics(String(message, "id")); break;
             case "score-open": OpenScore(String(message, "id")); break;
-            case "score-start": StartScore(String(message, "id"), Number(message, "latencyMs", 100), Number(message, "tolerance", 1)); break;
+            case "score-start": StartScore(String(message, "id"), Number(message, "latencyMs", 100), Number(message, "tolerance", 1), String(message, "micDeviceId")); break;
             case "score-stop": StopScore(); break;
             case "score-close": CloseScore(); break;
             case "score-latency": SetScoreLatency(Number(message, "value", 100)); break;

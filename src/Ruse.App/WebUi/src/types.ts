@@ -436,6 +436,9 @@ export interface ScoreState {
   error?: string | null;
   total: number;
   best: number;
+  pitchScore: number;
+  rhythmScore: number;
+  expressionScore: number;
   notesHit: number;
   notesTotal: number;
   combo: number;
@@ -451,6 +454,8 @@ export interface ScoreState {
   currentNoteMidi: number;
   latencyMs: number;
   toleranceSemitones: number;
+  micDeviceId: string;
+  micName: string;
 }
 
 export interface NodeTelemetry {

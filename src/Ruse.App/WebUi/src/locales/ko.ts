@@ -1548,4 +1548,7 @@ export const ko: Record<string, string> = {
   "Hard": "어려움",
   "Reference ready: {count} notes. Start when you are ready.": "참조 준비 완료: {count}개 음. 준비되면 시작하세요.",
   "Sing with the karaoke.": "가라오케에 맞춰 노래하세요.",
+  "Rhythm": "리듬",
+  "Expression": "표현력",
+  "No microphone": "마이크 없음",
 };

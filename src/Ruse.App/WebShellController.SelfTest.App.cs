@@ -719,13 +719,13 @@ internal sealed partial class WebShellController
         var engine = new ScoreEngine(reference, toleranceSemitones: 1, latencyMs: 0);
         for (int index = 0; index < 50; index++)
         {
-            engine.AddFrame(new ScorePitchFrame(true, 60.5f, 50, 277, 0.9f, index), index * 0.02);
+            engine.AddFrame(new ScorePitchFrame(true, 60.5f, 50, 277, 0.9f, 0.2f, index), index * 0.02);
         }
 
         for (int index = 0; index < 50; index++)
         {
             // One octave above the second note; octave folding should accept it.
-            engine.AddFrame(new ScorePitchFrame(true, 76.4f, 40, 554, 0.9f, index), 1.0 + index * 0.02);
+            engine.AddFrame(new ScorePitchFrame(true, 76.4f, 40, 554, 0.9f, 0.2f, index), 1.0 + index * 0.02);
         }
 
         ScoreSnapshot folded = engine.Snapshot();
@@ -733,11 +733,32 @@ internal sealed partial class WebShellController
         var strict = new ScoreEngine(reference, toleranceSemitones: 0.5, latencyMs: 0);
         for (int index = 0; index < 50; index++)
         {
-            strict.AddFrame(new ScorePitchFrame(true, 61.0f, 100, 277, 0.9f, index), index * 0.02);
+            strict.AddFrame(new ScorePitchFrame(true, 61.0f, 100, 277, 0.9f, 0.2f, index), index * 0.02);
         }
 
         ScoreSnapshot missed = strict.Snapshot();
-        return folded.Total > 99.0 && folded.NotesHit == 2 && missed.Total < 0.1;
+
+        var late = new ScoreEngine(reference, toleranceSemitones: 1, latencyMs: 0);
+        for (int index = 10; index < 50; index++)
+        {
+            late.AddFrame(new ScorePitchFrame(true, 60.5f, 50, 277, 0.9f, 0.2f, index), index * 0.02);
+        }
+
+        ScoreSnapshot lateScore = late.Snapshot();
+
+        var varying = new ScoreEngine(reference, toleranceSemitones: 1, latencyMs: 0);
+        for (int index = 0; index < 50; index++)
+        {
+            float level = index % 2 == 0 ? 0.05f : 0.3f;
+            varying.AddFrame(new ScorePitchFrame(true, 60.5f, 50, 277, 0.9f, level, index), index * 0.02);
+        }
+
+        ScoreSnapshot varyingScore = varying.Snapshot();
+        return Math.Abs(folded.PitchScore - 100.0) < 0.1 &&
+               Math.Abs(folded.RhythmScore - 100.0) < 0.1 &&
+               folded.Total > 85.0 && folded.NotesHit == 2 && missed.PitchScore < 0.1 &&
+               lateScore.RhythmScore > 10 && lateScore.RhythmScore < 60 &&
+               varyingScore.ExpressionScore > folded.ExpressionScore + 10;
     }
 
     private static bool TestScoreReference()

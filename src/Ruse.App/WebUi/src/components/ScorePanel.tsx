@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Mic, Play, Square, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useScoreNotes, useScoreState } from '../scoreStore';
-import type { LyricsState } from '../types';
+import type { CatalogItem, LyricsState } from '../types';
 import '../styles/score.css';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -23,14 +23,16 @@ function rating(total: number, t: (text: string) => string): string {
 }
 
 export default function ScorePanel({
+  inputs,
   lyrics,
   onStart,
   onStop,
   onLatency,
   onClose,
 }: {
+  inputs: CatalogItem[];
   lyrics: LyricsState | null;
-  onStart: (latencyMs: number, tolerance: number) => void;
+  onStart: (latencyMs: number, tolerance: number, micDeviceId: string) => void;
   onStop: () => void;
   onLatency: (value: number) => void;
   onClose: () => void;
@@ -40,9 +42,18 @@ export default function ScorePanel({
   const notes = useScoreNotes();
   const [latency, setLatency] = useState(() => Math.round(state?.latencyMs ?? 100));
   const [tolerance, setTolerance] = useState(() => state?.toleranceSemitones ?? 1);
+  const [micDeviceId, setMicDeviceId] = useState(() =>
+    state?.micDeviceId || inputs.find(item => item.deviceId)?.deviceId || '');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const trailRef = useRef<Array<{ position: number; midi: number }>>([]);
   const lastPositionRef = useRef(0);
+
+  useEffect(() => {
+    const next = state?.micDeviceId || inputs.find(item => item.deviceId)?.deviceId || '';
+    if (!micDeviceId && next) setMicDeviceId(next);
+  }, [inputs, micDeviceId, state?.micDeviceId]);
+
+  const micOptions = inputs.filter(item => Boolean(item.deviceId));
 
   const positionMs = Math.round((state?.positionSeconds ?? 0) * 1000);
   const lyricLine = lyrics?.lines.reduce<LyricsState['lines'][number] | null>(
@@ -229,6 +240,11 @@ export default function ScorePanel({
                 <span>{t('{hit} of {total} notes', { hit: state.notesHit, total: state.notesTotal })}</span>
                 <span>{t('Combo')} {state.combo}</span>
                 {state.best > 0 && <span>{t('Best')} {Math.round(state.best)}</span>}
+                <div className="score-components">
+                  <span><b>{Math.round(state.pitchScore ?? 0)}</b> {t('Pitch')}</span>
+                  <span><b>{Math.round(state.rhythmScore ?? 0)}</b> {t('Rhythm')}</span>
+                  <span><b>{Math.round(state.expressionScore ?? 0)}</b> {t('Expression')}</span>
+                </div>
               </div>
               <div className="score-pitch">
                 <strong>{state.pitchValid ? noteName(state.pitchMidi) : '—'}</strong>
@@ -266,10 +282,29 @@ export default function ScorePanel({
             type="button"
             className="primary-button"
             disabled={busy}
-            onClick={() => running ? onStop() : onStart(latency, tolerance)}
+            onClick={() => running ? onStop() : onStart(latency, tolerance, micDeviceId)}
           >
             {running ? <><Square size={12} /> {t('Stop')}</> : <><Play size={12} /> {t('Start')}</>}
           </button>
+
+          <label className="score-control score-mic">
+            <span>{t('Microphone')}</span>
+            <select
+              value={micDeviceId}
+              disabled={running}
+              onChange={event => setMicDeviceId(event.target.value)}
+            >
+              {micOptions.map(item => (
+                <option key={item.deviceId} value={item.deviceId}>{item.name}</option>
+              ))}
+              {micDeviceId && !micOptions.some(item => item.deviceId === micDeviceId) && (
+                <option value={micDeviceId}>{state.micName || micDeviceId}</option>
+              )}
+              {micOptions.length === 0 && !micDeviceId && (
+                <option value="">{t('No microphone')}</option>
+              )}
+            </select>
+          </label>
 
           <label className="score-control">
             <span>{t('Difficulty')}</span>

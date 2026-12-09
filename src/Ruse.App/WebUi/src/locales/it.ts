@@ -1548,4 +1548,7 @@ export const it: Record<string, string> = {
   "Hard": "Difficile",
   "Reference ready: {count} notes. Start when you are ready.": "Riferimento pronto: {count} note. Inizia quando vuoi.",
   "Sing with the karaoke.": "Canta con il karaoke.",
+  "Rhythm": "Ritmo",
+  "Expression": "Espressione",
+  "No microphone": "Nessun microfono",
 };

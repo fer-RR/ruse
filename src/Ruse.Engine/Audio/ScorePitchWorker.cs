@@ -61,6 +61,13 @@ public sealed class ScorePitchWorker : IDisposable
                 continue;
             }
 
+            double energy = 0;
+            for (int index = 0; index < frames * 2; index++)
+            {
+                energy += block[index] * block[index];
+            }
+
+            float level = (float)Math.Sqrt(energy / (frames * 2));
             _tracker.Add(block.AsSpan(0, frames * 2), frames);
             bool valid = _tracker.TryGetPitch(out float hz) &&
                          _tracker.Confidence >= 0.35f &&
@@ -82,6 +89,7 @@ public sealed class ScorePitchWorker : IDisposable
                     cents,
                     valid ? hz : 0f,
                     _tracker.Confidence,
+                    level,
                     Stopwatch.GetTimestamp()));
             }
             catch

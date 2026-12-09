@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ScorePanel from './ScorePanel';
 import { publishScore, publishScoreNotes } from '../scoreStore';
-import type { ScoreState } from '../types';
+import type { CatalogItem, ScoreState } from '../types';
 
 afterEach(() => {
   cleanup();
@@ -19,6 +19,9 @@ function state(overrides: Partial<ScoreState> = {}): ScoreState {
     progress: 1,
     total: 0,
     best: 0,
+    pitchScore: 0,
+    rhythmScore: 0,
+    expressionScore: 0,
     notesHit: 0,
     notesTotal: 12,
     combo: 0,
@@ -34,6 +37,8 @@ function state(overrides: Partial<ScoreState> = {}): ScoreState {
     currentNoteMidi: 0,
     latencyMs: 100,
     toleranceSemitones: 1,
+    micDeviceId: '',
+    micName: '',
     ...overrides,
   };
 }
@@ -46,6 +51,7 @@ describe('ScorePanel', () => {
 
     render(
       <ScorePanel
+        inputs={[]}
         lyrics={null}
         onStart={onStart}
         onStop={() => {}}
@@ -56,7 +62,36 @@ describe('ScorePanel', () => {
 
     expect(screen.getByText('Karaoke score')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Start' }));
-    expect(onStart).toHaveBeenCalledWith(100, 1);
+    expect(onStart).toHaveBeenCalledWith(100, 1, '');
+  });
+
+  it('passes the selected microphone to the backend', async () => {
+    publishScore(state({ micDeviceId: 'mic-a', micName: 'USB microphone' }));
+    const inputs: CatalogItem[] = [{
+      id: 'mic-a',
+      kind: 'input',
+      name: 'USB microphone',
+      subtitle: '',
+      details: '',
+      deviceId: 'mic-a',
+    }];
+    const onStart = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <ScorePanel
+        inputs={inputs}
+        lyrics={null}
+        onStart={onStart}
+        onStop={() => {}}
+        onLatency={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole('combobox', { name: 'Microphone' })).toHaveValue('mic-a');
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith(100, 1, 'mic-a');
   });
 
   it('shows the running score and a stop action', () => {
@@ -65,6 +100,7 @@ describe('ScorePanel', () => {
 
     render(
       <ScorePanel
+        inputs={[]}
         lyrics={null}
         onStart={() => {}}
         onStop={onStop}
@@ -85,6 +121,7 @@ describe('ScorePanel', () => {
 
     render(
       <ScorePanel
+        inputs={[]}
         lyrics={null}
         onStart={() => {}}
         onStop={() => {}}

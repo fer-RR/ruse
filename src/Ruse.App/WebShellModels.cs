@@ -431,6 +431,9 @@ internal sealed class ScoreStateDto
     public string? Error { get; set; }
     public double Total { get; set; }
     public double Best { get; set; }
+    public double PitchScore { get; set; }
+    public double RhythmScore { get; set; }
+    public double ExpressionScore { get; set; }
     public int NotesHit { get; set; }
     public int NotesTotal { get; set; }
     public int Combo { get; set; }
@@ -446,6 +449,8 @@ internal sealed class ScoreStateDto
     public int CurrentNoteMidi { get; set; }
     public double LatencyMs { get; set; }
     public double ToleranceSemitones { get; set; }
+    public string MicDeviceId { get; set; } = "";
+    public string MicName { get; set; } = "";
 }
 
 internal sealed class GraphWarningDto

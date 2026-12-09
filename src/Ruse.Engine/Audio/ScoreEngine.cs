@@ -1,6 +1,9 @@
 namespace Ruse.App.Audio;
 
 public readonly record struct ScoreSnapshot(
+    double PitchScore,
+    double RhythmScore,
+    double ExpressionScore,
     double Total,
     int NotesHit,
     int NotesTotal,
@@ -16,9 +19,9 @@ public readonly record struct ScoreSnapshot(
     float PitchConfidence);
 
 /// <summary>
-/// Compares live microphone pitch frames against a reference melody. Scoring
-/// is octave-agnostic by default and counts both hits and missed frames, so a
-/// singer who stops is not rewarded for the rest of the note.
+/// Compares live microphone pitch frames against a reference melody. Pitch is
+/// the main component; rhythm measures the first voiced frame of each note and
+/// expression rewards controlled level changes rather than a flat performance.
 /// </summary>
 public sealed class ScoreEngine
 {
@@ -26,6 +29,7 @@ public sealed class ScoreEngine
     private readonly ScoreReference _reference;
     private readonly int[] _hits;
     private readonly int[] _frames;
+    private readonly double[] _timingCredits;
     private double _latencyMs;
     private double _toleranceSemitones;
     private double _transposeSemitones;
@@ -36,6 +40,9 @@ public sealed class ScoreEngine
     private float _pitchCents;
     private float _pitchHz;
     private float _pitchConfidence;
+    private long _expressionFrames;
+    private double _expressionSum;
+    private double _expressionSumSquares;
 
     public ScoreEngine(
         ScoreReference reference,
@@ -47,6 +54,8 @@ public sealed class ScoreEngine
         _reference.Notes.Sort((a, b) => a.StartMs.CompareTo(b.StartMs));
         _hits = new int[_reference.Notes.Count];
         _frames = new int[_reference.Notes.Count];
+        _timingCredits = new double[_reference.Notes.Count];
+        Array.Fill(_timingCredits, -1);
         _toleranceSemitones = Math.Clamp(toleranceSemitones, 0.1, 6);
         _latencyMs = Math.Clamp(latencyMs, -500, 1000);
         _transposeSemitones = Math.Clamp(transposeSemitones, -24, 24);
@@ -92,13 +101,27 @@ public sealed class ScoreEngine
             }
 
             _frames[index]++;
+            ScoreNote note = _reference.Notes[index];
+            if (_timingCredits[index] < 0 && frame.Valid)
+            {
+                _timingCredits[index] = TimingCredit(Math.Abs(timeMs - note.StartMs));
+            }
+
+            if (frame.Valid && frame.Level > 1e-5f)
+            {
+                double db = 20.0 * Math.Log10(frame.Level);
+                _expressionFrames++;
+                _expressionSum += db;
+                _expressionSumSquares += db * db;
+            }
+
             if (!frame.Valid)
             {
                 _combo = 0;
                 return;
             }
 
-            double referenceMidi = _reference.Notes[index].Midi + _transposeSemitones;
+            double referenceMidi = note.Midi + _transposeSemitones;
             double difference = frame.Midi - referenceMidi;
             difference = ((difference + 6.0) % 12.0 + 12.0) % 12.0 - 6.0;
             if (Math.Abs(difference) <= _toleranceSemitones)
@@ -119,6 +142,10 @@ public sealed class ScoreEngine
         {
             Array.Clear(_hits);
             Array.Clear(_frames);
+            Array.Fill(_timingCredits, -1);
+            _expressionFrames = 0;
+            _expressionSum = 0;
+            _expressionSumSquares = 0;
             _currentNote = -1;
             _combo = 0;
             _pitchValid = false;
@@ -136,6 +163,8 @@ public sealed class ScoreEngine
             int hits = 0;
             int frames = 0;
             int notesHit = 0;
+            double rhythmSum = 0;
+            double rhythmWeight = 0;
             for (int index = 0; index < _frames.Length; index++)
             {
                 hits += _hits[index];
@@ -144,13 +173,30 @@ public sealed class ScoreEngine
                 {
                     notesHit++;
                 }
+
+                if (_frames[index] > 0)
+                {
+                    ScoreNote referenceNote = _reference.Notes[index];
+                    double weight = Math.Max(1, referenceNote.EndMs - referenceNote.StartMs);
+                    double credit = _timingCredits[index] < 0 ? 0 : _timingCredits[index];
+                    rhythmSum += credit * weight;
+                    rhythmWeight += weight;
+                }
             }
+
+            double pitch = frames > 0 ? 100.0 * hits / frames : 0;
+            double rhythm = rhythmWeight > 0 ? 100.0 * rhythmSum / rhythmWeight : 0;
+            double expression = ExpressionScore();
+            double total = 0.60 * pitch + 0.25 * rhythm + 0.15 * expression;
 
             ScoreNote? note = _currentNote >= 0 && _currentNote < _reference.Notes.Count
                 ? _reference.Notes[_currentNote]
                 : null;
             return new ScoreSnapshot(
-                frames > 0 ? 100.0 * hits / frames : 0,
+                pitch,
+                rhythm,
+                expression,
+                total,
                 notesHit,
                 _reference.Notes.Count,
                 _combo,
@@ -165,6 +211,34 @@ public sealed class ScoreEngine
                 _pitchConfidence);
         }
     }
+
+    private double ExpressionScore()
+    {
+        if (_expressionFrames < 20)
+        {
+            return 0;
+        }
+
+        double mean = _expressionSum / _expressionFrames;
+        double variance = Math.Max(0, _expressionSumSquares / _expressionFrames - mean * mean);
+        double deviation = Math.Sqrt(variance);
+        return deviation switch
+        {
+            <= 0.5 => 35,
+            <= 3 => 35 + (deviation - 0.5) / 2.5 * 65,
+            <= 10 => 100,
+            <= 18 => 100 - (deviation - 10) / 8 * 50,
+            _ => 50,
+        };
+    }
+
+    private static double TimingCredit(double errorMs) => errorMs switch
+    {
+        <= 60 => 1,
+        <= 180 => 1 - (errorMs - 60) / 120 * 0.5,
+        <= 300 => 0.5 * (1 - (errorMs - 180) / 120),
+        _ => 0,
+    };
 
     private int FindNote(double timeMs)
     {

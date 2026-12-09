@@ -32,6 +32,9 @@
 .score-value { min-width: 118px; color: var(--cyan); font: 800 52px/0.9 Consolas, monospace; letter-spacing: -2px; text-shadow: 0 0 24px color-mix(in srgb, var(--cyan) 35%, transparent); }
 .score-meta { display: flex; flex: 1; flex-direction: column; gap: 3px; padding-bottom: 2px; color: var(--text-3); font-size: 10px; }
 .score-meta strong { color: var(--text); font-size: 14px; letter-spacing: 0.3px; text-transform: uppercase; }
+.score-components { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 3px; color: var(--text-3); font-size: 9px; }
+.score-components span { display: inline-flex; align-items: baseline; gap: 3px; }
+.score-components b { color: var(--cyan); font: 700 11px Consolas, monospace; }
 .score-pitch { display: flex; min-width: 96px; flex-direction: column; align-items: flex-end; gap: 1px; padding-bottom: 2px; color: var(--text-3); font-size: 9px; }
 .score-pitch strong { color: var(--signal); font: 700 22px/1 Consolas, monospace; }
 .score-pitch span { color: var(--text-2); font: 9px Consolas, monospace; }
@@ -45,6 +48,7 @@
 .score-controls .primary-button { min-height: 28px; display: inline-flex; align-items: center; gap: 5px; padding: 0 12px; }
 .score-control { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 9.5px; }
 .score-control select { min-height: 25px; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); color: var(--text); font-size: 10px; }
+.score-mic select { max-width: 190px; }
 .score-latency input { width: 90px; accent-color: var(--cyan); }
 .score-latency small { min-width: 42px; color: var(--text-2); font: 9px Consolas, monospace; text-align: right; }
 .score-hint { flex: 1; min-width: 160px; color: var(--text-3); font-size: 9.5px; text-align: right; }

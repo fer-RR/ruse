@@ -1548,4 +1548,7 @@ export const zhCN: Record<string, string> = {
   "Hard": "困难",
   "Reference ready: {count} notes. Start when you are ready.": "参考已就绪：{count} 个音符。准备好后开始。",
   "Sing with the karaoke.": "跟着卡拉OK演唱。",
+  "Rhythm": "节奏",
+  "Expression": "表现力",
+  "No microphone": "没有麦克风",
 };

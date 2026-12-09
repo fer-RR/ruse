@@ -32,7 +32,6 @@ import type { FrameHandle } from './components/FrameLayer';
 import MixerPanel from './components/MixerPanel';
 import TimelineBoundary from './components/TimelineBoundary';
 import { loadDiagnosticsLayout, saveDiagnosticsLayout } from './diagnostics';
-import { publishScore, publishScoreNotes } from './scoreStore';
 import type {
   CatalogItem, CatalogSnapshot, ChainEditorRequest, FileAnalysis, FirstRouteResult, FrameModel, GraphSnapshot, HistorySnapshot,
   LinkStateUpdate, MediaListModel, MixerInputStateUpdate, MixerStateUpdate, NodeStateUpdate, SettingsModel, StatusMessage,
@@ -64,6 +63,9 @@ const SupportReportDialog = lazy(() => import('./components/SupportReportDialog'
 const ProcessPickerDialog = lazy(() => import('./components/ProcessPickerDialog'));
 const LyricsPanel = lazy(() => import('./components/LyricsPanel'));
 const ScorePanel = lazy(() => import('./components/ScorePanel'));
+
+let scoreStoreModule: Promise<typeof import('./scoreStore')> | null = null;
+const loadScoreStore = () => scoreStoreModule ??= import('./scoreStore');
 
 function sendSettings(next: SettingsModel): void {
   const rest: Record<string, unknown> = { ...next };
@@ -330,8 +332,10 @@ export default function App() {
     if (!scoreNodeId || graph.nodes.some(node => node.id === scoreNodeId)) return;
     send('score-close');
     setScoreNodeId(null);
-    publishScore(null);
-    publishScoreNotes([]);
+    void loadScoreStore().then(store => {
+      store.publishScore(null);
+      store.publishScoreNotes([]);
+    });
   }, [graph.nodes, scoreNodeId]);
   useEffect(() => { framesRef.current = frames; }, [frames]);
   useEffect(() => { settingsRef.current = settings; }, [settings]);
@@ -969,15 +973,18 @@ export default function App() {
       case 'score-state': {
         const next = payload as ScoreState | null;
         if (!next || typeof next.nodeId !== 'string') break;
-        if (next.status === 'preparing') publishScoreNotes([]);
-        publishScore(next);
+        void loadScoreStore().then(store => {
+          if (next.status === 'preparing') store.publishScoreNotes([]);
+          store.publishScore(next);
+        });
         setScoreNodeId(current => current === next.nodeId ? current : next.nodeId);
         break;
       }
       case 'score-notes': {
         const next = payload as { nodeId?: string; notes?: ScoreNote[] } | null;
         if (!next || typeof next.nodeId !== 'string') break;
-        publishScoreNotes(Array.isArray(next.notes) ? next.notes : []);
+        const notes = Array.isArray(next.notes) ? next.notes : [];
+        void loadScoreStore().then(store => store.publishScoreNotes(notes));
         break;
       }
       case 'startup-progress': {
@@ -2127,19 +2134,23 @@ export default function App() {
         onClose={() => setLyrics(null)}
       /></Suspense>}
       {scoreNodeId && <Suspense fallback={null}><ScorePanel
+        inputs={catalog.inputs}
         lyrics={lyrics?.nodeId === scoreNodeId ? lyrics : null}
-        onStart={(latencyMs, tolerance) => send('score-start', {
+        onStart={(latencyMs, tolerance, micDeviceId) => send('score-start', {
           id: scoreNodeId,
           latencyMs,
           tolerance,
+          micDeviceId,
         })}
         onStop={() => send('score-stop')}
         onLatency={value => send('score-latency', { value })}
         onClose={() => {
           send('score-close');
           setScoreNodeId(null);
-          publishScore(null);
-          publishScoreNotes([]);
+          void loadScoreStore().then(store => {
+            store.publishScore(null);
+            store.publishScoreNotes([]);
+          });
         }}
       /></Suspense>}
     </div>

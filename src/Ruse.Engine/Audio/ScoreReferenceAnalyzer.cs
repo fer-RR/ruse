@@ -32,7 +32,6 @@ public static class ScoreReferenceAnalyzer
 
         int channels = Math.Max(1, provider.WaveFormat.Channels);
         var input = new float[BlockFrames * channels];
-        var mono = new float[BlockFrames];
         var stereo = new float[BlockFrames * 2];
         var frames = new List<Frame>(Math.Max(1, (int)(decoder.TotalSeconds * 50)));
         var tracker = new NotePitchTracker(highResolution: true);
@@ -68,7 +67,6 @@ public static class ScoreReferenceAnalyzer
                 }
 
                 float sample = sum / channels;
-                mono[index] = sample;
                 stereo[index * 2] = sample;
                 stereo[index * 2 + 1] = sample;
                 energy += sample * sample;

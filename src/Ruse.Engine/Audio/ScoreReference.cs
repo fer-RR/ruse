@@ -30,4 +30,5 @@ public readonly record struct ScorePitchFrame(
     float Cents,
     float Hz,
     float Confidence,
+    float Level,
     long Timestamp);

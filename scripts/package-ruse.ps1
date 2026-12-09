@@ -308,7 +308,7 @@ try {
 
     $docsDir = Join-Path $stage "docs"
     New-Item -ItemType Directory -Force -Path $docsDir | Out-Null
-    foreach ($document in @("BACKLOG.md", "CONTROL-API.md", "CODE-SIGNING.md")) {
+    foreach ($document in @("BACKLOG.md", "CONTROL-API.md", "CODE-SIGNING.md", "KARAOKE-SCORING.md")) {
         $source = Join-Path $repo "docs\$document"
         if (Test-Path -LiteralPath $source) {
             Copy-Item -LiteralPath $source -Destination (Join-Path $docsDir $document)
