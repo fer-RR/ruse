@@ -1,10 +1,15 @@
 param(
     [string]$OutputRoot = "",
     [string]$Runtime = "win-x64",
-    [string]$Configuration = "Release"
+    [string]$Configuration = "Release",
+    [string]$DotNetRuntimeVersion = ""
 )
 
 $ErrorActionPreference = "Stop"
+if ($Runtime -ne "win-x64") {
+    throw "Ruse packages currently support win-x64 only."
+}
+
 $repo = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
     $packageParent = Split-Path -Parent $repo
@@ -32,18 +37,27 @@ if (-not (Test-Path -LiteralPath $sharedRoot)) {
     throw "The .NET shared framework folder was not found at $sharedRoot."
 }
 
-function Get-LatestFramework([string]$name) {
+function Get-Framework([string]$name, [string]$version) {
     $directory = Join-Path $sharedRoot $name
     if (-not (Test-Path -LiteralPath $directory)) {
         throw "The $name shared framework was not found at $directory."
     }
 
-    $framework = Get-ChildItem -LiteralPath $directory -Directory |
-        Where-Object { $_.Name -match '^10\.' } |
-        Sort-Object { [version]$_.Name } -Descending |
-        Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace($version)) {
+        $framework = Get-ChildItem -LiteralPath $directory -Directory |
+            Where-Object { $_.Name -match '^10\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+    }
+    else {
+        $framework = Get-ChildItem -LiteralPath $directory -Directory |
+            Where-Object { $_.Name -eq $version } |
+            Select-Object -First 1
+    }
+
     if ($null -eq $framework) {
-        throw "The $name shared framework for .NET 10 was not found at $directory."
+        $wanted = if ([string]::IsNullOrWhiteSpace($version)) { ".NET 10" } else { $version }
+        throw "The $name shared framework for $wanted was not found at $directory."
     }
 
     return $framework
@@ -90,20 +104,45 @@ try {
         throw "The published runtimeconfig does not list a shared framework."
     }
 
+    if ([string]::IsNullOrWhiteSpace($DotNetRuntimeVersion)) {
+        Write-Host "No -DotNetRuntimeVersion supplied; using the newest installed .NET 10 runtime." -ForegroundColor Yellow
+    }
+
     $privateRuntime = Join-Path $appDir "dotnet"
     foreach ($framework in $frameworks) {
-        $source = Get-LatestFramework $framework.name
+        $source = Get-Framework $framework.name $DotNetRuntimeVersion
+        try {
+            $requested = [version]$framework.version
+        }
+        catch {
+            throw "The runtimeconfig requests an invalid $($framework.name) version '$($framework.version)'."
+        }
+
+        $selected = [version]$source.Name
+        if ($selected -lt $requested) {
+            throw "The installed $($framework.name) $selected is older than the $requested required by Ruse."
+        }
+
+        Write-Host "Bundling $($framework.name) $selected." -ForegroundColor Cyan
         $target = Join-Path $privateRuntime "shared\$($framework.name)\$($source.Name)"
         New-Item -ItemType Directory -Force -Path $target | Out-Null
         Copy-Item -Path (Join-Path $source.FullName "*") -Destination $target -Recurse -Force
     }
 
-    $fxr = Get-ChildItem -LiteralPath (Join-Path $dotnetRoot "host\fxr") -Directory |
-        Where-Object { $_.Name -match '^10\.' } |
-        Sort-Object { [version]$_.Name } -Descending |
-        Select-Object -First 1
+    $fxrRoot = Join-Path $dotnetRoot "host\fxr"
+    if ([string]::IsNullOrWhiteSpace($DotNetRuntimeVersion)) {
+        $fxr = Get-ChildItem -LiteralPath $fxrRoot -Directory |
+            Where-Object { $_.Name -match '^10\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+    }
+    else {
+        $fxr = Get-ChildItem -LiteralPath $fxrRoot -Directory |
+            Where-Object { $_.Name -eq $DotNetRuntimeVersion } |
+            Select-Object -First 1
+    }
     if ($null -eq $fxr) {
-        throw "hostfxr for .NET 10 was not found under $dotnetRoot."
+        throw "hostfxr for the requested .NET runtime was not found under $fxrRoot."
     }
 
     $fxrTarget = Join-Path $privateRuntime "host\fxr\$($fxr.Name)"
