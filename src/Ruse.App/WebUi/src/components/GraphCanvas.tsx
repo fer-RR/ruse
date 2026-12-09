@@ -9,7 +9,7 @@ import { Maximize2, Minus, Plus, X } from 'lucide-react';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
 import type { RuseFlowNode } from '../flow';
-import { audioLinkDirection, clampPositionToRect, isAudioNode, nearestFreePosition } from '../layout';
+import { audioLinkDirection, clampPositionToRect, filePlayerIdsByFrame, isAudioNode, nearestFreePosition } from '../layout';
 import { themeGraphDotColor } from '../themes';
 import { createDiagnosticsNode } from '../appConfig';
 import { DIAGNOSTICS_NODE_ID, loadDiagnosticsLayout, saveDiagnosticsLayout } from '../diagnostics';
@@ -152,6 +152,18 @@ export default function GraphCanvas({
   const flow = useReactFlow();
   const nodes = useGraphNodes();
   const flowNodes = useNodesStore(state => state.nodes);
+  const frameFilePlayers = useMemo(
+    () => filePlayerIdsByFrame(frames, graph.nodes),
+    [frames, graph.nodes],
+  );
+  const playFrameFilePlayers = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    if (!running) send('transport', { running: true });
+    ids.forEach(id => send('file-player-start', { id }));
+  }, [running]);
+  const stopFrameFilePlayers = useCallback((ids: string[]) => {
+    ids.forEach(id => send('file-player-stop', { id }));
+  }, []);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(() => new Set());
   const [zoom, setZoom] = useState(1);
   const graphSeen = useRef(false);
@@ -699,12 +711,15 @@ export default function GraphCanvas({
             frames={frames}
             frameDraft={frameDraft}
             altPressed={altPressed}
+            playersByFrame={frameFilePlayers}
             t={t}
             onMove={onFrameMove}
             onResize={onFrameResize}
             onRename={onFrameRename}
             onSaveTemplate={onFrameSaveTemplate}
             onRemove={onFrameRemove}
+            onPlayFrame={playFrameFilePlayers}
+            onStopFrame={stopFrameFilePlayers}
           />
         </ViewportPortal>
         <Panel position="top-left" className="graph-caption">

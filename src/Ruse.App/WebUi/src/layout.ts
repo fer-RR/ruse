@@ -1,4 +1,4 @@
-import type { NodeModel } from './types';
+import type { FrameModel, NodeModel } from './types';
 
 export interface NodeRect {
   id: string;
@@ -45,6 +45,40 @@ export interface VisibleRect {
   y: number;
   width: number;
   height: number;
+}
+
+/**
+ * Maps each frame to the file players whose center is inside it. The backend
+ * uses the same rule when it saves a frame template.
+ */
+export function filePlayerIdsByFrame(
+  frames: FrameModel[],
+  nodes: NodeModel[],
+): Map<string, string[]> {
+  const result = new Map<string, string[]>();
+  if (frames.length === 0) return result;
+
+  const players = nodes.filter(node => node.isFilePlayer === true && !!node.filePath);
+  if (players.length === 0) return result;
+
+  for (const frame of frames) {
+    const right = frame.x + frame.width;
+    const bottom = frame.y + frame.height;
+    const ids: string[] = [];
+    for (const node of players) {
+      const width = node.width ?? 204;
+      const height = node.height ?? 120;
+      const centerX = node.x + width / 2;
+      const centerY = node.y + height / 2;
+      if (centerX >= frame.x && centerX <= right && centerY >= frame.y && centerY <= bottom) {
+        ids.push(node.id);
+      }
+    }
+
+    if (ids.length > 0) result.set(frame.id, ids);
+  }
+
+  return result;
 }
 
 /** Keeps a node inside the visible canvas when it fits; otherwise pins it to the top-left. */

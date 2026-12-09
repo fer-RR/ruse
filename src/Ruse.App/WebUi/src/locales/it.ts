@@ -1524,4 +1524,6 @@ export const it: Record<string, string> = {
   "Import lyrics": "Importa testo",
   "Offset": "Offset",
   "Move lyrics panel": "Sposta il pannello dei testi",
+  "Play all file players in this group": "Riproduci tutti i lettori di file di questo gruppo",
+  "Stop all file players in this group": "Ferma tutti i lettori di file di questo gruppo",
 };

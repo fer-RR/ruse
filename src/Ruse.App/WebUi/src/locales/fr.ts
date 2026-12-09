@@ -1524,4 +1524,6 @@ export const fr: Record<string, string> = {
   "Import lyrics": "Importer des paroles",
   "Offset": "D?calage",
   "Move lyrics panel": "Déplacer le panneau des paroles",
+  "Play all file players in this group": "Lire tous les lecteurs de fichiers de ce groupe",
+  "Stop all file players in this group": "Arrêter tous les lecteurs de fichiers de ce groupe",
 };

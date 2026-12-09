@@ -1524,4 +1524,6 @@ export const ko: Record<string, string> = {
   "Import lyrics": "?? ????",
   "Offset": "???",
   "Move lyrics panel": "가사 패널 이동",
+  "Play all file players in this group": "이 그룹의 모든 파일 플레이어 재생",
+  "Stop all file players in this group": "이 그룹의 모든 파일 플레이어 중지",
 };

@@ -41,6 +41,11 @@
 .ruse-frame-header:hover .ruse-frame-remove, .ruse-frame-remove:focus-visible { opacity: 1; }
 .ruse-frame-remove:hover { background: rgba(255, 107, 107, 0.14); color: var(--danger); }
 .ruse-frame-save:hover { background: rgba(101, 214, 208, 0.14); color: var(--cyan); }
+.ruse-frame-play, .ruse-frame-stop { opacity: 0.55; }
+.ruse-frame-play { color: var(--cyan); }
+.ruse-frame-header:hover .ruse-frame-play, .ruse-frame-header:hover .ruse-frame-stop { opacity: 1; }
+.ruse-frame-play:hover { background: rgba(101, 214, 208, 0.14); color: var(--cyan); }
+.ruse-frame-stop:hover { background: rgba(255, 107, 107, 0.14); color: var(--danger); }
 .ruse-frame-handle { position: absolute; width: 10px; height: 10px; margin: -5px; border: 1px solid var(--cyan); border-radius: 2px; background: var(--surface-1); opacity: 0; pointer-events: none; }
 .ruse-frame-handle.n { top: 0; left: 50%; cursor: ns-resize; }
 .ruse-frame-handle.s { top: 100%; left: 50%; cursor: ns-resize; }

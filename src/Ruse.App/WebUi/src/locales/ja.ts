@@ -1524,4 +1524,6 @@ export const ja: Record<string, string> = {
   "Import lyrics": "????????",
   "Offset": "?????",
   "Move lyrics panel": "歌詞パネルを移動",
+  "Play all file players in this group": "このグループのファイルプレーヤーをすべて再生",
+  "Stop all file players in this group": "このグループのファイルプレーヤーをすべて停止",
 };

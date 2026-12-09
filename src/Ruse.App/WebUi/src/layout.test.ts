@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { chainLayout, clampPositionToRect, audioLinkDirection, isAudioNode } from './layout';
+import { chainLayout, clampPositionToRect, filePlayerIdsByFrame, audioLinkDirection, isAudioNode } from './layout';
 import type { AudioLinkData, ChainLayoutLink, ChainLayoutNode } from './layout';
+import type { FrameModel, NodeModel } from './types';
 
 const nodes: ChainLayoutNode[] = [
   { id: 'mic', kind: 'source' },
@@ -109,5 +110,55 @@ describe('audioLinkDirection', () => {
     expect(isAudioNode(node('t', 'text', { isTextNote: true }))).toBe(false);
     expect(isAudioNode(node('d', 'modifier', { diagnostics: true }))).toBe(false);
     expect(isAudioNode(node('o', 'output'))).toBe(true);
+  });
+});
+
+const player = (id: string, extra: Partial<NodeModel> = {}) =>
+  ({
+    id,
+    kind: 'source',
+    flavor: 'file',
+    title: id,
+    subtitle: '',
+    accent: '',
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 100,
+    volume: 1,
+    muted: false,
+    parameters: [],
+    isFilePlayer: true,
+    filePath: 'C:\\music\\test.wav',
+    ...extra,
+  } as NodeModel);
+
+describe('filePlayerIdsByFrame', () => {
+  const frames: FrameModel[] = [
+    { id: 'left', name: 'Left', x: 0, y: 0, width: 400, height: 300 },
+    { id: 'right', name: 'Right', x: 600, y: 0, width: 400, height: 300 },
+  ];
+
+  it('collects file players by the center of the node', () => {
+    const map = filePlayerIdsByFrame(frames, [
+      player('inside', { x: 100, y: 100 }),
+      player('outside', { x: 450, y: 100 }),
+      player('right', { x: 700, y: 100 }),
+      player('edge', { x: 300, y: 200 }),
+    ]);
+
+    expect(map.get('left')).toEqual(['inside', 'edge']);
+    expect(map.get('right')).toEqual(['right']);
+  });
+
+  it('ignores other sources and players without a file', () => {
+    const map = filePlayerIdsByFrame(frames, [
+      player('mic', { isFilePlayer: false }),
+      player('empty', { filePath: '' }),
+      player('loaded'),
+    ]);
+
+    expect(map.get('left')).toEqual(['loaded']);
+    expect(map.has('right')).toBe(false);
   });
 });
