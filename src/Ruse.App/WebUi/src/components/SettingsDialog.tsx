@@ -42,6 +42,7 @@ const SHORTCUT_LIST: ReadonlyArray<readonly [string, string]> = [
   [SHORTCUTS.diagnostics, 'Show live diagnostics'],
   [SHORTCUTS.librarySections, 'Jump to Sources, Outputs, Inputs, Virtuals or Effects'],
   [`${SHORTCUTS.remove} / ${SHORTCUTS.removeAlt}`, 'Remove selected nodes or cables'],
+  [SHORTCUTS.disconnect, 'Disconnect a cable'],
   [SHORTCUTS.muteSelected, 'Mute selected node'],
   [SHORTCUTS.bypass, 'Bypass effect'],
   [SHORTCUTS.fit, 'Fit graph'],

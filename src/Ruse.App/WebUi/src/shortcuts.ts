@@ -18,6 +18,7 @@ export const SHORTCUTS = {
   bypass: 'B',
   remove: 'Del',
   removeAlt: 'Backspace',
+  disconnect: 'Alt / Ctrl + click',
   tidy: 'T',
   fit: 'F',
   resetZoom: '0',

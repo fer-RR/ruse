@@ -1526,4 +1526,5 @@ export const de: Record<string, string> = {
   "Move lyrics panel": "Songtextfenster verschieben",
   "Play all file players in this group": "Alle Datei-Player dieser Gruppe abspielen",
   "Stop all file players in this group": "Alle Datei-Player dieser Gruppe stoppen",
+  "Disconnect a cable": "Ein Kabel trennen",
 };

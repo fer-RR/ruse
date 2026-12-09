@@ -428,6 +428,21 @@ export default function GraphCanvas({
     }
   };
 
+  // Alt or Ctrl click on a cable disconnects it in one gesture, matching the
+  // node editors that use Alt+click to break a link.
+  const onEdgeClick = (event: React.MouseEvent, edge: Edge) => {
+    if (!event.altKey && !event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setSelectedEdgeIds(current => {
+      if (!current.has(edge.id)) return current;
+      const next = new Set(current);
+      next.delete(edge.id);
+      return next;
+    });
+    send('disconnect', { id: edge.id });
+  };
+
   const onConnect = (connection: Connection) => {
     if (connection.source && connection.target) {
       send('connect', {
@@ -683,6 +698,7 @@ export default function GraphCanvas({
           event.preventDefault();
           onEdgeMenu(event, edge);
         }}
+        onEdgeClick={onEdgeClick}
         onPaneContextMenu={event => {
           event.preventDefault();
           const position = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });

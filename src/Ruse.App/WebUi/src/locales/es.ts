@@ -1526,4 +1526,5 @@ export const es: Record<string, string> = {
   "Move lyrics panel": "Mover panel de letras",
   "Play all file players in this group": "Reproducir todos los reproductores de archivos de este grupo",
   "Stop all file players in this group": "Detener todos los reproductores de archivos de este grupo",
+  "Disconnect a cable": "Desconectar un cable",
 };
