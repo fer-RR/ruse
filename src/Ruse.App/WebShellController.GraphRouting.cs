@@ -22,7 +22,11 @@ internal sealed partial class WebShellController
         }
     }
 
-    private void StartRouting(IReadOnlySet<string>? fileIds = null)
+    // Keep a parameterless overload: WPF dispatches this method as a
+    // zero-argument delegate during startup.
+    private void StartRouting() => StartRouting(null);
+
+    private void StartRouting(IReadOnlySet<string>? fileIds)
     {
         EnsureAppCatalogForRouting();
         if (_routingStopTask is { IsCompleted: false })

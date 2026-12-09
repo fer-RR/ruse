@@ -345,7 +345,7 @@ internal sealed partial class WebShellController : IDisposable
         if (!_autoStartDone && _settings.StartRoutingOnLaunch && _nodes.Count > 0 && !App.DemoMode)
         {
             _autoStartDone = true;
-            Dispatcher.CurrentDispatcher.BeginInvoke(StartRouting, DispatcherPriority.ApplicationIdle);
+            Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => StartRouting()), DispatcherPriority.ApplicationIdle);
         }
     }
 
