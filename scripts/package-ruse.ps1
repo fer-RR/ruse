@@ -23,6 +23,32 @@ if ([string]::IsNullOrWhiteSpace($version)) {
     throw "Could not read RuseVersion from Directory.Build.props."
 }
 
+# The app and the TTS host share one private .NET installation instead of
+# shipping two self-contained runtimes. The apphost looks for it relative to
+# its own folder, so the package does not depend on a system-wide install.
+$dotnetRoot = Split-Path -Parent (Get-Command dotnet -ErrorAction Stop).Source
+$sharedRoot = Join-Path $dotnetRoot "shared"
+if (-not (Test-Path -LiteralPath $sharedRoot)) {
+    throw "The .NET shared framework folder was not found at $sharedRoot."
+}
+
+function Get-LatestFramework([string]$name) {
+    $directory = Join-Path $sharedRoot $name
+    if (-not (Test-Path -LiteralPath $directory)) {
+        throw "The $name shared framework was not found at $directory."
+    }
+
+    $framework = Get-ChildItem -LiteralPath $directory -Directory |
+        Where-Object { $_.Name -match '^10\.' } |
+        Sort-Object { [version]$_.Name } -Descending |
+        Select-Object -First 1
+    if ($null -eq $framework) {
+        throw "The $name shared framework for .NET 10 was not found at $directory."
+    }
+
+    return $framework
+}
+
 $stage = Join-Path $env:TEMP ("ruse-package-" + [Guid]::NewGuid().ToString("N"))
 $appDir = Join-Path $stage "Ruse"
 $localizationDir = Join-Path $appDir "Localization"
@@ -34,11 +60,61 @@ try {
     New-Item -ItemType Directory -Force -Path $OutputRoot | Out-Null
     New-Item -ItemType Directory -Force -Path $appDir | Out-Null
 
+    # A cached apphost from an earlier publish would keep the old runtime
+    # search settings, so remove it before the private-runtime publish.
+    Get-ChildItem (Join-Path $repo "src") -Recurse -File -Filter "apphost_publish.exe" -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+
     Write-Host "Publishing $version ($Runtime, $Configuration)..." -ForegroundColor Cyan
-    dotnet publish $project -c $Configuration -r $Runtime --self-contained true `
-        -o $appDir --nologo -v q
+    $env:AppHostRelativeDotNet = "dotnet"
+    try {
+        dotnet publish $project -c $Configuration -r $Runtime --self-contained false `
+            -o $appDir --nologo -v q
+    }
+    finally {
+        Remove-Item Env:AppHostRelativeDotNet -ErrorAction SilentlyContinue
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "Publish failed."
+    }
+
+    Write-Host "Bundling the private .NET runtime..." -ForegroundColor Cyan
+    $runtimeConfigPath = Join-Path $appDir "Ruse.runtimeconfig.json"
+    if (-not (Test-Path -LiteralPath $runtimeConfigPath)) {
+        throw "Ruse.runtimeconfig.json was not produced by the publish."
+    }
+
+    $runtimeConfig = Get-Content -LiteralPath $runtimeConfigPath -Raw | ConvertFrom-Json
+    $frameworks = @($runtimeConfig.runtimeOptions.frameworks | Where-Object { $_.name })
+    if ($frameworks.Count -eq 0) {
+        throw "The published runtimeconfig does not list a shared framework."
+    }
+
+    $privateRuntime = Join-Path $appDir "dotnet"
+    foreach ($framework in $frameworks) {
+        $source = Get-LatestFramework $framework.name
+        $target = Join-Path $privateRuntime "shared\$($framework.name)\$($source.Name)"
+        New-Item -ItemType Directory -Force -Path $target | Out-Null
+        Copy-Item -Path (Join-Path $source.FullName "*") -Destination $target -Recurse -Force
+    }
+
+    $fxr = Get-ChildItem -LiteralPath (Join-Path $dotnetRoot "host\fxr") -Directory |
+        Where-Object { $_.Name -match '^10\.' } |
+        Sort-Object { [version]$_.Name } -Descending |
+        Select-Object -First 1
+    if ($null -eq $fxr) {
+        throw "hostfxr for .NET 10 was not found under $dotnetRoot."
+    }
+
+    $fxrTarget = Join-Path $privateRuntime "host\fxr\$($fxr.Name)"
+    New-Item -ItemType Directory -Force -Path $fxrTarget | Out-Null
+    Copy-Item -LiteralPath (Join-Path $fxr.FullName "hostfxr.dll") -Destination $fxrTarget -Force
+
+    foreach ($notice in @("LICENSE.txt", "ThirdPartyNotices.txt")) {
+        $source = Join-Path $dotnetRoot $notice
+        if (Test-Path -LiteralPath $source) {
+            Copy-Item -LiteralPath $source -Destination (Join-Path $privateRuntime $notice) -Force
+        }
     }
 
     Write-Host "Auditing third-party licenses..." -ForegroundColor Cyan
@@ -156,12 +232,18 @@ try {
     $ttsProject = Join-Path $repo "src\Ruse.TtsHost\Ruse.TtsHost.csproj"
     if (Test-Path -LiteralPath $ttsProject) {
         $ttsDir = Join-Path $appDir "tts-host"
-        dotnet restore $ttsProject -r $Runtime --nologo -v q
-        if ($LASTEXITCODE -ne 0) {
-            throw "TTS host restore failed."
-        }
+        $env:AppHostRelativeDotNet = "..\dotnet"
+        try {
+            dotnet restore $ttsProject -r $Runtime --nologo -v q
+            if ($LASTEXITCODE -ne 0) {
+                throw "TTS host restore failed."
+            }
 
-        dotnet publish $ttsProject -c $Configuration -r $Runtime --self-contained true -o $ttsDir --nologo -v q
+            dotnet publish $ttsProject -c $Configuration -r $Runtime --self-contained false -o $ttsDir --nologo -v q
+        }
+        finally {
+            Remove-Item Env:AppHostRelativeDotNet -ErrorAction SilentlyContinue
+        }
         if ($LASTEXITCODE -ne 0) {
             throw "TTS host publish failed."
         }
@@ -215,7 +297,7 @@ try {
     Write-Host ""
     Write-Host "Package: $zipPath" -ForegroundColor Green
     Write-Host "SHA-256: $hash" -ForegroundColor Green
-    Write-Host "Layout:  Ruse\Ruse.exe, Ruse\Localization\<culture>, README.md, LICENSE, THIRD-PARTY-NOTICES.md, PRIVACY.md, LICENSES\, docs\"
+    Write-Host "Layout:  Ruse\Ruse.exe, Ruse\dotnet\<shared frameworks>, Ruse\Localization\<culture>, README.md, LICENSE, THIRD-PARTY-NOTICES.md, PRIVACY.md, LICENSES\, docs\"
 }
 finally {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
