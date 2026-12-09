@@ -1,5 +1,6 @@
 using NAudio.CoreAudioApi;
 using Ruse.App.Audio;
+using Ruse.App.Diagnostics;
 
 namespace Ruse.App;
 
@@ -212,6 +213,17 @@ internal sealed partial class WebShellController
                 out _, out string reason))
         {
             if (!quiet) SetStatus(reason, isError: true);
+            return false;
+        }
+
+        // Native passthrough is optional. A node can be on the canvas but not
+        // in the render graph (an inactive file recorder, for example); use
+        // the normal graph route instead of surfacing a misleading error.
+        if (!_graph.Outputs.Contains(output) || !_graph.Sources.Contains(source!))
+        {
+            AppLog.Warning(
+                $"Native passthrough skipped for '{output.Title}': " +
+                "the source or output is not in the render graph.");
             return false;
         }
 
@@ -510,6 +522,15 @@ internal sealed partial class WebShellController
                 continue;
             }
 
+            // Inactive file recorders and other lazily added outputs are not in
+            // the render graph yet. They cannot use native passthrough; fall
+            // back to the normal graph route instead of reporting a false
+            // "no longer in the graph" error.
+            if (output.IsFileRecorder || !_graph.Outputs.Contains(output))
+            {
+                continue;
+            }
+
             var direct = _links
                 .Where(link => link.To == outputEntry.Id && link.Kind == "direct")
                 .ToList();
@@ -521,7 +542,8 @@ internal sealed partial class WebShellController
             var link = direct[0];
             if (link.Native || link.NativePreference == false ||
                 !link.Enabled || Math.Abs(link.Gain - 1f) > 1e-4f ||
-                !_nodes.TryGetValue(link.From, out var from) || from.Source == null)
+                !_nodes.TryGetValue(link.From, out var from) || from.Source == null ||
+                !_graph.Sources.Contains(from.Source))
             {
                 continue;
             }
@@ -550,10 +572,22 @@ internal sealed partial class WebShellController
                 continue;
             }
 
+            // A restored preset can contain a native flag for a node that is
+            // present in the canvas but intentionally outside the render graph
+            // (an inactive recorder, for example). Drop native for that route
+            // and let the normal graph path handle it.
+            if (!_graph.Outputs.Contains(to.Output) || !_graph.Sources.Contains(from.Source))
+            {
+                link.Native = false;
+                continue;
+            }
+
             string? error = _graph.SetNativePassthrough(to.Output, from.Source, true);
             if (error != null)
             {
                 link.Native = false;
+                AppLog.Warning(
+                    $"Native passthrough unavailable for '{to.Title}': {error}");
                 SetStatus($"Native passthrough unavailable for {to.Title}: {error}", isError: true);
             }
         }
