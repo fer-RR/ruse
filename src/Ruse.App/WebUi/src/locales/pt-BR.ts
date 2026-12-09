@@ -1524,6 +1524,7 @@ export const ptBR: Record<string, string> = {
   "Import lyrics": "Importar letra",
   "Offset": "Deslocamento",
   "Move lyrics panel": "Mover painel de letras",
+  "Move score panel": "Mover painel de pontuação",
   "Play all file players in this group": "Reproduzir todos os players de arquivo deste grupo",
   "Stop all file players in this group": "Parar todos os players de arquivo deste grupo",
   "Disconnect a cable": "Desconectar um cabo",

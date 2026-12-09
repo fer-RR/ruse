@@ -38,6 +38,18 @@ internal sealed partial class WebShellController
         _scoreNodeId = id;
         _scoreBest = 0;
 
+        // Pick up a microphone that was plugged in after startup, and give the
+        // panel the same device list the backend is about to use.
+        try
+        {
+            RefreshDevices();
+            Post("catalog", _catalog);
+        }
+        catch
+        {
+            // Scoring can still use the last known device list.
+        }
+
         if (!_nodes.TryGetValue(id, out var entry) ||
             entry.Source is not { Kind: SourceKind.File } source ||
             string.IsNullOrWhiteSpace(source.FilePath))
@@ -50,10 +62,13 @@ internal sealed partial class WebShellController
         var existingMic = _nodes.Values
             .Select(entry => entry.Source)
             .FirstOrDefault(candidate => candidate is { Kind: SourceKind.Device });
-        var defaultMic = _catalog.Inputs.FirstOrDefault(item =>
-            !string.IsNullOrWhiteSpace(item.DeviceId) &&
-            !string.Equals(item.Direction, "output", StringComparison.OrdinalIgnoreCase));
-        _scoreMicDeviceId = existingMic?.DeviceId ?? defaultMic?.DeviceId ?? "";
+        var defaultMic = _catalog.Inputs
+            .Where(item =>
+                !string.IsNullOrWhiteSpace(DeviceIdOf(item)) &&
+                !string.Equals(item.Direction, "output", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(item => item.Virtual)
+            .FirstOrDefault();
+        _scoreMicDeviceId = existingMic?.DeviceId ?? DeviceIdOf(defaultMic) ?? "";
         _scoreMicName = existingMic?.Title ?? defaultMic?.Name ?? "";
 
         string? vocalPath = FindVocalStem(source.FilePath);
@@ -243,11 +258,14 @@ internal sealed partial class WebShellController
         {
             input = wanted.Length > 0
                 ? _catalog.Inputs.FirstOrDefault(item =>
-                    string.Equals(item.DeviceId, wanted, StringComparison.OrdinalIgnoreCase))
-                : _catalog.Inputs.FirstOrDefault(item =>
-                    !string.IsNullOrWhiteSpace(item.DeviceId) &&
-                    !string.Equals(item.Direction, "output", StringComparison.OrdinalIgnoreCase));
-            if (input?.DeviceId == null)
+                    string.Equals(DeviceIdOf(item), wanted, StringComparison.OrdinalIgnoreCase))
+                : _catalog.Inputs
+                    .Where(item =>
+                        !string.IsNullOrWhiteSpace(DeviceIdOf(item)) &&
+                        !string.Equals(item.Direction, "output", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(item => item.Virtual)
+                    .FirstOrDefault();
+            if (input == null)
             {
                 return false;
             }
@@ -268,7 +286,7 @@ internal sealed partial class WebShellController
         }
         else
         {
-            var temporary = new SourceNode(input!.Name, SourceKind.Device, deviceId: input.DeviceId);
+            var temporary = new SourceNode(input!.Name, SourceKind.Device, deviceId: DeviceIdOf(input));
             try
             {
                 temporary.Start();
@@ -282,7 +300,7 @@ internal sealed partial class WebShellController
             _scoreMicSource = temporary;
             _scoreMicTemporary = true;
             _scoreMicStarted = true;
-            _scoreMicDeviceId = input.DeviceId ?? wanted;
+            _scoreMicDeviceId = DeviceIdOf(input) ?? wanted;
             _scoreMicName = input.Name;
         }
 
@@ -517,6 +535,11 @@ internal sealed partial class WebShellController
 
         Post("score-state", state);
     }
+
+    private static string? DeviceIdOf(CatalogItemDto? item) =>
+        item == null
+            ? null
+            : string.IsNullOrWhiteSpace(item.DeviceId) ? item.Id : item.DeviceId;
 
     private static string? FindVocalStem(string karaokePath)
     {

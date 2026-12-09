@@ -37,11 +37,13 @@ describe('LyricsPanel', () => {
         onRefresh={vi.fn()}
         onImport={vi.fn()}
         onClear={vi.fn()}
+        onScore={vi.fn()}
         onClose={vi.fn()}
       />,
     );
 
     expect(html).toContain('Bohemian Rhapsody');
+    expect(html).toContain('Sing with karaoke scoring');
     expect(html).toContain('lyrics-word active');
     expect(html).toContain('this ');
     expect(html).toContain('WORD');

@@ -1524,6 +1524,7 @@ export const zhCN: Record<string, string> = {
   "Import lyrics": "????",
   "Offset": "??",
   "Move lyrics panel": "移动歌词面板",
+  "Move score panel": "移动评分面板",
   "Play all file players in this group": "播放此组中的所有文件播放器",
   "Stop all file players in this group": "停止此组中的所有文件播放器",
   "Disconnect a cable": "断开电缆",

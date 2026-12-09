@@ -61,8 +61,37 @@ describe('ScorePanel', () => {
     );
 
     expect(screen.getByText('Karaoke score')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Move score panel' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Start' }));
     expect(onStart).toHaveBeenCalledWith(100, 1, '');
+  });
+
+  it('uses the catalog id when a microphone item has no device id', async () => {
+    publishScore(state());
+    const inputs: CatalogItem[] = [{
+      id: 'mic-catalog',
+      kind: 'input',
+      name: 'Built-in microphone',
+      subtitle: '',
+      details: '',
+    }];
+    const onStart = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <ScorePanel
+        inputs={inputs}
+        lyrics={null}
+        onStart={onStart}
+        onStop={() => {}}
+        onLatency={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole('combobox', { name: 'Microphone' })).toHaveValue('mic-catalog');
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith(100, 1, 'mic-catalog');
   });
 
   it('passes the selected microphone to the backend', async () => {

@@ -2131,6 +2131,7 @@ export default function App() {
           send('lyrics-clear', { id: lyrics.nodeId });
           setLyrics(null);
         }}
+        onScore={() => send('score-open', { id: lyrics.nodeId })}
         onClose={() => setLyrics(null)}
       /></Suspense>}
       {scoreNodeId && <Suspense fallback={null}><ScorePanel

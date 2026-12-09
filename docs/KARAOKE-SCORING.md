@@ -20,7 +20,10 @@ the same folder and then in `Documents\Ruse\Stems\<source name>`.
 
 1. Load the karaoke file player.
 2. Optional: press **Lyrics** so the score panel can show the current line.
-3. Press **Sing** on the file player.
+   The lyrics panel also has a microphone button that opens the score.
+3. Press **Sing** on the file player (or the microphone button on the lyrics
+   panel). Drag the panel by its header to move it; double-click the header to
+   reset its position. Both panels remember where you left them.
 4. Ruse analyses the vocal stem the first time (progress is shown) and then
    caches the reference.
 5. Choose the **Microphone** if more than one input is available.

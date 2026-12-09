@@ -365,6 +365,7 @@ internal sealed partial class WebShellController
                 inputs.Add(new CatalogItemDto
                 {
                     Id = device.ID,
+                    DeviceId = device.ID,
                     Kind = "input",
                     Name = device.FriendlyName,
                     Subtitle = virtualCapture ? "Virtual bus - capture" : "Microphone - capture",
@@ -416,6 +417,7 @@ internal sealed partial class WebShellController
                 inputs.Add(new CatalogItemDto
                 {
                     Id = driver.Id,
+                    DeviceId = driver.Id,
                     Kind = "input",
                     Name = driver.Name,
                     Subtitle = subtitle,

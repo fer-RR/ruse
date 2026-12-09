@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, Play, Square, X } from 'lucide-react';
+import { GripVertical, Mic, Play, Square, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { foldToOctave, noteAt } from '../scoreMath';
 import { useScoreNotes, useScoreState } from '../scoreStore';
 import type { CatalogItem, LyricsState } from '../types';
+import { useFloatingPanel } from '../useFloatingPanel';
 import '../styles/score.css';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -41,20 +42,24 @@ export default function ScorePanel({
   const { t } = useI18n();
   const state = useScoreState();
   const notes = useScoreNotes();
+  const micId = (item: CatalogItem) => item.deviceId || item.id;
+  const micOptions = inputs
+    .filter(item => Boolean(micId(item)))
+    .sort((a, b) => Number(Boolean(a.virtual)) - Number(Boolean(b.virtual)));
+  const defaultMicId = micOptions.length > 0 ? micId(micOptions[0]) : '';
   const [latency, setLatency] = useState(() => Math.round(state?.latencyMs ?? 100));
   const [tolerance, setTolerance] = useState(() => state?.toleranceSemitones ?? 1);
-  const [micDeviceId, setMicDeviceId] = useState(() =>
-    state?.micDeviceId || inputs.find(item => item.deviceId)?.deviceId || '');
+  const [micDeviceId, setMicDeviceId] = useState(() => state?.micDeviceId || defaultMicId);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const trailRef = useRef<Array<{ position: number; midi: number }>>([]);
   const lastPositionRef = useRef(0);
+  const { panelRef, style, startDrag, moveDrag, endDrag, resetPosition, nudgePosition } =
+    useFloatingPanel('ruse.score-panel-position', 860, 400);
 
   useEffect(() => {
-    const next = state?.micDeviceId || inputs.find(item => item.deviceId)?.deviceId || '';
+    const next = state?.micDeviceId || defaultMicId;
     if (!micDeviceId && next) setMicDeviceId(next);
-  }, [inputs, micDeviceId, state?.micDeviceId]);
-
-  const micOptions = inputs.filter(item => Boolean(item.deviceId));
+  }, [defaultMicId, micDeviceId, state?.micDeviceId]);
 
   const positionMs = Math.round((state?.positionSeconds ?? 0) * 1000);
   const lyricLine = lyrics?.lines.reduce<LyricsState['lines'][number] | null>(
@@ -209,8 +214,15 @@ export default function ScorePanel({
   const canStart = (state.status === 'ready' || finished) && !busy;
 
   return (
-    <section className="score-panel" aria-label={t('Karaoke score')}>
-      <header className="score-panel-head">
+    <section ref={panelRef} className="score-panel" style={style} aria-label={t('Karaoke score')}>
+      <header
+        className="score-panel-head"
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onDoubleClick={resetPosition}
+      >
         <div className="score-panel-title">
           <Mic size={15} />
           <div>
@@ -218,9 +230,20 @@ export default function ScorePanel({
             <small>{lyricLine?.text || t('Sing along')}</small>
           </div>
         </div>
-        <button className="icon-button compact" type="button" title={t('Close')} aria-label={t('Close')} onClick={onClose}>
-          <X size={13} />
-        </button>
+        <div className="score-panel-actions">
+          <button
+            className="icon-button compact score-drag-handle"
+            type="button"
+            title={t('Move score panel')}
+            aria-label={t('Move score panel')}
+            onKeyDown={nudgePosition}
+          >
+            <GripVertical size={12} />
+          </button>
+          <button className="icon-button compact" type="button" title={t('Close')} aria-label={t('Close')} onClick={onClose}>
+            <X size={13} />
+          </button>
+        </div>
       </header>
 
       <div className="score-panel-body">
@@ -306,9 +329,9 @@ export default function ScorePanel({
               onChange={event => setMicDeviceId(event.target.value)}
             >
               {micOptions.map(item => (
-                <option key={item.deviceId} value={item.deviceId}>{item.name}</option>
+                <option key={micId(item)} value={micId(item)}>{item.name}</option>
               ))}
-              {micDeviceId && !micOptions.some(item => item.deviceId === micDeviceId) && (
+              {micDeviceId && !micOptions.some(item => micId(item) === micDeviceId) && (
                 <option value={micDeviceId}>{state.micName || micDeviceId}</option>
               )}
               {micOptions.length === 0 && !micDeviceId && (
