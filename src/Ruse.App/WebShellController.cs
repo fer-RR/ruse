@@ -581,7 +581,7 @@ internal sealed partial class WebShellController : IDisposable
             case "stem-open-folder": OpenStemFolder(); break;
             case "stem-choose-folder": ChooseStemFolder(); break;
             case "stem-separate": SeparateStems(String(message, "id")); break;
-            case "stem-cancel": CancelStemJob(); break;
+            case "stem-cancel": CancelStemJob(String(message, "id")); break;
             case "first-route": CreateFirstRoute(message); break;
             case "onboarding-complete": CompleteOnboarding(); break;
             case "show-splash": Post("splash", new { manual = true }); break;
@@ -1703,6 +1703,7 @@ internal sealed partial class WebShellController : IDisposable
         _deepFilterNetDownloadCancel?.Dispose();
         _stemCancel?.Cancel();
         _stemCancel?.Dispose();
+        _stemQueue.Clear();
         TranscriptionRegistry.StopAll();
         TranslationRegistry.StopAll();
         SpeechModelCache.DropAll();

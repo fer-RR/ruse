@@ -8,7 +8,8 @@ the stems are added as file players when it finishes.
 
 1. Click **Stems** on a file player, then **Download** a model (or **Separate
    stems** if one is already installed). The gear button opens **Settings →
-   Stems**.
+   Stems**. Asking for stems on several players queues them in the order they
+   were requested; one separation runs at a time.
 2. Ruse decodes the source, resamples it to 44.1 kHz stereo, writes a temporary
    WAV and runs the bundled `demucs_mt.exe`.
 3. The `target_*_*.wav` files are converted and moved to
@@ -17,11 +18,10 @@ the stems are added as file players when it finishes.
 4. The non-karaoke stems are connected to the outputs the original player was
    already routed to. If it had no route, the first physical output is used. The
    original player is muted so the stems do not double its signal. A karaoke
-   stem is never connected automatically. When **Autoplay file players** is on,
-   the whole stem group starts from one shared timestamp so the files stay
-   sample-aligned; turn it off to leave them stopped until you press Play.
-5. Cancel stops the process and removes the temporary files. The model stays
-   installed for next time.
+   stem is never connected automatically. Stem players are always added stopped,
+   even when **Autoplay file players** is on; press Play when you are ready.
+5. Cancel removes a queued job or stops the active one; other queued jobs keep
+   running. The model stays installed for next time.
 
 The model and the native host are lazy: nothing is loaded or spawned until the
 user asks for separation.

@@ -72,7 +72,7 @@ export default function FileStemPanel({
               </div>
               <div className="stem-status">
                 <span>{t('Downloading...')} {percent}%</span>
-                <button className="small-button" onClick={() => send('stem-cancel')}>{t('Cancel')}</button>
+                <button className="small-button" onClick={() => send('stem-cancel', { id: node.id })}>{t('Cancel')}</button>
               </div>
             </>
           )}
@@ -84,6 +84,15 @@ export default function FileStemPanel({
               </button>
             </div>
           )}
+        </>
+      ) : phase === 'queued' ? (
+        <>
+          <p className="file-analysis-empty">{t('Queued for stem separation.')}</p>
+          <div className="stem-actions">
+            <button className="small-button" onClick={() => send('stem-cancel', { id: node.id })}>
+              {t('Cancel')}
+            </button>
+          </div>
         </>
       ) : busy ? (
         <>
@@ -100,7 +109,7 @@ export default function FileStemPanel({
             <span>
               {phase === 'preparing' ? t('Preparing...') : t('Separating...')} {percent}%
             </span>
-            <button className="small-button" onClick={() => send('stem-cancel')}>{t('Cancel')}</button>
+            <button className="small-button" onClick={() => send('stem-cancel', { id: node.id })}>{t('Cancel')}</button>
           </div>
         </>
       ) : (

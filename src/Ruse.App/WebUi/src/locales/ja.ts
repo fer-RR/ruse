@@ -1440,6 +1440,7 @@ export const ja: Record<string, string> = {
   "Downloading...": "ダウンロード中...",
   "Preparing...": "準備中...",
   "Separating...": "分離中...",
+  "Queued for stem separation.": "ステム分離を待機中。",
   "Stems added to the graph.": "ステムをグラフに追加しました。",
   "Use as instrument": "楽器として使用",
   "Stem models": "ステムモデル",

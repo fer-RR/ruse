@@ -1440,6 +1440,7 @@ export const ptBR: Record<string, string> = {
   "Downloading...": "Baixando...",
   "Preparing...": "Preparando...",
   "Separating...": "Separando...",
+  "Queued for stem separation.": "Na fila para separar stems.",
   "Stems added to the graph.": "Stems adicionados ao grafo.",
   "Use as instrument": "Usar como instrumento",
   "Stem models": "Modelos de stems",

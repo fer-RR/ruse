@@ -184,10 +184,14 @@ internal sealed partial class WebShellController
         NodeEntry? origin = null;
         NodeEntry? mixer = null;
         bool oldAutoRun = _graph.AutoRun;
+        bool oldFileAutoplay = _graph.FileAutoplay;
         try
         {
-            // Avoid starting real outputs from AddFilePlayer in the headless test.
-            _graph.AutoRun = true;
+            // Avoid starting real outputs from AddFilePlayer in the headless
+            // test. Stem players are added with autoplay suppressed too, so
+            // they must stay stopped even when autoplay is on.
+            _graph.AutoRun = false;
+            _graph.FileAutoplay = true;
             string originPath = Path.Combine(root, "origin.wav");
             WriteStemTestWav(originPath);
             var source = new SourceNode("Stem graph origin", SourceKind.File);
@@ -225,6 +229,24 @@ internal sealed partial class WebShellController
             var stemLinks = _links
                 .Where(link => stemIds.Contains(link.From) && link.To == mixerEntry.Id)
                 .ToList();
+            run.Check("stems stay stopped",
+                stemEntries.All(entry => entry.Source is not { IsRunning: true }));
+
+            _stemQueue.Enqueue(new StemJob(
+                "queue-test-a", "htdemucs", new StemExportOptions(
+                    48000, StemOutputFormat.WavFloat, false)));
+            _stemQueue.Enqueue(new StemJob(
+                "queue-test-b", "htdemucs", new StemExportOptions(
+                    48000, StemOutputFormat.WavFloat, false)));
+            bool queueDetected = HasStemJob("queue-test-a") && HasStemJob("queue-test-b");
+            bool queueRemoved = RemoveQueuedStemJob("queue-test-a");
+            run.Check("stem queue dedupe and cancel",
+                queueDetected &&
+                queueRemoved &&
+                !HasStemJob("queue-test-a") &&
+                HasStemJob("queue-test-b"));
+            RemoveQueuedStemJob("queue-test-b");
+
             var frame = _frames.LastOrDefault(candidate =>
                 candidate.Name == "Stems: Stem graph origin");
             bool frameFits = frame != null && stemEntries.All(entry =>
@@ -292,6 +314,7 @@ internal sealed partial class WebShellController
 
             ClearHistory();
             _graph.AutoRun = oldAutoRun;
+            _graph.FileAutoplay = oldFileAutoplay;
             try
             {
                 Directory.Delete(root, recursive: true);

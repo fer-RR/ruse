@@ -1440,6 +1440,7 @@ export const ko: Record<string, string> = {
   "Downloading...": "다운로드 중...",
   "Preparing...": "준비 중...",
   "Separating...": "분리 중...",
+  "Queued for stem separation.": "스템 분리 대기 중.",
   "Stems added to the graph.": "스템을 그래프에 추가했습니다.",
   "Use as instrument": "악기로 사용",
   "Stem models": "스템 모델",

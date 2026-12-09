@@ -116,7 +116,9 @@ internal sealed partial class WebShellController
             _ttsDownloadCancel != null ||
             _voskDownloadCancel != null ||
             _deepFilterNetDownloadCancel != null ||
-            _stemCancel != null)
+            _stemCancel != null ||
+            _stemQueueRunning ||
+            _stemQueue.Count > 0)
         {
             return true;
         }

@@ -96,6 +96,11 @@ internal sealed partial class WebShellController
             _stemCancel?.Cancel();
         }
 
+        if (RemoveQueuedStemJob(entry.Id))
+        {
+            PublishStem(entry.Id, new StemProgress("idle", 0));
+        }
+
         if (!stemBusyHere)
         {
             entry.StemPhase = "idle";

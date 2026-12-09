@@ -100,7 +100,8 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
   const [analysisDismissed, setAnalysisDismissed] = useState(false);
   const [stemsOpen, setStemsOpen] = useState(false);
   const stemPhase = node.stemPhase ?? 'idle';
-  const stemBusy = stemPhase === 'downloading' || stemPhase === 'separating' || stemPhase === 'preparing';
+  const stemBusy = stemPhase === 'downloading' || stemPhase === 'separating' ||
+    stemPhase === 'preparing' || stemPhase === 'queued';
   const stemPercent = Math.max(0, Math.min(100, node.stemProgress ?? 0));
   const stemError = node.stemError;
   const showStemPanel = stemsOpen || stemBusy;

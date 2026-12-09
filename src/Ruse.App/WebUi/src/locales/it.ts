@@ -1440,6 +1440,7 @@ export const it: Record<string, string> = {
   "Downloading...": "Download in corso...",
   "Preparing...": "Preparazione...",
   "Separating...": "Separazione...",
+  "Queued for stem separation.": "In coda per separare gli stem.",
   "Stems added to the graph.": "Tracce aggiunte al grafo.",
   "Use as instrument": "Usa come strumento",
   "Stem models": "Modelli di tracce",

@@ -1440,6 +1440,7 @@ export const zhCN: Record<string, string> = {
   "Downloading...": "正在下载...",
   "Preparing...": "正在准备...",
   "Separating...": "正在分离...",
+  "Queued for stem separation.": "等待分离音轨。",
   "Stems added to the graph.": "分轨已添加到图谱。",
   "Use as instrument": "用作乐器",
   "Stem models": "分轨模型",

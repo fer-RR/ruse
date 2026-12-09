@@ -5,6 +5,8 @@ namespace Ruse.App;
 
 internal sealed partial class WebShellController
 {
+    private readonly Queue<StemJob> _stemQueue = new();
+    private bool _stemQueueRunning;
     private CancellationTokenSource? _stemCancel;
     private string? _stemNodeId;
     private bool _stemIsDownload;
@@ -13,11 +15,16 @@ internal sealed partial class WebShellController
     private string? _stemDownloadModelId;
     private StemProgress? _stemDownloadProgress;
 
+    private sealed record StemJob(
+        string NodeId,
+        string ModelId,
+        StemExportOptions Options);
+
     private async void DownloadStemModel(string id, string? requestedModelId)
     {
-        if (_stemCancel != null)
+        if (_stemCancel != null || _stemQueueRunning || _stemQueue.Count > 0)
         {
-            SetStatus("A stem job is already running.", isError: true);
+            SetStatus("Wait for the stem queue to finish before downloading a model.", isError: true);
             return;
         }
 
@@ -128,7 +135,7 @@ internal sealed partial class WebShellController
         }
     }
 
-    private async void SeparateStems(string id)
+    private void SeparateStems(string id)
     {
         if (!_nodes.TryGetValue(id, out var entry) ||
             entry.Source is not { Kind: SourceKind.File } source ||
@@ -138,9 +145,15 @@ internal sealed partial class WebShellController
             return;
         }
 
-        if (_stemCancel != null)
+        if (_stemIsDownload)
         {
-            SetStatus("A stem job is already running.", isError: true);
+            SetStatus("Wait for the stem model download to finish.", isError: true);
+            return;
+        }
+
+        if (HasStemJob(id))
+        {
+            SetStatus($"{entry.Title}: stems are already queued.", isError: true);
             return;
         }
 
@@ -159,72 +172,161 @@ internal sealed partial class WebShellController
             return;
         }
 
-        string input = source.FilePath;
-        string title = entry.Title;
         var options = new StemExportOptions(
             StemSeparationService.NormalizeSampleRate(_settings.StemSampleRate),
             StemSeparationService.ParseFormat(_settings.StemOutputFormat),
             _settings.StemKaraoke,
             _settings.StemOutputDirectory);
-        var cancel = new CancellationTokenSource();
-        _stemCancel = cancel;
-        _stemNodeId = id;
-        _stemIsDownload = false;
+        _stemQueue.Enqueue(new StemJob(id, model.Id, options));
+        int ahead = _stemQueue.Count - 1 + (_stemCancel != null ? 1 : 0);
+        PublishStem(id, new StemProgress("queued", 0, "Waiting for another stem job."));
+        SetStatus(ahead > 0
+            ? $"{entry.Title}: stems queued ({ahead} ahead)."
+            : $"{entry.Title}: stem separation starting.");
+        _ = ProcessStemQueueAsync();
+    }
+
+    private async Task ProcessStemQueueAsync()
+    {
+        if (_stemQueueRunning || _disposed)
+        {
+            return;
+        }
+
+        _stemQueueRunning = true;
         try
         {
-            var progress = new Progress<StemProgress>(value => PublishStem(id, value));
-            var result = await StemSeparationService
-                .SeparateAsync(input, title, model.Id, options, progress, cancel.Token)
-                .ConfigureAwait(true);
-            if (_disposed)
+            while (_stemQueue.Count > 0 && !_disposed)
             {
-                return;
-            }
+                StemJob job = _stemQueue.Dequeue();
+                if (!_nodes.TryGetValue(job.NodeId, out var entry) ||
+                    entry.Source is not { Kind: SourceKind.File } source ||
+                    string.IsNullOrWhiteSpace(source.FilePath))
+                {
+                    continue;
+                }
 
-            cancel.Token.ThrowIfCancellationRequested();
+                var cancel = new CancellationTokenSource();
+                _stemCancel = cancel;
+                _stemNodeId = job.NodeId;
+                _stemIsDownload = false;
+                try
+                {
+                    var progress = new Progress<StemProgress>(value => PublishStem(job.NodeId, value));
+                    var result = await StemSeparationService
+                        .SeparateAsync(
+                            source.FilePath,
+                            entry.Title,
+                            job.ModelId,
+                            job.Options,
+                            progress,
+                            cancel.Token)
+                        .ConfigureAwait(true);
+                    if (_disposed)
+                    {
+                        return;
+                    }
 
-            if (_nodes.TryGetValue(id, out var current))
-            {
-                AddStemPlayers(id, current, result);
-            }
-            else
-            {
-                SetStatus($"Stems ready in {result.Directory}.");
-            }
+                    cancel.Token.ThrowIfCancellationRequested();
 
-            PublishStem(id, new StemProgress("done", 100));
-        }
-        catch (OperationCanceledException)
-        {
-            if (!_disposed)
-            {
-                PublishStem(id, new StemProgress("idle", 0));
-                SetStatus("Stem separation cancelled.");
+                    if (_nodes.TryGetValue(job.NodeId, out var current))
+                    {
+                        AddStemPlayers(job.NodeId, current, result);
+                    }
+                    else
+                    {
+                        SetStatus($"Stems ready in {result.Directory}.");
+                    }
+
+                    PublishStem(job.NodeId, new StemProgress("done", 100));
+                }
+                catch (OperationCanceledException)
+                {
+                    if (!_disposed)
+                    {
+                        PublishStem(job.NodeId, new StemProgress("idle", 0));
+                        SetStatus("Stem separation cancelled.");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (!_disposed)
+                    {
+                        PublishStem(job.NodeId, new StemProgress("error", 0, ex.Message));
+                        SetStatus("Stem separation failed: " + ex.Message, isError: true);
+                    }
+                }
+                finally
+                {
+                    _stemCancel = null;
+                    _stemNodeId = null;
+                    _stemIsDownload = false;
+                    cancel.Dispose();
+                    if (!_disposed)
+                    {
+                        PublishGraph();
+                    }
+                }
             }
         }
         catch (Exception ex)
         {
             if (!_disposed)
             {
-                PublishStem(id, new StemProgress("error", 0, ex.Message));
-                SetStatus("Stem separation failed: " + ex.Message, isError: true);
+                SetStatus("Stem queue stopped: " + ex.Message, isError: true);
             }
         }
         finally
         {
-            _stemCancel = null;
-            _stemNodeId = null;
-            _stemIsDownload = false;
-            cancel.Dispose();
-            if (!_disposed)
-            {
-                PublishGraph();
-            }
+            _stemQueueRunning = false;
         }
     }
 
-    private void CancelStemJob()
+    private bool HasStemJob(string id) =>
+        string.Equals(_stemNodeId, id, StringComparison.Ordinal) ||
+        _stemQueue.Any(job => string.Equals(job.NodeId, id, StringComparison.Ordinal));
+
+    private bool RemoveQueuedStemJob(string id)
     {
+        if (_stemQueue.Count == 0)
+        {
+            return false;
+        }
+
+        bool removed = false;
+        int count = _stemQueue.Count;
+        for (int index = 0; index < count; index++)
+        {
+            StemJob job = _stemQueue.Dequeue();
+            if (string.Equals(job.NodeId, id, StringComparison.Ordinal))
+            {
+                removed = true;
+                continue;
+            }
+
+            _stemQueue.Enqueue(job);
+        }
+
+        return removed;
+    }
+
+    private void CancelStemJob(string? id)
+    {
+        string wanted = (id ?? "").Trim();
+        if (wanted.Length > 0)
+        {
+            if (RemoveQueuedStemJob(wanted))
+            {
+                PublishStem(wanted, new StemProgress("idle", 0));
+                SetStatus("Queued stem job cancelled.");
+            }
+
+            if (!string.Equals(_stemNodeId, wanted, StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+
         if (_stemCancel == null)
         {
             return;
@@ -236,9 +338,9 @@ internal sealed partial class WebShellController
 
     private void DeleteStemModel(string modelId)
     {
-        if (_stemCancel != null)
+        if (_stemCancel != null || _stemQueueRunning || _stemQueue.Count > 0)
         {
-            SetStatus("Stop the current stem job before deleting a model.", isError: true);
+            SetStatus("Stop the stem queue before deleting a model.", isError: true);
             return;
         }
 
@@ -357,7 +459,7 @@ internal sealed partial class WebShellController
         }
 
         long now = Environment.TickCount64;
-        bool terminal = progress.Phase is "done" or "error" or "idle" or "preparing";
+        bool terminal = progress.Phase is "done" or "error" or "idle" or "preparing" or "queued";
         if (!terminal && now - _lastStemPublish < 100)
         {
             return;
@@ -435,7 +537,7 @@ internal sealed partial class WebShellController
         bool oldMuted = origin.Source?.Muted ?? false;
         bool connected = false;
         var added = new List<(NodeEntry Entry, NodeSnapshot Snapshot, List<LinkEntry> Links)>();
-        bool autoplay = _graph.FileAutoplay && _graph.AutoRun;
+        bool previousAutoplay = _graph.FileAutoplay;
         _graph.FileAutoplay = false;
         try
         {
@@ -491,21 +593,7 @@ internal sealed partial class WebShellController
         }
         finally
         {
-            _graph.FileAutoplay = autoplay;
-        }
-
-        if (autoplay)
-        {
-            // Start the whole stem group from one anchor so the files remain
-            // sample-aligned even when creating six decoders took a while.
-            long start = _graph.NextFileStartTimestamp();
-            foreach (var item in added)
-            {
-                if (item.Entry.Source is { Kind: SourceKind.File } source)
-                {
-                    source.StartAt(start);
-                }
-            }
+            _graph.FileAutoplay = previousAutoplay;
         }
 
         if (connected && origin.Source != null)
@@ -577,7 +665,7 @@ internal sealed partial class WebShellController
             });
 
         SetStatus(connected
-            ? $"Stems ready in {result.Directory}. The original player is muted to avoid doubling."
-            : $"Stems ready in {result.Directory}. No output was found to connect automatically.");
+            ? $"Stems ready in {result.Directory}. The original player is muted to avoid doubling. Stem players are stopped."
+            : $"Stems ready in {result.Directory}. No output was found to connect automatically. Stem players are stopped.");
     }
 }
