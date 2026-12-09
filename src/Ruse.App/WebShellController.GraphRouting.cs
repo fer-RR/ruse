@@ -45,6 +45,10 @@ internal sealed partial class WebShellController
         _routingStartTask = StartRoutingAsync();
     }
 
+    private static bool ShouldAutostartFile(
+        string entryId, IReadOnlySet<string>? fileIds, bool fileAutoplay) =>
+        fileIds != null ? fileIds.Contains(entryId) : fileAutoplay;
+
     private async Task StartRoutingAsync()
     {
         IReadOnlySet<string>? fileIds = _pendingFileStartIds;
@@ -145,8 +149,9 @@ internal sealed partial class WebShellController
                     }
 
                     // A group Play starts routing but must not start file
-                    // players from other frames.
-                    if (fileIds != null && !fileIds.Contains(entry.Id))
+                    // players from other frames. A plain routing start follows
+                    // the autoplay setting and leaves players stopped otherwise.
+                    if (!ShouldAutostartFile(entry.Id, fileIds, _graph.FileAutoplay))
                     {
                         continue;
                     }

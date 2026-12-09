@@ -687,6 +687,13 @@ internal sealed partial class WebShellController
     
         run.Check("file player transport", fileTransportOk);
 
+        IReadOnlySet<string> groupPlay = new HashSet<string> { "a" };
+        run.Check("routing respects file autoplay",
+            !ShouldAutostartFile("a", null, fileAutoplay: false) &&
+            ShouldAutostartFile("a", null, fileAutoplay: true) &&
+            ShouldAutostartFile("a", groupPlay, fileAutoplay: false) &&
+            !ShouldAutostartFile("b", groupPlay, fileAutoplay: false));
+
         var lrcLines = LrcParser.Parse(
             "[ar:Queen]\n[offset:100]\n[00:01.50]Hello\n[00:02.00][00:03.00]World\n", 50);
         run.Check("lrc parser",
