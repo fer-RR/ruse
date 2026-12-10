@@ -2,6 +2,29 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Audio engine optimization plan — 2026-12-10
+
+Full plan, evidence and open-source comparison:
+`docs/AUDIO-ENGINE-OPTIMIZATION-PLAN-2026-12-10.md`.
+
+- [x] ASIO engine ring keeps two device buffers instead of one. Fixes the
+  Focusrite 128-frame starvation/reset pattern; regression check added.
+- [x] Diagnostics no longer runs a permanent 60 fps rAF loop or repaints at the
+  full telemetry rate.
+- [x] Canvas viewport and dotted background are composited layers, removing the
+  middle-button pan rasterization spike.
+- [ ] Direct master output for the primary endpoint, with a measured 5 ms
+  candidate in the audio optimizer.
+- [ ] Use capture QPC/device timestamps for gap handling, faster drift lock and
+  a lower capture jitter target.
+- [ ] Crossfade source/native drift-resampler activation and deactivation.
+- [ ] Transparent SRC profile for 96k → 48k content.
+- [ ] Measured adaptive output headroom per route.
+- [ ] Configurable graph rate / non-48k ASIO graph path.
+- [ ] Optional TPDF dither for 16-bit outputs.
+- [ ] Research parallel branch rendering for heavy VST graphs.
+- [ ] Move graph compile/swap off the UI thread.
+
 ## Full application review — 2026-12-08
 
 - [x] Completed a cross-cutting review of audio, effects, VST3, MIDI, UI/UX,

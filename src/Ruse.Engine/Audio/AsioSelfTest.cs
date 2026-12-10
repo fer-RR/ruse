@@ -48,6 +48,8 @@ public static class AsioSelfTest
         Check(AsioBufferPolicy.Choose(descriptor, 5000) == 1024, "buffer max clamp", notes, ref ok);
         Check(AsioBufferPolicy.Choose(descriptor, 100) == 128, "buffer granularity", notes, ref ok);
         Check(AsioBufferPolicy.Choose(descriptor, 0) == 128, "buffer default", notes, ref ok);
+        Check(AsioBufferPolicy.EngineTargetFrames(128) == 256, "engine target two buffers", notes, ref ok);
+        Check(AsioBufferPolicy.EngineTargetFrames(0) == 2, "engine target guard", notes, ref ok);
 
         var powerOfTwo = new AsioDriverDescriptor
         {

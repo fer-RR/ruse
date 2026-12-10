@@ -597,7 +597,10 @@ public sealed partial class OutputNode : IDisposable
     /// </summary>
     private void AlignAsioEngineBlock(int frames)
     {
-        MinimumEngineTargetFrames = frames;
+        // The ASIO callback consumes one device buffer at a time while the
+        // graph renderer runs on a separate thread. Keep two buffers in the
+        // ring so one late graph wake cannot starve the next callback.
+        MinimumEngineTargetFrames = AsioBufferPolicy.EngineTargetFrames(frames);
         int configuredBlock = AudioEngineConfig.BlockFrames;
         if (frames < AudioEngineConfig.MinBlockFrames ||
             frames > AudioEngineConfig.MaxBlockFrames ||

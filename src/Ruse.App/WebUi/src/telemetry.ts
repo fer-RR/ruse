@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { DiagnosticInfo, NodeTelemetry, TelemetrySnapshot } from './types';
 
 const emptyTelemetry: TelemetrySnapshot = {
@@ -323,6 +323,25 @@ function subscribeRecording(listener: () => void): () => void {
 
 export function useGlobalTelemetry(): TelemetrySnapshot {
   return useSyncExternalStore(subscribeGlobal, () => snapshot, () => emptyTelemetry);
+}
+
+/**
+ * Samples the global telemetry at a low rate. The diagnostics panel only needs
+ * a few updates per second; subscribing it to the full telemetry stream makes
+ * WebView2 repaint the whole panel at the audio telemetry rate.
+ */
+export function useSampledTelemetry(enabled: boolean, intervalMs = 250): TelemetrySnapshot {
+  const [value, setValue] = useState<TelemetrySnapshot>(() => snapshot);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const update = () => setValue(current => current === snapshot ? current : snapshot);
+    update();
+    const timer = window.setInterval(update, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [enabled, intervalMs]);
+
+  return value;
 }
 
 export function useUiTelemetry() {

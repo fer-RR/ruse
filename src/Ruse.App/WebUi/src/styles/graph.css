@@ -2,7 +2,10 @@
 
 /* Keep the dotted field below the graph and the nodes above both. */
 .react-flow__background { z-index: 0; }
-.react-flow__viewport { z-index: 2; }
+.react-flow__viewport { z-index: 2; will-change: transform; }
+/* The dotted background is a full-canvas SVG. Keep it on its own composited
+   layer so middle-button panning does not re-rasterize the whole scene. */
+.react-flow__background { will-change: transform; }
 .react-flow__node { isolation: isolate; }
 .react-flow__attribution { background: transparent; color: #3e4a5c; }
 .react-flow__attribution a { color: #4d5c71; }

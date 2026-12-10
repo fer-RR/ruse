@@ -3,8 +3,9 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from
 import { useEdgesStore, useNodesStore, useUpdateNodeInternals } from '@xyflow/react';
 import { Activity, X } from 'lucide-react';
 import { loadDiagnosticsLayout, saveDiagnosticsLayout } from '../diagnostics';
+import { useElementVisible } from '../hooks/useElementVisible';
 import { useI18n } from '../i18n';
-import { useGlobalTelemetry } from '../telemetry';
+import { useSampledTelemetry } from '../telemetry';
 import type { DiagnosticInfo } from '../types';
 
 const DASH = '\u2014';
@@ -168,13 +169,14 @@ function DiagRow({
 
 export default function DiagnosticsNode({ nodeId }: { nodeId: string }) {
   const { t } = useI18n();
-  const telemetry = useGlobalTelemetry();
-  const diagnostics = telemetry.diagnostics;
   const updateNodeInternals = useUpdateNodeInternals();
   const nodeCount = useNodesStore(state =>
     state.nodes.filter(node => !(node.data as { diagnostics?: boolean }).diagnostics).length);
   const linkCount = useEdgesStore(state => state.edges.length);
   const rootRef = useRef<HTMLDivElement>(null);
+  const visible = useElementVisible(rootRef);
+  const telemetry = useSampledTelemetry(visible);
+  const diagnostics = telemetry.diagnostics;
   const [scale, setScale] = useState(() => loadDiagnosticsLayout().scale);
   const [scaling, setScaling] = useState(false);
   const [fps, setFps] = useState(0);
@@ -223,27 +225,61 @@ export default function DiagnosticsNode({ nodeId }: { nodeId: string }) {
   }, [activeGraphs, nodeId, updateNodeInternals]);
 
   useEffect(() => {
+    if (!visible) return;
     let frame = 0;
     let frames = 0;
     let elapsed = 0;
-    let last = performance.now();
+    let last = 0;
+    let sampling = false;
+
+    const stop = () => {
+      if (frame !== 0) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      sampling = false;
+    };
+
     const tick = (now: number) => {
-      frames++;
-      elapsed += now - last;
+      if (!sampling) return;
+      if (last > 0) {
+        frames++;
+        elapsed += now - last;
+      }
       last = now;
-      if (elapsed >= 500) {
+      if (elapsed >= 1_000) {
         setFps(frames * 1000 / elapsed);
         setFrameMs(elapsed / frames);
         const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
         setHeapMb(memory ? memory.usedJSHeapSize / (1024 * 1024) : null);
-        frames = 0;
-        elapsed = 0;
+        stop();
+        return;
       }
       frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, []);
+
+    const start = () => {
+      if (sampling || document.hidden) return;
+      frames = 0;
+      elapsed = 0;
+      last = 0;
+      sampling = true;
+      frame = requestAnimationFrame(tick);
+    };
+
+    // Sample once when the panel becomes visible. Keeping a continuous rAF
+    // loop alive makes WebView2 composite the whole window at display refresh.
+    start();
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      stop();
+    };
+  }, [visible]);
 
   const startScaling = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;

@@ -54,6 +54,13 @@ public static class AsioBufferPolicy
     public const int DefaultRequestedFrames = 128;
 
     /// <summary>
+    /// The graph renderer runs on its own thread. Keep at least two ASIO device
+    /// buffers queued so a late render wake cannot starve the next callback.
+    /// </summary>
+    public static int EngineTargetFrames(int deviceFrames) =>
+        Math.Max(1, deviceFrames) * 2;
+
+    /// <summary>
     /// Clamps a request to the driver's range and rounds it to the driver's
     /// granularity. The result is still a request: always read back the
     /// granted size from <c>FramesPerBuffer</c>.
