@@ -37,8 +37,15 @@ jobs:
           $runtimeRoot = Join-Path $env:GITHUB_WORKSPACE 'dotnet-pinned'
           foreach ($kind in @('dotnet', 'windowsdesktop', 'aspnetcore')) {
             & $installer -Runtime $kind -Version $runtimeVersion -InstallDir $runtimeRoot -NoPath
-            if ($LASTEXITCODE -ne 0) {
+            if (-not $?) {
               throw "Could not install .NET runtime $runtimeVersion ($kind)."
+            }
+          }
+
+          foreach ($framework in @('Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App', 'Microsoft.AspNetCore.App')) {
+            $path = Join-Path $runtimeRoot "shared\$framework\$runtimeVersion"
+            if (-not (Test-Path -LiteralPath $path)) {
+              throw "Pinned runtime $framework $runtimeVersion was not installed at $path."
             }
           }
 
