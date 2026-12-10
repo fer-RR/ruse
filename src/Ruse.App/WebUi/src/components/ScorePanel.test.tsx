@@ -61,7 +61,6 @@ describe('ScorePanel', () => {
     );
 
     expect(screen.getByText('Karaoke score')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Move score panel' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Start' }));
     expect(onStart).toHaveBeenCalledWith(100, 1, '');
   });

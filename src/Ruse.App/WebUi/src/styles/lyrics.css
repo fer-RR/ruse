@@ -16,7 +16,6 @@
 }
 .lyrics-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--line); cursor: grab; touch-action: none; user-select: none; }
 .lyrics-panel-head:active { cursor: grabbing; }
-.lyrics-drag-handle { cursor: grab; }
 .lyrics-panel-title { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lyrics-panel-title strong { overflow: hidden; color: var(--text); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .lyrics-panel-title small { overflow: hidden; color: var(--text-3); font-size: 9.5px; text-overflow: ellipsis; white-space: nowrap; }

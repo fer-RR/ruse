@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { GripVertical, Mic, RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import { Mic, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useNodeTelemetry } from '../telemetry';
 import type { LyricsState } from '../types';
@@ -69,11 +69,13 @@ export default function LyricsPanel({
     >
       <header
         className="lyrics-panel-head"
+        tabIndex={0}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onDoubleClick={resetPosition}
+        onKeyDown={nudgePosition}
       >
         <div className="lyrics-panel-title">
           <strong>{state.title || t('Lyrics')}</strong>
@@ -86,15 +88,6 @@ export default function LyricsPanel({
           </small>
         </div>
         <div className="lyrics-panel-actions">
-          <button
-            type="button"
-            className="icon-button compact lyrics-drag-handle"
-            title={t('Move lyrics panel')}
-            aria-label={t('Move lyrics panel')}
-            onKeyDown={nudgePosition}
-          >
-            <GripVertical size={12} />
-          </button>
           <button
             type="button"
             className="icon-button compact"

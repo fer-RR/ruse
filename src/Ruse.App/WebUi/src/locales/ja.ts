@@ -1524,8 +1524,6 @@ export const ja: Record<string, string> = {
   "No lyrics found.": "???????????",
   "Import lyrics": "????????",
   "Offset": "?????",
-  "Move lyrics panel": "歌詞パネルを移動",
-  "Move score panel": "採点パネルを移動",
   "Play all file players in this group": "このグループのファイルプレーヤーをすべて再生",
   "Stop all file players in this group": "このグループのファイルプレーヤーをすべて停止",
   "Disconnect a cable": "ケーブルを切断",

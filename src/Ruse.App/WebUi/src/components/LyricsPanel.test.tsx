@@ -49,6 +49,6 @@ describe('LyricsPanel', () => {
     expect(html).toContain('WORD');
     expect(html).toContain('LRCLIB');
     expect(html).toContain('Offset');
-    expect(html).toContain('Move lyrics panel');
+    expect(html).toContain('tabindex="0"');
   });
 });

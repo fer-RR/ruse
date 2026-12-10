@@ -22,6 +22,28 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Install pinned .NET runtime
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content Directory.Build.props
+          $runtimeVersion = @($props.Project.PropertyGroup.RuseDotNetRuntimeVersion |
+            Where-Object { $_ }) | Select-Object -First 1
+          if ([string]::IsNullOrWhiteSpace($runtimeVersion)) {
+            throw 'RuseDotNetRuntimeVersion is missing from Directory.Build.props.'
+          }
+
+          $installer = Join-Path $env:RUNNER_TEMP 'dotnet-install.ps1'
+          Invoke-WebRequest 'https://dot.net/v1/dotnet-install.ps1' -OutFile $installer
+          $runtimeRoot = Join-Path $env:GITHUB_WORKSPACE 'dotnet-pinned'
+          foreach ($kind in @('dotnet', 'windowsdesktop', 'aspnetcore')) {
+            & $installer -Runtime $kind -Version $runtimeVersion -InstallDir $runtimeRoot -NoPath
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not install .NET runtime $runtimeVersion ($kind)."
+            }
+          }
+
+          Write-Host "Pinned .NET runtime $runtimeVersion at $runtimeRoot."
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -63,7 +85,7 @@ jobs:
 
       - name: Package
         shell: pwsh
-        run: powershell -ExecutionPolicy Bypass -File scripts\package-ruse.ps1 -OutputRoot "${{ github.workspace }}\out" -Configuration Release
+        run: powershell -ExecutionPolicy Bypass -File scripts\package-ruse.ps1 -OutputRoot "${{ github.workspace }}\out" -Configuration Release -DotNetRoot "${{ github.workspace }}\dotnet-pinned"
 
       - name: Upload unsigned artifact
         id: upload-unsigned

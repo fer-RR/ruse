@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { GripVertical, Mic, Play, Square, X } from 'lucide-react';
+import { Mic, Play, Square, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { foldToOctave, noteAt } from '../scoreMath';
 import { useScoreNotes, useScoreState } from '../scoreStore';
@@ -217,11 +217,13 @@ export default function ScorePanel({
     <section ref={panelRef} className="score-panel" style={style} aria-label={t('Karaoke score')}>
       <header
         className="score-panel-head"
+        tabIndex={0}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onDoubleClick={resetPosition}
+        onKeyDown={nudgePosition}
       >
         <div className="score-panel-title">
           <Mic size={15} />
@@ -230,20 +232,9 @@ export default function ScorePanel({
             <small>{lyricLine?.text || t('Sing along')}</small>
           </div>
         </div>
-        <div className="score-panel-actions">
-          <button
-            className="icon-button compact score-drag-handle"
-            type="button"
-            title={t('Move score panel')}
-            aria-label={t('Move score panel')}
-            onKeyDown={nudgePosition}
-          >
-            <GripVertical size={12} />
-          </button>
-          <button className="icon-button compact" type="button" title={t('Close')} aria-label={t('Close')} onClick={onClose}>
-            <X size={13} />
-          </button>
-        </div>
+        <button className="icon-button compact" type="button" title={t('Close')} aria-label={t('Close')} onClick={onClose}>
+          <X size={13} />
+        </button>
       </header>
 
       <div className="score-panel-body">

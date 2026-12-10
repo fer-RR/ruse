@@ -2,7 +2,8 @@ param(
     [string]$OutputRoot = "",
     [string]$Runtime = "win-x64",
     [string]$Configuration = "Release",
-    [string]$DotNetRuntimeVersion = ""
+    [string]$DotNetRuntimeVersion = "",
+    [string]$DotNetRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,10 +29,23 @@ if ([string]::IsNullOrWhiteSpace($version)) {
     throw "Could not read RuseVersion from Directory.Build.props."
 }
 
+if ([string]::IsNullOrWhiteSpace($DotNetRuntimeVersion)) {
+    $DotNetRuntimeVersion = @($propsXml.Project.PropertyGroup.RuseDotNetRuntimeVersion |
+        Where-Object { $_ }) | Select-Object -First 1
+}
+if ([string]::IsNullOrWhiteSpace($DotNetRuntimeVersion)) {
+    throw "Could not read RuseDotNetRuntimeVersion from Directory.Build.props."
+}
+
 # The app and the TTS host share one private .NET installation instead of
 # shipping two self-contained runtimes. The apphost looks for it relative to
 # its own folder, so the package does not depend on a system-wide install.
-$dotnetRoot = Split-Path -Parent (Get-Command dotnet -ErrorAction Stop).Source
+# DotNetRoot lets CI point at an exact runtime installed beside the SDK.
+$dotnetRoot = if ([string]::IsNullOrWhiteSpace($DotNetRoot)) {
+    Split-Path -Parent (Get-Command dotnet -ErrorAction Stop).Source
+} else {
+    [IO.Path]::GetFullPath($DotNetRoot)
+}
 $sharedRoot = Join-Path $dotnetRoot "shared"
 if (-not (Test-Path -LiteralPath $sharedRoot)) {
     throw "The .NET shared framework folder was not found at $sharedRoot."
@@ -43,21 +57,12 @@ function Get-Framework([string]$name, [string]$version) {
         throw "The $name shared framework was not found at $directory."
     }
 
-    if ([string]::IsNullOrWhiteSpace($version)) {
-        $framework = Get-ChildItem -LiteralPath $directory -Directory |
-            Where-Object { $_.Name -match '^10\.\d+\.\d+$' } |
-            Sort-Object { [version]$_.Name } -Descending |
-            Select-Object -First 1
-    }
-    else {
-        $framework = Get-ChildItem -LiteralPath $directory -Directory |
-            Where-Object { $_.Name -eq $version } |
-            Select-Object -First 1
-    }
+    $framework = Get-ChildItem -LiteralPath $directory -Directory |
+        Where-Object { $_.Name -eq $version } |
+        Select-Object -First 1
 
     if ($null -eq $framework) {
-        $wanted = if ([string]::IsNullOrWhiteSpace($version)) { ".NET 10" } else { $version }
-        throw "The $name shared framework for $wanted was not found at $directory."
+        throw "The $name shared framework for $version was not found at $directory."
     }
 
     return $framework
@@ -104,10 +109,6 @@ try {
         throw "The published runtimeconfig does not list a shared framework."
     }
 
-    if ([string]::IsNullOrWhiteSpace($DotNetRuntimeVersion)) {
-        Write-Host "No -DotNetRuntimeVersion supplied; using the newest installed .NET 10 runtime." -ForegroundColor Yellow
-    }
-
     $privateRuntime = Join-Path $appDir "dotnet"
     foreach ($framework in $frameworks) {
         $source = Get-Framework $framework.name $DotNetRuntimeVersion
@@ -130,28 +131,25 @@ try {
     }
 
     $fxrRoot = Join-Path $dotnetRoot "host\fxr"
-    if ([string]::IsNullOrWhiteSpace($DotNetRuntimeVersion)) {
-        $fxr = Get-ChildItem -LiteralPath $fxrRoot -Directory |
-            Where-Object { $_.Name -match '^10\.\d+\.\d+$' } |
-            Sort-Object { [version]$_.Name } -Descending |
-            Select-Object -First 1
-    }
-    else {
-        $fxr = Get-ChildItem -LiteralPath $fxrRoot -Directory |
-            Where-Object { $_.Name -eq $DotNetRuntimeVersion } |
-            Select-Object -First 1
-    }
+    $fxr = Get-ChildItem -LiteralPath $fxrRoot -Directory |
+        Where-Object { $_.Name -eq $DotNetRuntimeVersion } |
+        Select-Object -First 1
     if ($null -eq $fxr) {
-        throw "hostfxr for the requested .NET runtime was not found under $fxrRoot."
+        throw "hostfxr $DotNetRuntimeVersion was not found under $fxrRoot."
     }
 
     $fxrTarget = Join-Path $privateRuntime "host\fxr\$($fxr.Name)"
     New-Item -ItemType Directory -Force -Path $fxrTarget | Out-Null
     Copy-Item -LiteralPath (Join-Path $fxr.FullName "hostfxr.dll") -Destination $fxrTarget -Force
 
+    $sdkRoot = Split-Path -Parent (Get-Command dotnet -ErrorAction SilentlyContinue).Source
+    $noticeRoots = @($dotnetRoot, $sdkRoot) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
     foreach ($notice in @("LICENSE.txt", "ThirdPartyNotices.txt")) {
-        $source = Join-Path $dotnetRoot $notice
-        if (Test-Path -LiteralPath $source) {
+        $source = $noticeRoots |
+            ForEach-Object { Join-Path $_ $notice } |
+            Where-Object { Test-Path -LiteralPath $_ } |
+            Select-Object -First 1
+        if ($source) {
             Copy-Item -LiteralPath $source -Destination (Join-Path $privateRuntime $notice) -Force
         }
     }
