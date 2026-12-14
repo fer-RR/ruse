@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { ReactFlowProvider } from '@xyflow/react';
-import { LucideProvider } from 'lucide-react';
+import { IconSprite, LucideProvider } from './components/icons';
 import '@xyflow/react/style.css';
 import App from './App';
 import AppErrorBoundary from './components/AppErrorBoundary';
@@ -9,6 +9,7 @@ import './themes/dark.css';
 import './styles.css';
 import { ensureLanguage, normalizeLanguage } from './i18n';
 import { ensureThemeStyles } from './themeStyles';
+import { applyRenderProfile } from './rendererProfile';
 import type { ThemeId } from './themes';
 import { THEME_IDS } from './themes';
 
@@ -29,6 +30,8 @@ function storedLanguage() {
   }
 }
 
+applyRenderProfile();
+
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 const initialTheme = storedTheme();
 const initialLanguage = storedLanguage();
@@ -38,6 +41,7 @@ function render(theme: ThemeId) {
   root.render(
     <React.StrictMode>
       <LucideProvider size={14} strokeWidth={1.8}>
+        <IconSprite />
         <ReactFlowProvider>
           <AppErrorBoundary>
             <App />

@@ -6,9 +6,11 @@ namespace Ruse.App.Audio;
 /// </summary>
 public static class AudioEngineConfig
 {
-    public const int SampleRate = 48000;
-    public const int MinBlockFrames = 120;
-    public const int MaxBlockFrames = 480;
+    private static int _sampleRate = 48000;
+    private const int MinBlockTenthsMs = 25;
+    private const int MaxBlockTenthsMs = 100;
+    public static int MinBlockFrames => Math.Max(1, (int)Math.Round(MinBlockTenthsMs / 10.0 * SampleRate / 1000.0));
+    public static int MaxBlockFrames => Math.Max(MinBlockFrames, (int)Math.Round(MaxBlockTenthsMs / 10.0 * SampleRate / 1000.0));
 
     private static int _blockFrames = 240;
     private static int _engineCushionFrames = 480;
@@ -22,6 +24,47 @@ public static class AudioEngineConfig
     private static int _captureBufferMs = 20;
     private static int _generatorPrebufferMs = 30;
     private static int _exclusiveSafetyMarginMs = 2;
+    private static int _matchBlockToDevice;
+    private static int _configuredBlockFrames = 240;
+
+    /// <summary>
+    /// Graph sample rate. Set before routing starts; changing it while routing is
+    /// active requires the graph to be rebuilt. Supported: 44.1, 48 and 96 kHz.
+    /// </summary>
+    public static int SampleRate => Volatile.Read(ref _sampleRate);
+
+    /// <summary>
+    /// Selects the graph rate and rescales the current block/cushion timing so
+    /// the configured milliseconds survive the change. Returns false for an
+    /// unsupported rate.
+    /// </summary>
+    public static bool SetSampleRate(int sampleRate)
+    {
+        if (sampleRate is not (44100 or 48000 or 96000))
+        {
+            return false;
+        }
+
+        int previous = Interlocked.Exchange(ref _sampleRate, sampleRate);
+        if (previous == sampleRate)
+        {
+            return true;
+        }
+
+        int block = Rescale(Volatile.Read(ref _blockFrames), previous, sampleRate);
+        int cushion = Rescale(Volatile.Read(ref _engineCushionFrames), previous, sampleRate);
+        Volatile.Write(ref _blockFrames, Math.Clamp(block, MinBlockFrames, MaxBlockFrames));
+        Volatile.Write(ref _engineCushionFrames, Math.Max(Volatile.Read(ref _blockFrames), cushion));
+        Volatile.Write(ref _crossfadeFrames,
+            Math.Max(1, Volatile.Read(ref _crossfadeMs) * sampleRate / 1000));
+        Interlocked.Increment(ref _version);
+        return true;
+    }
+
+    private static int Rescale(int frames, int fromRate, int toRate) =>
+        fromRate > 0
+            ? Math.Max(1, (int)Math.Round(frames * (double)toRate / fromRate))
+            : frames;
 
     /// <summary>Jitter buffer target for live captures, in milliseconds.</summary>
     public static int CaptureBufferMs
@@ -83,6 +126,28 @@ public static class AudioEngineConfig
     {
         get => Volatile.Read(ref _blockFrames);
         set => Volatile.Write(ref _blockFrames,
+            Math.Clamp(value, MinBlockFrames, MaxBlockFrames));
+    }
+
+    /// <summary>
+    /// When true the automatic profile lets a direct ASIO output re-align the
+    /// graph block to the driver buffer, which removes most of the render ring
+    /// from the monitoring path. An explicit manual block size keeps control.
+    /// </summary>
+    public static bool MatchBlockToDevice
+    {
+        get => Volatile.Read(ref _matchBlockToDevice) != 0;
+        set => Volatile.Write(ref _matchBlockToDevice, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// The block size the profile chose before any device alignment. An
+    /// isolated VST3 pays a process hop per block, so it keeps this size.
+    /// </summary>
+    public static int ConfiguredBlockFrames
+    {
+        get => Volatile.Read(ref _configuredBlockFrames);
+        set => Volatile.Write(ref _configuredBlockFrames,
             Math.Clamp(value, MinBlockFrames, MaxBlockFrames));
     }
 

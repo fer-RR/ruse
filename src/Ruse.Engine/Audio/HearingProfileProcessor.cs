@@ -11,11 +11,11 @@ public sealed class HearingProfileProcessor : IAudioProcessor, IParameterizedPro
 {
     public const string Id = "hearing-profile";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int BandCount = 8;
     private const int MaxDelayMs = 500;
-    private const int MaxDelayFrames = SampleRate * MaxDelayMs / 1000;
-    private const int LoudnessSegmentFrames = SampleRate / 10;
+    private static int MaxDelayFrames => SampleRate * MaxDelayMs / 1000;
+    private static int LoudnessSegmentFrames => SampleRate / 10;
     private const float SilenceLufs = -120f;
     private const float MinLufs = -70f;
     private const double GateAttackMs = 5.0;

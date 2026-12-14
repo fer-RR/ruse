@@ -1,5 +1,6 @@
 using NAudio.Dsp;
 using NAudio.Wave;
+using System.Runtime.InteropServices;
 
 namespace Ruse.App.Audio;
 
@@ -331,6 +332,8 @@ public static partial class DspSelfTest
         harmonizerDry.Dispose();
 
         RunEffectFollowUpChecks(Check);
+        RunGraphRateChecks(Check);
+        RunChannelLayoutChecks(Check);
 
         var tail = new BiquadProcessor(
             BiquadKind.LowPass, "dsp-lowpass", "DSP low-pass", 500f, "Frequency", hasQ: true);
@@ -742,6 +745,61 @@ public static partial class DspSelfTest
             try { File.Delete(analysisPath); } catch { }
         }
 
+        var ditherBytes = new byte[BlockFrames * Channels * sizeof(float)];
+        var ditherOn = new TpdfDitherWaveProvider(
+            new ConstantFloatProvider(SampleRate, Channels, 0.25f, BlockFrames),
+            () => true);
+        int ditherRead = ditherOn.Read(ditherBytes, 0, ditherBytes.Length);
+        var dithered = MemoryMarshal.Cast<byte, float>(ditherBytes.AsSpan(0, ditherRead));
+        double ditherMax = 0;
+        double ditherSum = 0;
+        for (int i = 0; i < dithered.Length; i++)
+        {
+            double delta = dithered[i] - 0.25;
+            ditherMax = Math.Max(ditherMax, Math.Abs(delta));
+            ditherSum += delta;
+        }
+
+        double ditherMean = dithered.Length > 0 ? ditherSum / dithered.Length : 0;
+        double step = 1.0 / 32768.0;
+        Check("tpdf dither bounds",
+            ditherRead == ditherBytes.Length &&
+            ditherMax <= step * 1.0001 &&
+            ditherMax > step * 0.1,
+            $"max {ditherMax / step:0.###} LSB");
+        Check("tpdf dither zero mean",
+            Math.Abs(ditherMean) < step * 0.02,
+            $"mean {ditherMean / step:0.####} LSB");
+
+        var ditherBypass = new TpdfDitherWaveProvider(
+            new ConstantFloatProvider(SampleRate, Channels, 0.25f, BlockFrames),
+            () => false);
+        int bypassRead = ditherBypass.Read(ditherBytes, 0, ditherBytes.Length);
+        var bypassed = MemoryMarshal.Cast<byte, float>(ditherBytes.AsSpan(0, bypassRead));
+        bool bypassExact = true;
+        for (int i = 0; i < bypassed.Length; i++)
+        {
+            if (bypassed[i] != 0.25f)
+            {
+                bypassExact = false;
+                break;
+            }
+        }
+
+        Check("tpdf dither bypass", bypassExact, "disabled dither changed the signal");
+
+        var pcm16 = new WaveFormat(SampleRate, 16, Channels);
+        var pcm24 = new WaveFormat(SampleRate, 24, Channels);
+        var pcm16Extensible = new WaveFormatExtensible(
+            SampleRate, 16, Channels, AudioMediaSubtypes.MEDIASUBTYPE_PCM, 16, 0);
+        var float32 = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);
+        Check("tpdf dither eligibility",
+            TpdfDitherWaveProvider.IsSixteenBitPcm(pcm16) &&
+            TpdfDitherWaveProvider.IsSixteenBitPcm(pcm16Extensible) &&
+            !TpdfDitherWaveProvider.IsSixteenBitPcm(pcm24) &&
+            !TpdfDitherWaveProvider.IsSixteenBitPcm(float32),
+            "16-bit PCM detection failed");
+
         string summary = failures.Count == 0
             ? $"{checks} checks OK (DSP primitives, new effects and bandlimited tone)."
             : $"{failures.Count} of {checks} checks failed: " + string.Join("; ", failures);
@@ -1048,5 +1106,313 @@ public static partial class DspSelfTest
         }
 
         return 10.0 * Math.Log10((stop + 1e-30) / (pass + 1e-30));
+    }
+
+    private static void RunChannelLayoutChecks(Action<string, bool, string> check)
+    {
+        AudioChannelLayout fiveOne = AudioChannelLayout.Resolve(6, 0x3F);
+        check("channel layout 5.1 mask",
+            fiveOne.Name == "5.1" &&
+            fiveOne.SpeakerMask == 0x3F &&
+            fiveOne.IndexOf(AudioChannelRole.FrontLeft) == 0 &&
+            fiveOne.IndexOf(AudioChannelRole.FrontRight) == 1 &&
+            fiveOne.IndexOf(AudioChannelRole.FrontCenter) == 2 &&
+            fiveOne.IndexOf(AudioChannelRole.LowFrequency) == 3 &&
+            fiveOne.IndexOf(AudioChannelRole.BackLeft) == 4 &&
+            fiveOne.IndexOf(AudioChannelRole.BackRight) == 5,
+            fiveOne.Name);
+
+        AudioChannelLayout sevenOne = AudioChannelLayout.Resolve(8, 0x63F);
+        check("channel layout 7.1 mask",
+            sevenOne.Name == "7.1" &&
+            sevenOne.IndexOf(AudioChannelRole.SideLeft) == 6 &&
+            sevenOne.IndexOf(AudioChannelRole.SideRight) == 7,
+            sevenOne.Name);
+
+        AudioChannelLayout sevenOneFour = AudioChannelLayout.Resolve(12, 0x2D63F);
+        check("channel layout 7.1.4 mask",
+            sevenOneFour.Name == "7.1.4" &&
+            sevenOneFour.HasHeightRoles &&
+            sevenOneFour.IndexOf(AudioChannelRole.TopFrontLeft) == 8 &&
+            sevenOneFour.IndexOf(AudioChannelRole.TopBackRight) == 11,
+            sevenOneFour.Name);
+
+        AudioChannelLayout sideFiveOne = AudioChannelLayout.Resolve(6, 0x60F);
+        check("channel layout 5.1 side mask",
+            sideFiveOne.Name == "5.1 side" &&
+            sideFiveOne.IndexOf(AudioChannelRole.SideLeft) == 4 &&
+            sideFiveOne.IndexOf(AudioChannelRole.SideRight) == 5,
+            sideFiveOne.Name);
+
+        AudioChannelLayout discrete = AudioChannelLayout.Resolve(4, 0, preferDiscrete: true);
+        check("channel layout discrete inputs",
+            discrete.IsDiscrete && !discrete.HasSurroundRoles && discrete.Name == "4 discrete",
+            discrete.Name);
+
+        AudioChannelLayout assumedQuad = AudioChannelLayout.Resolve(4, 0, preferDiscrete: false);
+        check("channel layout assumed quad",
+            !assumedQuad.IsDiscrete && assumedQuad.HasSurroundRoles &&
+            assumedQuad.SpeakerMask == 0x33 &&
+            assumedQuad.Name == "Quad (assumed)",
+            assumedQuad.Name);
+
+        var (frontLeft, frontRight) = MixChannels(
+            fiveOne, SourceChannelMode.SurroundDownmix, frame: new float[] { 1f, 0f, 0f, 0f, 0f, 0f });
+        check("5.1 front left",
+            Math.Abs(frontLeft - 0.7071f) < 1e-3 && Math.Abs(frontRight) < 1e-5,
+            $"L {frontLeft:0.###}, R {frontRight:0.###}");
+
+        (frontLeft, frontRight) = MixChannels(
+            fiveOne, SourceChannelMode.SurroundDownmix, frame: new float[] { 0f, 0f, 1f, 0f, 0f, 0f });
+        check("5.1 center",
+            Math.Abs(frontLeft - 0.5f) < 1e-3 && Math.Abs(frontRight - 0.5f) < 1e-3,
+            $"L {frontLeft:0.###}, R {frontRight:0.###}");
+
+        (frontLeft, frontRight) = MixChannels(
+            fiveOne, SourceChannelMode.SurroundDownmix, frame: new float[] { 0f, 0f, 0f, 0f, 1f, 0f });
+        check("5.1 back left",
+            Math.Abs(frontLeft - 0.5f) < 1e-3 && Math.Abs(frontRight) < 1e-5,
+            $"L {frontLeft:0.###}, R {frontRight:0.###}");
+
+        (frontLeft, frontRight) = MixChannels(
+            sevenOne, SourceChannelMode.SurroundDownmix,
+            frame: new float[] { 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f });
+        check("7.1 back and side pairs share surround energy",
+            Math.Abs(frontLeft - 0.7071f) < 1e-3 && Math.Abs(frontRight) < 1e-5,
+            $"L {frontLeft:0.###}, R {frontRight:0.###}");
+
+        (frontLeft, frontRight) = MixChannels(
+            sevenOneFour, SourceChannelMode.SurroundDownmix,
+            frame: new float[] { 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f });
+        check("7.1.4 top front left",
+            Math.Abs(frontLeft - 0.3536f) < 1e-3 && Math.Abs(frontRight) < 1e-5,
+            $"L {frontLeft:0.###}, R {frontRight:0.###}");
+
+        (frontLeft, frontRight) = MixChannels(
+            discrete,
+            SourceChannelMode.StereoPair,
+            frame: new float[] { 0.1f, 0.2f, 0.3f, 0.4f },
+            pair: 1);
+        check("discrete stereo pair selection",
+            Math.Abs(frontLeft - 0.3f) < 1e-5 && Math.Abs(frontRight - 0.4f) < 1e-5,
+            $"L {frontLeft:0.###}, R {frontRight:0.###}");
+
+        (frontLeft, frontRight) = MixChannels(
+            discrete,
+            SourceChannelMode.Mono,
+            frame: new float[] { 0.1f, 0.2f, 0.3f, 0.4f },
+            mono: 2);
+        check("discrete mono channel selection",
+            Math.Abs(frontLeft - 0.3f) < 1e-5 && Math.Abs(frontRight - 0.3f) < 1e-5,
+            $"L {frontLeft:0.###}, R {frontRight:0.###}");
+
+        var lfeOff = MixFrames(fiveOne, SourceChannelMode.SurroundDownmix, lfe: false, channel: 3, frames: 480);
+        var lfeOn = MixFrames(fiveOne, SourceChannelMode.SurroundDownmix, lfe: true, channel: 3, frames: 480);
+        check("LFE stays out by default and folds when enabled",
+            Math.Abs(lfeOff) < 1e-6 && lfeOn > 0.001f,
+            $"off {lfeOff:0.######}, on {lfeOn:0.####}");
+
+        var stereo = MixChannels(
+            AudioChannelLayout.Stereo,
+            SourceChannelMode.StereoPair,
+            frame: new float[] { 0.1f, -0.2f });
+        check("stereo remains bit exact",
+            stereo.Left == 0.1f && stereo.Right == -0.2f,
+            $"L {stereo.Left}, R {stereo.Right}");
+    }
+
+    private static (float Left, float Right) MixChannels(
+        AudioChannelLayout layout,
+        SourceChannelMode mode,
+        float[] frame,
+        int pair = 0,
+        int mono = 0,
+        bool includeLfe = false)
+    {
+        var converter = new FormatConverter(
+            frame.Length,
+            SampleRate,
+            SampleRate,
+            FormatConverterQuality.Auto,
+            layout,
+            mode,
+            pair,
+            mono,
+            includeLfe);
+        var output = new List<float>(2);
+        converter.Convert(frame, output);
+        return (output.Count > 0 ? output[0] : 0f, output.Count > 1 ? output[1] : 0f);
+    }
+
+    private static float MixFrames(
+        AudioChannelLayout layout,
+        SourceChannelMode mode,
+        bool lfe,
+        int channel,
+        int frames)
+    {
+        var frame = new float[layout.Channels];
+        frame[channel] = 1f;
+        var input = new float[frames * layout.Channels];
+        for (int i = 0; i < frames; i++)
+        {
+            Array.Copy(frame, 0, input, i * layout.Channels, layout.Channels);
+        }
+
+        var converter = new FormatConverter(
+            layout.Channels,
+            SampleRate,
+            SampleRate,
+            FormatConverterQuality.Auto,
+            layout,
+            mode,
+            includeLfe: lfe);
+        var output = new List<float>(frames * 2);
+        converter.Convert(input, output);
+        return output.Count >= 2 ? output[^2] : 0f;
+    }
+
+    private static void RunGraphRateChecks(Action<string, bool, string> check)
+    {
+        bool rateOk = AudioEngineConfig.SetSampleRate(44100) &&
+            AudioEngineConfig.SampleRate == 44100 &&
+            AudioEngineConfig.SetSampleRate(96000) &&
+            AudioEngineConfig.SampleRate == 96000 &&
+            AudioEngineConfig.SetSampleRate(48000) &&
+            AudioEngineConfig.SampleRate == 48000 &&
+            !AudioEngineConfig.SetSampleRate(32000);
+        check("graph rate selection", rateOk, "supported rate set failed");
+
+        foreach (int rate in new[] { 44100, 96000 })
+        {
+            AudioEngineConfig.SetSampleRate(rate);
+            try
+            {
+                var processors = new IAudioProcessor[]
+                {
+                    new GainProcessor(),
+                    new BiquadProcessor(
+                        BiquadKind.HighPass, "rate-hp", "Rate HP", 120f, "Frequency", hasQ: true),
+                    new CompressorProcessor(),
+                    new ExciterProcessor(),
+                    new PlateReverbProcessor(),
+                    new TapeSaturationProcessor(),
+                    new LoudnessProcessor(),
+                };
+                var tone = Tone(1000.0, 0.25, BlockFrames * 4);
+                double peak = 0;
+                bool finite = true;
+                foreach (var processor in processors)
+                {
+                    var block = (float[])tone.Clone();
+                    for (int start = 0; start < block.Length; start += BlockFrames * Channels)
+                    {
+                        int frames = Math.Min(BlockFrames, (block.Length - start) / Channels);
+                        processor.Process(block.AsSpan(start, frames * Channels), frames);
+                    }
+
+                    for (int i = 0; i < block.Length; i++)
+                    {
+                        if (!float.IsFinite(block[i]))
+                        {
+                            finite = false;
+                            break;
+                        }
+
+                        peak = Math.Max(peak, Math.Abs(block[i]));
+                    }
+
+                    processor.Reset();
+                }
+
+                check($"rate {rate} processor chain", finite && peak > 0.001,
+                    $"finite={finite}, peak={peak:0.###}");
+
+                var converter = new FormatConverter(Channels, 48000, rate);
+                var input = Tone(1000.0, 0.25, 4800);
+                var output = new List<float>(input.Length);
+                converter.Convert(input, output);
+                int expected = (int)Math.Round(4800.0 * rate / 48000.0);
+                int latencyFrames = (int)Math.Ceiling(
+                    converter.LatencyMilliseconds * rate / 1000.0);
+                check($"rate {rate} converter",
+                    Math.Abs(output.Count / Channels - (expected - latencyFrames)) <= 2,
+                    $"{output.Count / Channels} frames, expected {expected - latencyFrames}");
+
+                using var graph = new AudioGraph { AutoRun = false };
+                var graphSource = new SourceNode("rate graph", SourceKind.Application);
+                var graphModifier = new ModifierNode("rate graph");
+                graphModifier.Add(new GainProcessor { Gain = 0.75f });
+                graphModifier.Add(new BiquadProcessor(
+                    BiquadKind.HighPass, "rate-graph-hp", "Rate graph HP", 120f,
+                    "Frequency", hasQ: true));
+                double graphPeak = 0;
+                bool graphFinite = true;
+                var graphOutput = graph.AddOutputForTest((mix, length) =>
+                {
+                    for (int i = 0; i < length; i++)
+                    {
+                        graphFinite &= float.IsFinite(mix[i]);
+                    }
+                });
+                graphOutput.UseGraphEngine = true;
+                graph.AddSource(graphSource);
+                graph.AddModifier(graphModifier);
+                graph.ConnectSourceToModifier(graphSource, graphModifier);
+                graph.ConnectModifierToOutput(graphModifier, graphOutput);
+                var graphBlock = new float[AudioEngineConfig.BlockFrames * Channels];
+                for (int block = 0; block < 24; block++)
+                {
+                    for (int i = 0; i < graphBlock.Length; i++)
+                    {
+                        graphBlock[i] = 0.25f * MathF.Sin(
+                            2f * MathF.PI * 1000f * (block * AudioEngineConfig.BlockFrames + i / 2) / rate);
+                    }
+
+                    graphSource.WriteTestSamples(graphBlock);
+                    graph.RenderEngineOnceForTest();
+                    graphPeak = Math.Max(graphPeak,
+                        graphOutput.DrainEngineLevelForTest(AudioEngineConfig.BlockFrames));
+                }
+
+                check($"rate {rate} graph render",
+                    graphFinite && graphPeak > 0.05,
+                    $"finite={graphFinite}, peak={graphPeak:0.###}");
+                graph.Dispose();
+            }
+            finally
+            {
+                AudioEngineConfig.SetSampleRate(48000);
+            }
+        }
+    }
+
+    private sealed class ConstantFloatProvider : IWaveProvider
+    {
+        private readonly float _value;
+        private readonly int _samples;
+        private int _position;
+
+        public ConstantFloatProvider(int sampleRate, int channels, float value, int frames)
+        {
+            WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
+            _value = value;
+            _samples = frames * channels;
+        }
+
+        public WaveFormat WaveFormat { get; }
+
+        public int Read(byte[] buffer, int offset, int count) =>
+            Read(buffer.AsSpan(offset, count));
+
+        public int Read(Span<byte> buffer)
+        {
+            int available = Math.Max(0, _samples - _position);
+            int samples = Math.Min(available, buffer.Length / sizeof(float));
+            var destination = MemoryMarshal.Cast<byte, float>(buffer[..(samples * sizeof(float))]);
+            destination.Fill(_value);
+            _position += samples;
+            return destination.Length * sizeof(float);
+        }
     }
 }

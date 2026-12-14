@@ -672,6 +672,7 @@ internal sealed partial class WebShellController
 
     private NodeEntry RegisterOutput(OutputNode output, double x, double y, string? micHint = null, string? id = null, string? controlId = null)
     {
+        ApplyPumpBufferPolicy(output);
         // A file recorder with no destination cannot carry audio yet. Keep it
         // out of the render graph until it is connected or actually recording.
         if (!output.IsFileRecorder)
@@ -1085,6 +1086,16 @@ internal sealed partial class WebShellController
             dto.ProcessName = entry.Source.ProcessName;
             dto.SampleRate = entry.Source.SampleRate > 0 ? entry.Source.SampleRate : 48000;
             dto.BitsPerSample = entry.Source.SampleRate > 0 ? entry.Source.BitsPerSample : 32;
+            dto.Channels = entry.Source.Channels;
+            dto.ChannelLayout = entry.Source.ChannelLayoutName;
+            dto.ChannelMode = entry.Source.ChannelMode.ToString();
+            dto.EffectiveChannelMode = entry.Source.EffectiveChannelMode.ToString();
+            dto.ChannelPair = entry.Source.ChannelPair;
+            dto.MonoChannel = entry.Source.MonoChannel;
+            dto.IncludeLfe = entry.Source.IncludeLfe;
+            dto.HasChannelChoice = entry.Source.HasChannelChoice;
+            dto.HasSurroundLayout = entry.Source.HasSurroundLayout;
+            dto.HasLfe = entry.Source.ChannelLayout.HasLfe;
             dto.IsFilePlayer = entry.Source.Kind == SourceKind.File;
             dto.CanFreezeEffects = entry.Source is { Kind: SourceKind.File, FilePath: not null } &&
                 !_freezingSources.Contains(entry.Id) &&

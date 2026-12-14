@@ -184,6 +184,11 @@ internal sealed partial class GraphEngine : IDisposable
                 set
                 {
                     _chain = value;
+                    for (int i = 0; i < value.Length; i++)
+                    {
+                        (value[i] as INativeProcessor)?.ConfigureNative(
+                            AudioEngineConfig.SampleRate, Channels);
+                    }
                     if (_effectRetry.Length != value.Length)
                     {
                         _effectRetry = new int[value.Length];

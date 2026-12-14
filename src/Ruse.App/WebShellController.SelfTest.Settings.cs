@@ -37,7 +37,11 @@ internal sealed partial class WebShellController
             ClipGuard = false,
             LowLatencyWasapi = false,
             RawWasapiOutput = true,
+            ExclusiveOutput = true,
+            OutputDither = true,
+            GraphSampleRate = "96000",
             AudioAutoMode = false,
+            DirectMasterOutput = true,
             AudioBlockSizeMs = 7.5,
             OutputBufferMode = "manual",
             OutputBufferManualMs = 15,
@@ -219,7 +223,11 @@ internal sealed partial class WebShellController
             !appSettingsBack.ClipGuard &&
             !appSettingsBack.LowLatencyWasapi &&
             appSettingsBack.RawWasapiOutput &&
+            appSettingsBack.ExclusiveOutput &&
+            appSettingsBack.OutputDither &&
+            appSettingsBack.GraphSampleRate == "96000" &&
             !appSettingsBack.AudioAutoMode &&
+            appSettingsBack.DirectMasterOutput &&
             Math.Abs(appSettingsBack.AudioBlockSizeMs - 7.5) < 0.001 &&
             appSettingsBack.OutputBufferMode == "manual" &&
             appSettingsBack.OutputBufferManualMs == 15 &&
@@ -257,7 +265,11 @@ internal sealed partial class WebShellController
             ClipGuard = false,
             LowLatencyWasapi = false,
             RawWasapiOutput = true,
+            ExclusiveOutput = true,
+            OutputDither = true,
+            GraphSampleRate = "96000",
             AudioAutoMode = false,
+            DirectMasterOutput = true,
             AudioBlockSizeMs = 7.5,
             OutputBufferMode = "manual",
             OutputBufferManualMs = 15,
@@ -296,7 +308,11 @@ internal sealed partial class WebShellController
             !settingsBack.ClipGuard &&
             !settingsBack.LowLatencyWasapi &&
             settingsBack.RawWasapiOutput &&
+            settingsBack.ExclusiveOutput &&
+            settingsBack.OutputDither &&
+            settingsBack.GraphSampleRate == "96000" &&
             !settingsBack.AudioAutoMode &&
+            settingsBack.DirectMasterOutput &&
             Math.Abs(settingsBack.AudioBlockSizeMs - 7.5) < 0.001 &&
             settingsBack.OutputBufferMode == "manual" &&
             settingsBack.OutputBufferManualMs == 15 &&

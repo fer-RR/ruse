@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Circle, ClipboardPaste, Copy, Eye, Flag, Pause, Play, Plus, Redo2, Scissors, Square, Trash2, Undo2, X } from 'lucide-react';
+import { Circle, ClipboardPaste, Copy, Eye, Flag, Pause, Play, Plus, Redo2, Scissors, Square, Trash2, Undo2, X } from './icons';
 import type {
   TimelineAutomationLaneModel,
   TimelineAutomationTarget,

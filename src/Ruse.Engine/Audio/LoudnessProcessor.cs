@@ -88,8 +88,8 @@ public sealed class LoudnessProcessor : IAudioProcessor, IParameterizedProcessor
 
 internal sealed class LoudnessTap
 {
-    private const int SampleRate = 48000;
-    private const int SegmentFrames = SampleRate / 10; // 100 ms
+    private static int SampleRate => AudioEngineConfig.SampleRate;
+    private static int SegmentFrames => SampleRate / 10; // 100 ms
     private const int BlockSegments = 4;               // 400 ms
     private const int ShortTermSegments = 30;           // 3 s
     private const int SegmentCapacity = 36_000;         // one hour at 10 segments/s

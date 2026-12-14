@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Background, BackgroundVariant, MiniMap, Panel, ReactFlow, ViewportPortal,
-  NodeChangeset, useNodesStore, useReactFlow, useViewportStore,
+  MiniMap, Panel, ReactFlow, ViewportPortal,
+  NodeChangeset, useReactFlow, useReactFlowStoreApi, useViewportStore,
 } from '@xyflow/react';
 import type { Connection, Edge, EdgeChangeset } from '@xyflow/react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Maximize2, Minus, Plus, X } from 'lucide-react';
+import { Maximize2, Minus, Plus, X } from './icons';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
 import type { RuseFlowNode } from '../flow';
@@ -18,6 +18,7 @@ import { applyNodeChangesIfNeeded } from '../graphChanges';
 import RuseNode from './RuseNode';
 import RuseEdge from './RuseEdge';
 import RuseConnectionLine from './RuseConnectionLine';
+import DottedBackground from './DottedBackground';
 import FrameLayer, { type FrameHandle } from './FrameLayer';
 import RouteHintOverlay from './RouteHintOverlay';
 import type { FrameModel, GraphSnapshot, SettingsModel } from '../types';
@@ -32,26 +33,49 @@ const edgeTypes = { ruseEdge: RuseEdge };
  * entire ReactFlow subtree in GraphCanvas.
  */
 function MiniMapGate({ enabled, timelineOpen }: { enabled: boolean; timelineOpen: boolean }) {
-  const viewportWidth = useViewportStore(state => state.width);
-  const viewportHeight = useViewportStore(state => state.height);
-  const viewportTransform = useViewportStore(state => state.transform);
-  const flowNodes = useNodesStore(state => state.nodes);
-  const show = useMemo(() => {
-    if (!enabled || !viewportWidth || !viewportHeight) return false;
-    const [tx, ty, zoom] = viewportTransform;
-    const left = -tx / zoom;
-    const top = -ty / zoom;
-    const right = (viewportWidth - tx) / zoom;
-    const bottom = (viewportHeight - ty) / zoom;
-    return flowNodes.some(node => {
-      const width = node.measured?.width ?? 204;
-      const height = node.measured?.height ?? 140;
-      return node.position.x + width < left ||
-        node.position.x > right ||
-        node.position.y + height < top ||
-        node.position.y > bottom;
-    });
-  }, [enabled, viewportWidth, viewportHeight, viewportTransform, flowNodes]);
+  const { nodesStore, viewportStore } = useReactFlowStoreApi();
+  const [show, setShow] = useState(false);
+
+  // The gate stays a leaf so panning never re-renders GraphCanvas. It reacts
+  // to viewport and node changes through their stores instead of polling, so
+  // an idle canvas does no work at all.
+  useEffect(() => {
+    if (!enabled) {
+      setShow(false);
+      return;
+    }
+
+    const update = () => {
+      const { width, height, transform } = viewportStore.getState();
+      if (!width || !height) {
+        setShow(false);
+        return;
+      }
+
+      const [tx, ty, zoom] = transform;
+      const left = -tx / zoom;
+      const top = -ty / zoom;
+      const right = (width - tx) / zoom;
+      const bottom = (height - ty) / zoom;
+      const next = nodesStore.getState().nodes.some(node => {
+        const nodeWidth = node.measured?.width ?? 204;
+        const nodeHeight = node.measured?.height ?? 140;
+        return node.position.x + nodeWidth < left ||
+          node.position.x > right ||
+          node.position.y + nodeHeight < top ||
+          node.position.y > bottom;
+      });
+      setShow(current => current === next ? current : next);
+    };
+
+    update();
+    const unsubscribeViewport = viewportStore.subscribe(update);
+    const unsubscribeNodes = nodesStore.subscribe(update);
+    return () => {
+      unsubscribeViewport();
+      unsubscribeNodes();
+    };
+  }, [enabled, nodesStore, viewportStore]);
 
   if (!show) return null;
   return (
@@ -65,6 +89,12 @@ function MiniMapGate({ enabled, timelineOpen }: { enabled: boolean; timelineOpen
       maskColor="rgba(7, 10, 14, 0.76)"
     />
   );
+}
+
+/** Isolated zoom label so viewport changes do not re-render GraphCanvas. */
+function ZoomReadout() {
+  const percent = useViewportStore(state => Math.round(state.transform[2] * 100));
+  return <>{percent}%</>;
 }
 
 interface GraphCanvasProps {
@@ -151,7 +181,6 @@ export default function GraphCanvas({
   const { t } = useI18n();
   const flow = useReactFlow();
   const nodes = useGraphNodes();
-  const flowNodes = useNodesStore(state => state.nodes);
   const frameFilePlayers = useMemo(
     () => filePlayerIdsByFrame(frames, graph.nodes),
     [frames, graph.nodes],
@@ -163,10 +192,29 @@ export default function GraphCanvas({
     send('frame-file-players', { id: frameId, playing: false });
   }, []);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(() => new Set());
-  const [zoom, setZoom] = useState(1);
   const graphSeen = useRef(false);
+  const autoFitDone = useRef(false);
+  const autoFitTimers = useRef<{ first: number; settle: number } | null>(null);
+  const programmaticFit = useRef(false);
   const fitGraphRef = useRef(onFitGraph);
   fitGraphRef.current = onFitGraph;
+
+  // The first graph gets one automatic fit. Any canvas interaction cancels the
+  // retry immediately so a late graph publish cannot pull the view back.
+  const cancelAutoFit = useCallback(() => {
+    if (programmaticFit.current) {
+      return;
+    }
+
+    autoFitDone.current = true;
+    graphSeen.current = true;
+    const timers = autoFitTimers.current;
+    if (timers) {
+      window.clearTimeout(timers.first);
+      window.clearTimeout(timers.settle);
+      autoFitTimers.current = null;
+    }
+  }, []);
   const pendingNodeChanges = useRef(new NodeChangeset<RuseFlowNode>());
   const pendingNodeFrame = useRef(0);
   const settingsRef = useRef(settings);
@@ -295,32 +343,44 @@ export default function GraphCanvas({
     // structural graph revision needs the full node remap.
   }, [graph.version, onFramesChange, flow, frameEditing, zCounter]);
 
-  // Fit the first real graph. A restored session can arrive after an empty
+  // Fit the first real graph once. A restored session can arrive after an empty
   // startup snapshot, and React Flow may not have measured the nodes yet when
   // the first snapshot arrives, so retry once after the viewport settles.
+  //
+  // Do not depend on graph.version here: any graph publish (volume, mute, app
+  // session, frame, catalog) used to re-arm the timers and repeatedly fit the
+  // view. Mark the fit as scheduled immediately and keep the timers across
+  // later graph updates; user movement cancels the retry through onMoveStart.
   useEffect(() => {
-    if (graphSeen.current || graph.nodes.length === 0 || nodes.length === 0) {
+    if (autoFitDone.current || graph.nodes.length === 0 || nodes.length === 0) {
       return;
     }
 
-    let cancelled = false;
+    autoFitDone.current = true;
     const fit = () => {
-      if (!cancelled) {
-        fitGraphRef.current();
-      }
+      programmaticFit.current = true;
+      fitGraphRef.current();
+      window.setTimeout(() => {
+        programmaticFit.current = false;
+      }, 220);
     };
     const first = window.setTimeout(fit, 250);
     const settle = window.setTimeout(() => {
       fit();
       graphSeen.current = true;
+      autoFitTimers.current = null;
     }, 1200);
+    autoFitTimers.current = { first, settle };
+  }, [graph.nodes.length, nodes.length]);
 
-    return () => {
-      cancelled = true;
-      window.clearTimeout(first);
-      window.clearTimeout(settle);
-    };
-  }, [graph.version, graph.nodes.length, nodes.length]);
+  useEffect(() => () => {
+    const timers = autoFitTimers.current;
+    if (timers) {
+      window.clearTimeout(timers.first);
+      window.clearTimeout(timers.settle);
+      autoFitTimers.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     updateGraphNodes(current => {
@@ -616,7 +676,7 @@ export default function GraphCanvas({
       return;
     }
 
-    const selected = flowNodes.filter(node => node.selected && !node.data.diagnostics);
+    const selected = flow.getNodes().filter(node => node.selected && !node.data.diagnostics);
     if ((event.key === 'c' || event.key === 'C') && selected.length === 1) {
       event.preventDefault();
       onConnectPicker(selected[0].id);
@@ -665,7 +725,8 @@ export default function GraphCanvas({
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
-        onConnectStart={() => { connectingRef.current = true; setInteracting(true); }}
+        onMoveStart={cancelAutoFit}
+        onConnectStart={() => { cancelAutoFit(); connectingRef.current = true; setInteracting(true); }}
         onConnectEnd={() => {
           connectingRef.current = false;
           setInteracting(false);
@@ -673,8 +734,9 @@ export default function GraphCanvas({
         }}
         connectOnClick
         connectionRadius={42}
-        onNodeClick={(_event, node) => { bringNodeToFront(node.id); onCanvasClick(); }}
+        onNodeClick={(_event, node) => { cancelAutoFit(); bringNodeToFront(node.id); onCanvasClick(); }}
         onNodeDragStart={(_event, node) => {
+          cancelAutoFit();
           draggingRef.current = true;
           setInteracting(true);
           bringNodeToFront(node.id);
@@ -696,15 +758,13 @@ export default function GraphCanvas({
           event.preventDefault();
           onEdgeMenu(event, edge);
         }}
-        onEdgeClick={onEdgeClick}
+        onEdgeClick={(event, edge) => { cancelAutoFit(); onEdgeClick(event, edge); }}
         onPaneContextMenu={event => {
           event.preventDefault();
           const position = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
           onPaneMenu(event as React.MouseEvent, position);
         }}
-        onPaneClick={onCanvasClick}
-        onMove={(_event, viewport) => setZoom(current =>
-          Math.round(current * 100) === Math.round(viewport.zoom * 100) ? current : viewport.zoom)}
+        onPaneClick={() => { cancelAutoFit(); onCanvasClick(); }}
         isValidConnection={isValidConnection}
         minZoom={0.25}
         maxZoom={2.5}
@@ -719,7 +779,7 @@ export default function GraphCanvas({
         proOptions={{ hideAttribution: true }}
         defaultEdgeOptions={{ type: 'ruseEdge' }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1.15} color={themeGraphDotColor(theme)} />
+        <DottedBackground color={themeGraphDotColor(theme)} />
         <ViewportPortal>
           <FrameLayer
             frames={frames}
@@ -748,9 +808,9 @@ export default function GraphCanvas({
         )}
         <Panel position="bottom-left" className="canvas-controls">
           <button title={t('Zoom out')} aria-label={t('Zoom out')} onClick={() => flow.zoomOut({ duration: 120 })}><Minus size={24} /></button>
-          <button title={t('Reset zoom')} aria-label={`${t('Reset zoom')} (${Math.round(zoom * 100)}%)`} onClick={() => flow.zoomTo(1, { duration: 160 })}>{Math.round(zoom * 100)}%</button>
+          <button title={t('Reset zoom')} aria-label={t('Reset zoom')} onClick={() => flow.zoomTo(1, { duration: 160 })}><ZoomReadout /></button>
           <button title={t('Zoom in')} aria-label={t('Zoom in')} onClick={() => flow.zoomIn({ duration: 120 })}><Plus size={24} /></button>
-          <button title={t('Fit graph (F)')} aria-label={t('Fit graph')} onClick={onFitGraph}><Maximize2 size={24} /></button>
+          <button title={t('Fit graph (F)')} aria-label={t('Fit graph')} onClick={() => { cancelAutoFit(); onFitGraph(); }}><Maximize2 size={24} /></button>
         </Panel>
         <MiniMapGate
           enabled={graph.nodes.length > 0 && settings.minimapMode !== 1}

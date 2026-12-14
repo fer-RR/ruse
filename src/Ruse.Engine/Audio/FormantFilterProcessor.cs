@@ -8,7 +8,7 @@ public sealed class FormantFilterProcessor : IAudioProcessor, IParameterizedProc
 {
     public const string Id = "formant-filter";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxChannels = 2;
     private const int Bands = 3;
 

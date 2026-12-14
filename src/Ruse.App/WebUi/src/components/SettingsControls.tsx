@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight } from './icons';
 import { useI18n } from '../i18n';
 
 const SETTINGS_SECTIONS_KEY = 'ruse.settingsSections';

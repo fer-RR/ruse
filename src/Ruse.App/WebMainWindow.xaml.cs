@@ -267,6 +267,7 @@ public partial class WebMainWindow : Window
 
     private void HideToTray()
     {
+        _controller.SaveSessionNow();
         _hiddenToTray = true;
         ShowInTaskbar = false;
         Hide();
@@ -320,6 +321,7 @@ public partial class WebMainWindow : Window
             RestoreFromTray();
         }
 
+        _controller.SaveSessionNow();
         Close();
     }
 

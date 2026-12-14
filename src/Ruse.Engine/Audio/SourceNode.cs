@@ -31,11 +31,20 @@ public sealed partial class SourceNode : IDisposable
     private int _sourceChannels;
     private int _sourceSampleRate;
     private int _sourceBitsPerSample = 32;
+    private uint _sourceChannelMask;
+    private bool _sourcePreferDiscrete;
+    private AudioChannelLayout _channelLayout = AudioChannelLayout.Stereo;
+    private SourceChannelMode _channelMode = SourceChannelMode.Auto;
+    private int _channelPair;
+    private int _monoChannel;
+    private bool _includeLfe;
     private double _fileDurationSeconds;
     private long _fileStartTimestamp;
     private long _driftFrames;
     private long _driftLastTicks;
     private long _driftLastPacketTicks;
+    private readonly TimestampDriftTracker _timestampDrift = new();
+    private bool _timestampDisabledLogged;
     private double _driftPpm;
     private int _driftWindows;
     private volatile bool _driftReady;
@@ -151,6 +160,104 @@ public sealed partial class SourceNode : IDisposable
     public double ResamplerLatencyMs => _converter?.LatencyMilliseconds ?? 0;
     public int BitsPerSample => _sourceBitsPerSample;
 
+    /// <summary>Detected speaker layout of the capture stream.</summary>
+    public AudioChannelLayout ChannelLayout => _channelLayout;
+    public string ChannelLayoutName => _channelLayout.Name;
+    public bool HasSurroundLayout => _channelLayout.HasSurroundRoles;
+    public bool HasHeightLayout => _channelLayout.HasHeightRoles;
+    public bool HasChannelChoice => _sourceChannels > 2;
+
+    /// <summary>Saved channel mode; Auto lets the source choose a safe default.</summary>
+    public SourceChannelMode ChannelMode => _channelMode;
+    public SourceChannelMode EffectiveChannelMode => ResolveChannelMode();
+    public int ChannelPair => _channelPair;
+    public int MonoChannel => _monoChannel;
+    public bool IncludeLfe => _includeLfe;
+
+    /// <summary>
+    /// Selects how a multichannel capture reaches the stereo graph. Pair and
+    /// mono selection extract channels; surround downmix uses the detected
+    /// speaker layout. The change is live and fades the capture back in.
+    /// </summary>
+    public void SetChannelMode(
+        SourceChannelMode mode,
+        int pair = 0,
+        int monoChannel = 0,
+        bool includeLfe = false)
+    {
+        mode = Enum.IsDefined(typeof(SourceChannelMode), mode)
+            ? mode
+            : SourceChannelMode.Auto;
+        pair = Math.Max(0, pair);
+        monoChannel = Math.Max(0, monoChannel);
+        if (mode == _channelMode &&
+            pair == _channelPair &&
+            monoChannel == _monoChannel &&
+            includeLfe == _includeLfe)
+        {
+            return;
+        }
+
+        _channelMode = mode;
+        _channelPair = pair;
+        _monoChannel = monoChannel;
+        _includeLfe = includeLfe;
+        RebuildConverter();
+    }
+
+    private SourceChannelMode ResolveChannelMode()
+    {
+        if (_channelMode != SourceChannelMode.Auto)
+        {
+            return _channelMode;
+        }
+
+        if (_sourceChannels <= 2 || _channelLayout.IsDiscrete)
+        {
+            return SourceChannelMode.StereoPair;
+        }
+
+        // Capture endpoints are usually discrete inputs; playback captures and
+        // files are render layouts. This avoids treating inputs 3+4 on a
+        // four-channel interface as rear surround.
+        if (Kind is SourceKind.SystemLoopback or SourceKind.File &&
+            _channelLayout.HasSurroundRoles)
+        {
+            return SourceChannelMode.SurroundDownmix;
+        }
+
+        return SourceChannelMode.StereoPair;
+    }
+
+    private void RebuildConverter()
+    {
+        if (_sourceChannels <= 0 || _sourceSampleRate <= 0)
+        {
+            return;
+        }
+
+        var converter = new FormatConverter(
+            _sourceChannels,
+            _sourceSampleRate,
+            AudioEngineConfig.SampleRate,
+            FormatConverterQuality.Auto,
+            _channelLayout,
+            ResolveChannelMode(),
+            _channelPair,
+            _monoChannel,
+            _includeLfe);
+        converter.PrepareResampler();
+        if (_driftReady)
+        {
+            double outputPpm = double.IsNaN(_outputClockPpm) ? 0.0 : _outputClockPpm;
+            converter.SetDriftPpm(Math.Clamp(_driftPpm - outputPpm, -500.0, 500.0));
+        }
+
+        _converter = converter;
+        MarkCaptureDiscontinuity();
+        InvalidateNativeSubscriptions();
+    }
+
     /// <summary>True when a device capture is actually using IAudioClient3 low-latency mode.</summary>
     public bool CaptureLowLatencyActive =>
         (_capture is DeviceCapture capture && capture.LowLatencyActive) ||
@@ -217,15 +324,41 @@ public sealed partial class SourceNode : IDisposable
     {
         SourceKind.Device => _capture switch
         {
-            AsioCapture asio => asio.LatencyMilliseconds + CaptureBufferMs,
-            DeviceCapture device => device.LatencyMilliseconds + CaptureBufferMs,
-            _ => 10.0 + CaptureBufferMs,
+            AsioCapture asio => asio.LatencyMilliseconds + LiveCaptureLatencyMs,
+            DeviceCapture device => device.LatencyMilliseconds + LiveCaptureLatencyMs,
+            _ => 10.0 + LiveCaptureLatencyMs,
         },
-        SourceKind.Application or SourceKind.SystemLoopback => 10.0 + CaptureBufferMs,
-        SourceKind.Network => NetworkPcm.DefaultBufferMs + CaptureBufferMs,
+        SourceKind.Application or SourceKind.SystemLoopback => 10.0 + LiveCaptureLatencyMs,
+        SourceKind.Network => NetworkPcm.DefaultBufferMs + LiveCaptureLatencyMs,
         SourceKind.Tone or SourceKind.Synth or SourceKind.File or SourceKind.Tts => PrebufferMs,
         _ => 0.0,
     };
+
+    /// <summary>
+    /// The audio actually waiting in the live jitter ring. The configured
+    /// capture buffer is only a cap: the ring settles wherever the producer and
+    /// consumer balance out, so reporting the cap overstates the real latency.
+    /// A source with no consumer holds no audio, so it contributes nothing.
+    /// </summary>
+    private double LiveCaptureLatencyMs
+    {
+        get
+        {
+            var subscriptions = Volatile.Read(ref _subscriptionSnapshot);
+            if (subscriptions.Length == 0)
+            {
+                return 0.0;
+            }
+
+            double worst = 0;
+            for (int i = 0; i < subscriptions.Length; i++)
+            {
+                worst = Math.Max(worst, subscriptions[i].BufferedMs);
+            }
+
+            return worst;
+        }
+    }
 
     public SynthSettings Synth { get; private set; } = SynthSettings.Default;
 

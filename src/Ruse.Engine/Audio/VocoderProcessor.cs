@@ -9,7 +9,7 @@ public sealed class VocoderProcessor : IAudioProcessor, IParameterizedProcessor,
 {
     public const string Id = "vocoder";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxChannels = 2;
     private const int Bands = 16;
     private const double MinFrequency = 100.0;

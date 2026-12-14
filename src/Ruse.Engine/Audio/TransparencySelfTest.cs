@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NAudio.Wave;
 
 namespace Ruse.App.Audio;
@@ -34,11 +35,14 @@ public static class TransparencySelfTest
             failures.Add("44.1k converter");
         }
 
-        var src96 = MeasureSource(96000, 1_000);
-        report.Add($"96k -> 48k: gain {src96.GainDb:0.00} dB, THD+N {src96.ThdnDb:0.0} dB, alias {src96.AliasDb:0.0} dBFS");
-        if (Math.Abs(src96.GainDb) > 0.2 || src96.ThdnDb > -70 || src96.AliasDb > -60)
+        var src96Balanced = MeasureSource(96000, 1_000, FormatConverterQuality.Balanced);
+        report.Add($"96k -> 48k balanced: gain {src96Balanced.GainDb:0.00} dB, THD+N {src96Balanced.ThdnDb:0.0} dB, alias {src96Balanced.AliasDb:0.0} dBFS, {src96Balanced.ConversionMs:0.0} ms");
+        var src96 = MeasureSource(96000, 1_000, FormatConverterQuality.Transparent);
+        report.Add($"96k -> 48k transparent: gain {src96.GainDb:0.00} dB, THD+N {src96.ThdnDb:0.0} dB, alias {src96.AliasDb:0.0} dBFS, {src96.ConversionMs:0.0} ms");
+        if (Math.Abs(src96.GainDb) > 0.2 || src96.ThdnDb > -70 || src96.AliasDb > -90 ||
+            src96.ConversionMs > 500)
         {
-            failures.Add("96k converter");
+            failures.Add("96k transparent converter");
         }
 
         double centerGain = MeasureCenterDownmix();
@@ -118,16 +122,22 @@ public static class TransparencySelfTest
         return 10 * Math.Log10(Math.Max(1e-20, sum) / Math.Max(1e-20, reference));
     }
 
-    private sealed record SourceResult(double GainDb, double ThdnDb, double AliasDb);
+    private sealed record SourceResult(
+        double GainDb, double ThdnDb, double AliasDb, double ConversionMs);
 
-    private static SourceResult MeasureSource(int sourceRate, double frequency)
+    private static SourceResult MeasureSource(
+        int sourceRate,
+        double frequency,
+        FormatConverterQuality quality = FormatConverterQuality.Auto)
     {
         const int seconds = 2;
         int inputFrames = sourceRate * seconds;
         var input = GenerateTone(sourceRate, inputFrames, frequency, 0.25);
-        var converter = new FormatConverter(Channels, sourceRate);
+        var converter = new FormatConverter(Channels, sourceRate, TargetRate, quality);
         var output = new List<float>(TargetRate * seconds * Channels);
+        var conversionClock = Stopwatch.StartNew();
         converter.Convert(input, output);
+        conversionClock.Stop();
 
         int outFrames = output.Count / Channels;
         int start = 128;
@@ -140,19 +150,29 @@ public static class TransparencySelfTest
         {
             var aliasInput = GenerateTone(sourceRate, sourceRate / 2, 30_000, 0.25);
             var aliasOutput = new List<float>();
-            converter = new FormatConverter(Channels, sourceRate);
+            converter = new FormatConverter(Channels, sourceRate, TargetRate, quality);
             converter.Convert(aliasInput, aliasOutput);
+
+            // Measure the steady state. The whole-file RMS was dominated by
+            // the startup transient of the abruptly starting 30 kHz tone, not
+            // by the filter's stopband.
+            int aliasFrames = aliasOutput.Count / Channels;
+            int aliasStart = Math.Min(TargetRate / 10, Math.Max(0, aliasFrames - 1));
+            int aliasCount = Math.Max(1, aliasFrames - aliasStart - 64);
             double sum = 0;
-            int count = Math.Max(1, aliasOutput.Count);
-            for (int i = 0; i < count; i++)
+            for (int f = aliasStart; f < aliasStart + aliasCount; f++)
             {
-                sum += aliasOutput[i] * aliasOutput[i];
+                int index = f * Channels;
+                sum += aliasOutput[index] * aliasOutput[index];
+                sum += aliasOutput[index + 1] * aliasOutput[index + 1];
             }
 
-            aliasDb = 10 * Math.Log10(Math.Max(1e-20, sum / count));
+            aliasDb = 10 * Math.Log10(Math.Max(1e-20, sum / (aliasCount * Channels)));
         }
 
-        return new SourceResult(gainDb, 10 * Math.Log10(Math.Max(1e-20, thdn)), aliasDb);
+        return new SourceResult(
+            gainDb, 10 * Math.Log10(Math.Max(1e-20, thdn)), aliasDb,
+            conversionClock.Elapsed.TotalMilliseconds);
     }
 
     private static double MeasureCenterDownmix()

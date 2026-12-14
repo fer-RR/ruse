@@ -21,6 +21,12 @@ internal sealed partial class WebShellController
         MixerGroupBus.SetMuted(groupTestKey, true);
         MixerGroupBus.SetSolo(groupTestKey, true);
         run.Check("output wave buffer", LatencySelfTest.TestOutputWaveBuffer());
+        run.Check("output pump target", LatencySelfTest.TestOutputPumpTarget());
+        run.Check("adaptive render headroom", LatencySelfTest.TestAdaptiveRenderHeadroom());
+        run.Check("exclusive optimizer contract", LatencySelfTest.TestExclusiveOptimizerContract());
+        run.Check("optimizer clock rate", LatencySelfTest.TestOptimizerClockRate());
+        run.Check("recorder follows direct master", TestRecorderFollowsDirectMaster());
+        run.Check("direct engine trim", LatencySelfTest.TestDirectEngineTrim());
         run.Check("elastic restart reset", LatencySelfTest.TestElasticRestartReset());
         run.Check("capture jitter buffer", LatencySelfTest.TestCaptureJitterBuffer());
     run.Check("capture buffer floor", LatencySelfTest.TestCaptureBufferFloor());
@@ -37,6 +43,8 @@ internal sealed partial class WebShellController
         run.Check("mixer node pan/mute/solo/crossfade/auto gain/width", LatencySelfTest.TestMixerNode());
         run.Check("mixer input delay", LatencySelfTest.TestMixerInputDelay());
         run.Check("output resampler zero delay", LatencySelfTest.TestOutputDriftResampler());
+        run.Check("drift mode crossfade", LatencySelfTest.TestModeCrossfade());
+        run.Check("timestamp capture tracker", LatencySelfTest.TestTimestampDriftTracker());
         run.Check("variable delay line", LatencySelfTest.TestVariableDelayLine());
         run.Check("mixer preset round-trip", LatencySelfTest.TestMixerPresetRoundTrip());
         run.Check("timeline markers, time signature and clip copy", LatencySelfTest.TestTimelineMarkersAndCopy());

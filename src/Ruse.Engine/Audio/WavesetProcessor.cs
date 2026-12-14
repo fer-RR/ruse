@@ -9,9 +9,9 @@ public sealed class WavesetProcessor : IAudioProcessor, IParameterizedProcessor
 {
     public const string Id = "waveset";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxChannels = 2;
-    private const int MaxSamples = SampleRate;
+    private static int MaxSamples => SampleRate;
     private const int FadeSamples = 256;
 
     private readonly AudioParameter[] _parameters;

@@ -14,7 +14,7 @@ public sealed class ConvolutionReverbProcessor : IAudioProcessor, IParameterized
 {
     public const string Id = "convolution-reverb";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int Channels = 2;
     private const int MaxIrSeconds = 12;
 

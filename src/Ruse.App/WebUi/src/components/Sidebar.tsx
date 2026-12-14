@@ -3,7 +3,7 @@ import type { DragEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject } f
 import {
   AppWindow, AudioLines, Check, ChevronDown, Combine, Eye, EyeOff, FileAudio, FileText, Folder, FolderOpen, FolderPlus, GripVertical, Headphones, MessageSquare,
   Layers3, Mic, Network, Pencil, Plus, Puzzle, Radio, RefreshCw, Search, SlidersHorizontal, Speaker, Timer, Trash2, Upload, X,
-} from 'lucide-react';
+} from './icons';
 import {
   DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors,
 } from '@dnd-kit/core';

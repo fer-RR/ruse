@@ -571,4 +571,25 @@ internal sealed partial class WebShellController
         PublishTelemetry(force: true);
         SetStatus($"{entry.Title}: jumped to {TimeSpan.FromSeconds(Math.Max(0, seconds)):mm\\:ss}.");
     }
+
+    private void SetSourceChannels(
+        string id,
+        string mode,
+        int pair,
+        int monoChannel,
+        bool includeLfe)
+    {
+        if (!_nodes.TryGetValue(id, out var entry) || entry.Source is not { } source)
+        {
+            return;
+        }
+
+        if (!Enum.TryParse<SourceChannelMode>(mode, ignoreCase: true, out var parsed))
+        {
+            parsed = SourceChannelMode.Auto;
+        }
+
+        source.SetChannelMode(parsed, pair, monoChannel, includeLfe);
+        PublishGraph();
+    }
 }

@@ -9,7 +9,7 @@ public sealed class SidechainDuckerProcessor : IAudioProcessor, IParameterizedPr
 {
     public const string Id = "sidechain-ducker";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const double KeyAttackSeconds = 0.005;
     private const double KeyReleaseSeconds = 0.020;
 

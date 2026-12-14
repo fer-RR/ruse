@@ -85,6 +85,7 @@ internal sealed partial class WebShellController
             {
                 try
                 {
+                    ApplyDirectOutputPolicy();
                     output.Start();
                 }
                 catch (Exception ex)

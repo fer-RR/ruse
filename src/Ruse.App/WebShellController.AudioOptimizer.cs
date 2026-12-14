@@ -41,14 +41,17 @@ internal sealed partial class WebShellController
                 }
 
                 AudioConfigOptimizer.Trial winner = result.Winner;
+                string problem = !winner.ClockStable
+                    ? $"an endpoint clock rate of {winner.ClockRatio:P1}"
+                    : "dropouts";
                 SetAudioOptimizerState("done", 1,
                     winner.Clean
                         ? $"Applied {winner.Candidate.Label}."
-                        : $"Applied the most stable profile found: {winner.Candidate.Label}.",
+                        : $"Applied the most stable profile found: {winner.Candidate.Label} ({problem}).",
                     result: ToDto(result));
                 SetStatus(winner.Clean
                     ? $"Audio optimized: {winner.Candidate.Label}."
-                    : $"Audio optimization finished with dropouts; {winner.Candidate.Label} was the most stable choice.",
+                    : $"Audio optimization finished with {problem}; {winner.Candidate.Label} was the most stable choice.",
                     isError: !winner.Clean);
                 PublishSettings();
             });
@@ -78,6 +81,8 @@ internal sealed partial class WebShellController
         AudioConfigOptimizer.Trial winner = result.Winner;
         _settings.AudioAutoMode = false;
         _settings.LowLatencyMode = winner.Candidate.BlockMs <= 2.5;
+        _settings.DirectMasterOutput = winner.Candidate.DirectOutput;
+        _settings.ExclusiveOutput = winner.Candidate.Exclusive;
         _settings.AudioBlockSizeMs = winner.Candidate.BlockMs;
         _settings.OutputBufferMode = winner.Candidate.OutputBufferMode;
         if (winner.Candidate.OutputBufferManualMs > 0)
@@ -142,10 +147,14 @@ internal sealed partial class WebShellController
             OutputBufferManualMs = result.Winner.Candidate.OutputBufferManualMs,
             EngineCushionMs = result.Winner.Candidate.EngineCushionMs,
             ElasticRing = result.Winner.Candidate.ElasticRing,
+            DirectOutput = result.Winner.Candidate.DirectOutput,
+            Exclusive = result.Winner.Candidate.Exclusive,
             MaxLatencyMs = result.Winner.MaxLatencyMs,
             Underruns = result.Winner.Underruns,
             ShortReadFrames = result.Winner.ShortReadFrames,
             SkippedFrames = result.Winner.SkippedFrames,
+            ClockRatio = result.Winner.ClockRatio,
+            ClockStable = result.Winner.ClockStable,
             Clean = result.Winner.Clean,
             Trials = result.Trials.Select(trial => new AudioOptimizerTrialDto
             {
@@ -154,10 +163,14 @@ internal sealed partial class WebShellController
                 OutputBufferMode = trial.Candidate.OutputBufferMode,
                 OutputBufferManualMs = trial.Candidate.OutputBufferManualMs,
                 EngineCushionMs = trial.Candidate.EngineCushionMs,
+                DirectOutput = trial.Candidate.DirectOutput,
+                Exclusive = trial.Candidate.Exclusive,
                 MaxLatencyMs = trial.MaxLatencyMs,
                 Underruns = trial.Underruns,
                 ShortReadFrames = trial.ShortReadFrames,
                 SkippedFrames = trial.SkippedFrames,
+                ClockRatio = trial.ClockRatio,
+                ClockStable = trial.ClockStable,
                 Clean = trial.Clean,
             }).ToList(),
         };

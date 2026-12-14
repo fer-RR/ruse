@@ -5,7 +5,7 @@ public sealed class RingModulatorProcessor : IAudioProcessor, IParameterizedProc
 {
     public const string Id = "ring-mod";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
 
     private readonly AudioParameter[] _parameters;
 

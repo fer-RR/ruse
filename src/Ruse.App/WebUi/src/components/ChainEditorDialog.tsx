@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, GripVertical, Plus, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, GripVertical, Plus, Trash2, X } from './icons';
 import {
   DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors,
 } from '@dnd-kit/core';

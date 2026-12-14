@@ -158,6 +158,8 @@ internal sealed partial class WebShellController : IDisposable
         OutputNode.LowLatencyWasapi = _settings.LowLatencyWasapi;
         OutputNode.RawMode = _settings.RawWasapiOutput;
         OutputNode.ExclusiveMode = _settings.ExclusiveOutput;
+        OutputNode.DitherEnabled = _settings.OutputDither;
+        ApplyPresetGraphSampleRate(new Preset());
         ConfigureAudioEngine();
         _telemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _telemetryTimer.Tick += (_, _) =>
@@ -177,6 +179,11 @@ internal sealed partial class WebShellController : IDisposable
                 {
                     WarnIfHistoryLimited();
                 }
+            }
+
+            if (_clockRefreshTick % 150 == 0)
+            {
+                TryAutoSaveSession();
             }
 
             PublishTelemetry();
@@ -548,6 +555,14 @@ internal sealed partial class WebShellController : IDisposable
             case "route-check-test-tone": AddRouteCheckTestTone(); break;
             case "add-file-player": AddFilePlayer(Number(message, "x", 80), Number(message, "y", 120), String(message, "path"), String(message, "connectTo")); break;
             case "file-player-file": ChooseFilePlayerFile(String(message, "id")); break;
+            case "source-channels":
+                SetSourceChannels(
+                    String(message, "id"),
+                    String(message, "mode"),
+                    (int)Number(message, "pair", 0),
+                    (int)Number(message, "mono", 0),
+                    Bool(message, "lfe"));
+                break;
             case "file-player-loop": SetFilePlayerLoop(String(message, "id"), Bool(message, "value")); break;
             case "file-player-analyze": AnalyzeFilePlayer(String(message, "id")); break;
             case "file-player-speed": SetFilePlayerSpeed(String(message, "id"), (float)Number(message, "value", 1)); break;
@@ -1313,9 +1328,12 @@ internal sealed partial class WebShellController : IDisposable
             LowLatencyWasapi = _settings.LowLatencyWasapi,
             RawWasapiOutput = _settings.RawWasapiOutput,
             ExclusiveOutput = _settings.ExclusiveOutput,
+            OutputDither = _settings.OutputDither,
+            GraphSampleRate = _settings.GraphSampleRate,
             PreferNativePassthrough = _settings.PreferNativePassthrough,
             AudioAutoMode = _settings.AudioAutoMode,
             LowLatencyMode = _settings.LowLatencyMode,
+            DirectMasterOutput = _settings.DirectMasterOutput,
             AudioBlockSizeMs = _settings.AudioBlockSizeMs,
             OutputBufferMode = _settings.OutputBufferMode,
             OutputBufferManualMs = _settings.OutputBufferManualMs,

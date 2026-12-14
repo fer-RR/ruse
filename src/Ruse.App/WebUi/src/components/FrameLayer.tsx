@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { LayoutTemplate, Play, Square, X } from 'lucide-react';
+import { LayoutTemplate, Play, Square, X } from './icons';
 import type { FrameModel } from '../types';
 
 const FRAME_HANDLES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const;

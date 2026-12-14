@@ -305,11 +305,18 @@ public sealed class ProcessLoopbackCapture : IDisposable
         int hr = captureClient.GetNextPacketSize(out uint packetSize);
         while (hr >= 0 && packetSize > 0 && _running)
         {
-            hr = captureClient.GetBuffer(out IntPtr data, out uint framesAvailable, out uint flags, out _, out _);
+            hr = captureClient.GetBuffer(
+                out IntPtr data,
+                out uint framesAvailable,
+                out uint flags,
+                out ulong devicePosition,
+                out ulong qpcPositionRaw);
             if (hr < 0)
             {
                 break;
             }
+
+            long qpcPosition = (long)qpcPositionRaw;
 
             int count = (int)framesAvailable * format.BlockAlign;
             if (count > 0)
@@ -334,10 +341,18 @@ public sealed class ProcessLoopbackCapture : IDisposable
                         Marshal.Copy(IntPtr.Add(data, offset), buffer, 0, length);
                     }
 
+                    // A split packet keeps the same endpoint position for the
+                    // first chunk and advances by its frame offset for the rest.
+                    long chunkFrames = offset / Math.Max(1, format.BlockAlign);
+                    long chunkDevicePosition = (long)devicePosition + chunkFrames;
+                    long chunkQpcPosition = qpcPosition + (chunkFrames * 10_000_000L / Math.Max(1, format.SampleRate));
                     _packetArgs.Set(
                         buffer,
                         length,
-                        (flags & AudclntBufferflagsDataDiscontinuity) != 0);
+                        (flags & AudclntBufferflagsDataDiscontinuity) != 0,
+                        chunkDevicePosition,
+                        chunkQpcPosition,
+                        qpcPosition > 0);
                     DataAvailable?.Invoke(this, _packetArgs);
                 }
             }

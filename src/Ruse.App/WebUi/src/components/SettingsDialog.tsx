@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react';
-import { Activity, AudioLines, Cable, Check, Copy, Download, Eye, EyeOff, Upload, FileText, FolderCog, FolderOpen, Headphones, Keyboard, LayoutGrid, MonitorDown, Music, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { Activity, AudioLines, Cable, Check, Copy, Download, Eye, EyeOff, Upload, FileText, FolderCog, FolderOpen, Headphones, Keyboard, LayoutGrid, MonitorDown, Music, RefreshCw, SlidersHorizontal } from './icons';
 import { send, subscribe } from '../bridge';
 import { LANGUAGES, normalizeLanguage, useI18n } from '../i18n';
 import { TRANSLATION_TARGETS } from '../languages';
@@ -504,6 +504,8 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
 
         {tab === 'audio' && (
           <>
+            <AudioEngineSettings settings={settings} onChange={onChange} />
+
             <SettingsSection title="Output safety" summary={settings.clipGuard !== false ? t('On') : t('Off')}>
               <ToggleSetting label={t('Clip guard')} description={t('Reduce peaks and soft-limit the mix before hard clipping.')} checked={settings.clipGuard !== false} onChange={value => onChange({ ...settings, clipGuard: value })} />
               <p className="settings-note">{t('The guard engages briefly on loud transients; a GUARD badge appears on the affected output.')}</p>
@@ -525,8 +527,6 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                 <NumberField value={settings.timelineBounceTailSeconds} min={0} max={30} step={1} onChange={value => onChange({ ...settings, timelineBounceTailSeconds: value })} ariaLabel={t('Tail seconds')} />
               </label>
             </SettingsSection>
-
-            <AudioEngineSettings settings={settings} onChange={onChange} />
 
             <SettingsSection
               title="Virtual buses"

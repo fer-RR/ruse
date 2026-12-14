@@ -83,6 +83,7 @@ internal sealed partial class WebShellController
         bool audioEngineChanged =
             _settings.AudioAutoMode != settings.AudioAutoMode ||
             _settings.LowLatencyMode != settings.LowLatencyMode ||
+            _settings.DirectMasterOutput != settings.DirectMasterOutput ||
             Math.Abs(_settings.AudioBlockSizeMs - settings.AudioBlockSizeMs) > 0.001 ||
             !string.Equals(_settings.OutputBufferMode, settings.OutputBufferMode, StringComparison.OrdinalIgnoreCase) ||
             _settings.OutputBufferManualMs != settings.OutputBufferManualMs ||
@@ -95,6 +96,7 @@ internal sealed partial class WebShellController
             _settings.ElasticRing != settings.ElasticRing;
         _settings.AudioAutoMode = settings.AudioAutoMode;
         _settings.LowLatencyMode = settings.LowLatencyMode;
+        _settings.DirectMasterOutput = settings.DirectMasterOutput;
         _settings.AudioBlockSizeMs = Math.Clamp(settings.AudioBlockSizeMs, 2.5, 10.0);
         _settings.OutputBufferMode = settings.OutputBufferMode ?? "balanced";
         _settings.OutputBufferManualMs = Math.Clamp(settings.OutputBufferManualMs, 2, 40);
@@ -104,6 +106,12 @@ internal sealed partial class WebShellController
         _settings.CaptureBufferMs = Math.Clamp(settings.CaptureBufferMs, 5, 60);
         _settings.ExclusiveSafetyMarginMs = Math.Clamp(settings.ExclusiveSafetyMarginMs, 0, 10);
         _settings.CrossfadeMs = Math.Clamp(settings.CrossfadeMs, 2, 20);
+        string graphSampleRate = settings.GraphSampleRate is "44100" or "48000" or "96000"
+            ? settings.GraphSampleRate
+            : "auto";
+        bool graphRateChanged = !string.Equals(
+            _settings.GraphSampleRate, graphSampleRate, StringComparison.Ordinal);
+        _settings.GraphSampleRate = graphSampleRate;
         _settings.EngineCushionMode = settings.EngineCushionMode ?? "auto";
         _settings.EngineCushionManualMs = Math.Clamp(settings.EngineCushionManualMs, 2, 50);
         _settings.ElasticRing = settings.ElasticRing;
@@ -115,6 +123,8 @@ internal sealed partial class WebShellController
         OutputNode.RawMode = _settings.RawWasapiOutput;
         _settings.ExclusiveOutput = settings.ExclusiveOutput;
         OutputNode.ExclusiveMode = _settings.ExclusiveOutput;
+        _settings.OutputDither = settings.OutputDither;
+        OutputNode.DitherEnabled = _settings.OutputDither;
         bool nativePreferenceChanged = _settings.PreferNativePassthrough != settings.PreferNativePassthrough;
         _settings.PreferNativePassthrough = settings.PreferNativePassthrough;
         if (nativePreferenceChanged)
@@ -176,6 +186,12 @@ internal sealed partial class WebShellController
         SpeechLatencySettings.Dubbing = _settings.SpeechLatencyMode == "dubbing";
         StartupRegistration.SetEnabled(settings.StartWithWindows);
         _settings.Save();
+        if (graphRateChanged)
+        {
+            SetStatus("Applying graph sample rate...");
+            _window.Dispatcher.BeginInvoke(
+                new Action(() => _ = ReloadGraphForSampleRateAsync()));
+        }
         ConfigureAudioEngine();
         if (midiChanged)
         {

@@ -186,11 +186,13 @@ internal sealed partial class WebShellController
                 cushionManualMs = _settings.EngineCushionManualMs,
                 elasticRing = _settings.ElasticRing,
                 lowLatencyMode = _settings.LowLatencyMode,
+                directMasterOutput = _settings.DirectMasterOutput,
                 lowLatencyWasapi = _settings.LowLatencyWasapi,
                 rawWasapiOutput = _settings.RawWasapiOutput,
                 exclusiveOutput = _settings.ExclusiveOutput,
                 nativePassthrough = _settings.PreferNativePassthrough,
                 clipGuard = _settings.ClipGuard,
+                graphRenderMs = Math.Round(_graph.GraphRenderMs, 2),
             },
             speech = new
             {

@@ -33,8 +33,12 @@ public sealed partial class OutputNode : IDisposable
             ResetFailedStart();
         }
 
+        // ASIO and direct WASAPI set their own minimum; a pump start must not
+        // inherit an old floor from a previous direct run.
+        MinimumEngineTargetFrames = 0;
+
         bool native = _nativeSource != null;
-        int pumpRate = native ? _nativeSource!.SampleRate : 48000;
+        int pumpRate = native ? _nativeSource!.SampleRate : AudioEngineConfig.SampleRate;
         bool nativeProcessed = native && _nativeProcessors.Length > 0;
         int pumpChannels = native
             ? (nativeProcessed || (_nativeSource!.Channels == 1 && !IsFileRecorder)
@@ -93,6 +97,9 @@ public sealed partial class OutputNode : IDisposable
                 (int)Math.Round(ClipGuardLookaheadFrames * pumpRate / 48000.0), 1, 256));
             _nativeClipGuard.Reset();
             _nativeDriftResampler.Reset();
+            _nativeModeCrossfade.Reset();
+            _nativeLastRawLeft = 0f;
+            _nativeLastRawRight = 0f;
             _nativeDriftActive = false;
         }
 
@@ -100,12 +107,19 @@ public sealed partial class OutputNode : IDisposable
         _stopRequested = false;
         Underruns = 0;
         NativeSkippedFrames = 0;
+        Interlocked.Exchange(ref _directTrimEvents, 0);
+        Interlocked.Exchange(ref _directTrimmedFrames, 0);
+        Interlocked.Exchange(ref _engineSubmittedFrames, 0);
+        Interlocked.Exchange(ref _recorderPumpBlocks, 0);
+        Interlocked.Exchange(ref _recorderWaitTicks, 0);
         _outputPpm = 0;
         _outputPpmReady = false;
+        _outputPpmWarmup = 0;
         _renderedOnce = false;
         _outputClock.Restart();
         _outputClockFrames = 0;
         _outputClockLastTicks = 0;
+        _outputClockPrimed = false;
         _startedAt = Environment.TickCount64;
         _lastUnderrunTick = 0;
         _lastPenaltyDecayTick = 0;
@@ -116,8 +130,10 @@ public sealed partial class OutputNode : IDisposable
         _latencyDowngrades = 0;
         _latencyPenaltyMs = 0;
         ElasticTargetFrames = 0;
+        AdaptiveTargetFrames = 0;
         ElasticVersion = -1;
         ElasticUnderrunMark = 0;
+        ElasticShortReadMark = 0;
         ElasticLastAdjust = 0;
         ResetElasticStats();
         ClearEngineAudio();
@@ -162,9 +178,9 @@ public sealed partial class OutputNode : IDisposable
                 _recorderSkipFrames = _nativeSource == null && ClipGuardEnabled && !BypassClipGuardForTest
                     ? _clipGuard.LatencySamples
                     : 0;
-                _recorderConverter = native || recordRate == 48000
+                _recorderConverter = native || recordRate == AudioEngineConfig.SampleRate
                     ? null
-                    : new FormatConverter(2, 48000, recordRate);
+                    : new FormatConverter(2, AudioEngineConfig.SampleRate, recordRate);
                 Title = System.IO.Path.GetFileName(_recordingPath!);
             }
             catch (Exception ex)
@@ -180,7 +196,13 @@ public sealed partial class OutputNode : IDisposable
             // The mix is interleaved IEEE float, so the provider must advertise
             // float too — a PCM32 format would reinterpret the float bit patterns
             // as integers and play noise instead of audio.
-            var format = WaveFormat.CreateIeeeFloatWaveFormat(pumpRate, pumpChannels);
+            WaveFormat format = native && pumpChannels > 2 && _nativeSource is { } multichannelSource
+                ? new WaveFormatExtensible(
+                    pumpRate,
+                    32,
+                    pumpChannels,
+                    unchecked((int)multichannelSource.ChannelLayout.SpeakerMask))
+                : WaveFormat.CreateIeeeFloatWaveFormat(pumpRate, pumpChannels);
             bool direct = DirectGraphOutput && UseGraphEngine && _nativeSource == null;
             IWaveProvider provider;
 
@@ -199,9 +221,42 @@ public sealed partial class OutputNode : IDisposable
                 provider = _buffer;
             }
 
+            // Dither is evaluated per read so the setting can change live. It
+            // stays a passthrough until the opened endpoint is known to be
+            // 16-bit PCM.
+            _ditherEligible = false;
+            _dither = new TpdfDitherWaveProvider(
+                provider,
+                () => DitherEnabled && _ditherEligible,
+                unchecked((uint)Title.GetHashCode()));
+            provider = _dither;
+
             {
                 _wasapiOut = OpenWasapiOutput(provider, ExclusiveMode);
                 _wasapiOut.PlaybackStopped += OnPlaybackStopped;
+
+                // The device format is authoritative after Init. Standard
+                // shared mode reports the source format in OutputWaveFormat,
+                // so use the mix format there; exclusive/low-latency paths
+                // report the actual stream format.
+                WaveFormat endpointFormat;
+                try
+                {
+                    endpointFormat = (_exclusiveStream || _wasapiOut.LowLatencyActive)
+                        ? _wasapiOut.OutputWaveFormat
+                        : _wasapiOut.DeviceMixFormat;
+                }
+                catch
+                {
+                    endpointFormat = _wasapiOut.OutputWaveFormat;
+                }
+
+                _ditherEligible = TpdfDitherWaveProvider.IsSixteenBitPcm(endpointFormat);
+                if (DitherEnabled && _ditherEligible)
+                {
+                    Ruse.App.Diagnostics.AppLog.Info(
+                        $"Output '{Title}': TPDF dither active for 16-bit output.");
+                }
 
                 // These reflect what the engine actually granted, so read them only
                 // after Init — before that they report the requested defaults.
@@ -237,21 +292,76 @@ public sealed partial class OutputNode : IDisposable
                     mixRate != actualRate;
                 _outputSampleRate = _endpointResampling ? mixRate : actualRate;
 
-                if (native && _wasapiOut.OutputWaveFormat.SampleRate != pumpRate)
+                if (native &&
+                    (_wasapiOut.OutputWaveFormat.SampleRate != pumpRate ||
+                     _wasapiOut.OutputWaveFormat.Channels != pumpChannels))
                 {
                     Faulted?.Invoke(this,
-                        $"The device opened at {_wasapiOut.OutputWaveFormat.SampleRate} Hz instead of {pumpRate} Hz; native passthrough would be resampled.");
+                        $"The device opened at {_wasapiOut.OutputWaveFormat.SampleRate} Hz / " +
+                        $"{_wasapiOut.OutputWaveFormat.Channels} channels instead of " +
+                        $"{pumpRate} Hz / {pumpChannels} channels; native passthrough would be converted.");
                     ResetFailedStart();
                     return;
                 }
 
+                if (native && !_exclusiveStream)
+                {
+                    int deviceChannels = 0;
+                    uint deviceMask = 0;
+                    try
+                    {
+                        deviceChannels = _wasapiOut.DeviceMixFormat.Channels;
+                        deviceMask = AudioChannelLayout.ChannelMaskOf(_wasapiOut.DeviceMixFormat);
+                    }
+                    catch
+                    {
+                    }
+
+                    if (deviceChannels > 0 && deviceChannels != pumpChannels)
+                    {
+                        Faulted?.Invoke(this,
+                            $"The device mix has {deviceChannels} channels; native passthrough " +
+                            $"needs {pumpChannels} and would be downmixed.");
+                        ResetFailedStart();
+                        return;
+                    }
+
+                    if (pumpChannels > 2 && deviceMask != 0 &&
+                        _nativeSource is { } layoutSource &&
+                        deviceMask != layoutSource.ChannelLayout.SpeakerMask)
+                    {
+                        Faulted?.Invoke(this,
+                            "The device mix speaker layout does not match the source; " +
+                            "native passthrough would reorder channels.");
+                        ResetFailedStart();
+                        return;
+                    }
+                }
+
                 if (direct)
                 {
+                    // The callback consumes one endpoint period at a time. Keep
+                    // at least that much graph audio queued so a 10 ms shared
+                    // endpoint is not short-read by a 5 ms block/cushion.
+                    int endpointFrames = (int)Math.Ceiling(_outputLatencyMs * pumpRate / 1000.0);
+                    MinimumEngineTargetFrames = Math.Max(MinimumEngineTargetFrames, endpointFrames);
                     _running = true;
                     RefreshRoutes();
-                    Ruse.App.Diagnostics.AppLog.Info($"Output '{Title}': direct graph callback at {_outputLatencyMs:0.0} ms endpoint latency.");
+                    Ruse.App.Diagnostics.AppLog.Info(
+                        $"Output '{Title}': direct graph callback at {_outputLatencyMs:0.0} ms endpoint latency, " +
+                        $"{MinimumEngineTargetFrames} frame engine floor.");
                     _wasapiOut.Play();
                     return;
+                }
+                else
+                {
+                    // The pump refills from the engine in block-sized chunks
+                    // but the endpoint consumes in period-sized reads. Keep at
+                    // least one reported period in the ring so the pump can
+                    // prefill its output buffer even when the elastic ring is
+                    // disabled.
+                    int endpointFrames = (int)Math.Ceiling(_outputLatencyMs * pumpRate / 1000.0);
+                    MinimumEngineTargetFrames = Math.Max(MinimumEngineTargetFrames, endpointFrames);
                 }
 
                 _wasapiOut.Play();
@@ -283,6 +393,8 @@ public sealed partial class OutputNode : IDisposable
         _stopRequested = true;
         _running = false;
         _exclusiveStream = false;
+        _dither = null;
+        _ditherEligible = false;
         ReleaseAsio();
         var watchdog = _watchdog;
         _watchdog = null;
@@ -497,7 +609,7 @@ public sealed partial class OutputNode : IDisposable
             if (info.SampleRate != AudioEngineConfig.SampleRate)
             {
                 throw new InvalidOperationException(
-                    $"The ASIO driver opened at {info.SampleRate} Hz; Ruse's graph path requires 48000 Hz.");
+                    $"The ASIO driver opened at {info.SampleRate} Hz; Ruse's graph path requires {AudioEngineConfig.SampleRate} Hz.");
             }
 
             _asioRunner = runner;
@@ -579,7 +691,7 @@ public sealed partial class OutputNode : IDisposable
         if (runner.SampleRate != AudioEngineConfig.SampleRate)
         {
             NotifyStalled(
-                $"The ASIO driver changed to {runner.SampleRate} Hz; Ruse's graph path requires 48000 Hz.");
+                $"The ASIO driver changed to {runner.SampleRate} Hz; Ruse's graph path requires {AudioEngineConfig.SampleRate} Hz.");
             return;
         }
 
@@ -597,30 +709,48 @@ public sealed partial class OutputNode : IDisposable
     /// </summary>
     private void AlignAsioEngineBlock(int frames)
     {
-        // The ASIO callback consumes one device buffer at a time while the
-        // graph renderer runs on a separate thread. Keep two buffers in the
-        // ring so one late graph wake cannot starve the next callback.
-        MinimumEngineTargetFrames = AsioBufferPolicy.EngineTargetFrames(frames);
-        int configuredBlock = AudioEngineConfig.BlockFrames;
-        if (frames < AudioEngineConfig.MinBlockFrames ||
-            frames > AudioEngineConfig.MaxBlockFrames ||
-            AsioAlignedBlockFrames <= 0 ||
-            configuredBlock != AsioAlignedBlockFrames ||
-            configuredBlock == frames)
+        int deviceFrames = Math.Max(1, frames);
+        int configuredBlock = Math.Max(1, AudioEngineConfig.BlockFrames);
+        bool inRange = frames >= AudioEngineConfig.MinBlockFrames &&
+                       frames <= AudioEngineConfig.MaxBlockFrames;
+        // The automatic profile runs the graph at the driver period. Isolated
+        // plugins absorb the process hop with their own handoff depth.
+        int targetBlock = AudioEngineConfig.MatchBlockToDevice
+            ? deviceFrames
+            : AudioEngineConfig.ConfiguredBlockFrames;
+        bool shouldAlign = inRange && configuredBlock != targetBlock;
+        if (shouldAlign)
+        {
+            AudioEngineConfig.Configure(
+                targetBlock,
+                targetBlock,
+                AudioEngineConfig.OutputBufferPeriods,
+                AudioEngineConfig.OutputBufferManualMs);
+            AsioAlignedBlockFrames = targetBlock;
+            EngineInvalidate?.Invoke();
+            Ruse.App.Diagnostics.AppLog.Info(
+                $"Output '{Title}': graph block {configuredBlock} -> {targetBlock} frames " +
+                $"(ASIO buffer {frames}).");
+        }
+
+        // The callback consumes one device buffer at a time while the graph
+        // renderer runs on a separate thread. Keep two device periods of slack
+        // plus one producer block so a short system stall drains the ring
+        // instead of the endpoint.
+        MinimumEngineTargetFrames = Math.Max(
+            AsioBufferPolicy.EngineTargetFrames(deviceFrames) + deviceFrames,
+            Math.Max(1, AudioEngineConfig.BlockFrames) + deviceFrames * 2);
+    }
+
+    /// <summary>Re-evaluates the graph block after a plugin joins or leaves a route.</summary>
+    internal void RefreshGraphBlockAlignment()
+    {
+        if (!IsAsioOutput || !_running || _asioRunner is not { } runner)
         {
             return;
         }
 
-        AudioEngineConfig.Configure(
-            frames,
-            frames,
-            AudioEngineConfig.OutputBufferPeriods,
-            AudioEngineConfig.OutputBufferManualMs);
-        AsioAlignedBlockFrames = frames;
-        EngineInvalidate?.Invoke();
-        Ruse.App.Diagnostics.AppLog.Info(
-            $"Output '{Title}': ASIO granted {frames} frames; " +
-            $"engine block re-aligned from {configuredBlock}.");
+        AlignAsioEngineBlock(runner.FramesPerBuffer);
     }
 
     private sealed class DirectGraphProvider : IWaveProvider

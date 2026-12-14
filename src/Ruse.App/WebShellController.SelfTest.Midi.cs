@@ -337,6 +337,7 @@ internal sealed partial class WebShellController
         run.Check("output mix observer", LatencySelfTest.TestOutputMixObserver());
         run.Check("native passthrough", LatencySelfTest.TestNativePassthrough());
         run.Check("native passthrough mono", LatencySelfTest.TestNativePassthroughMono());
+        run.Check("native passthrough multichannel", LatencySelfTest.TestNativePassthroughMultichannel());
         run.Check("native recorder rate", LatencySelfTest.TestRecorderSampleRate());
     
         var vulkan = VulkanProbe.Query();

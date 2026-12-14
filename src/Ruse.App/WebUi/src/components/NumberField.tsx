@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp } from './icons';
 import { useI18n } from '../i18n';
 
 export default function NumberField({ value, min, max, step = 1, onChange, disabled = false, ariaLabel }: {

@@ -194,6 +194,12 @@ public sealed class AppSettings
     /// <summary>Try exclusive-mode output; falls back to shared mode.</summary>
     public bool ExclusiveOutput { get; set; }
 
+    /// <summary>Add TPDF dither when the output stream is 16-bit PCM. Off by default.</summary>
+    public bool OutputDither { get; set; }
+
+    /// <summary>Graph rate: "auto", "44100", "48000" or "96000".</summary>
+    public string GraphSampleRate { get; set; } = "auto";
+
     /// <summary>Automatically use native passthrough when the route is eligible.</summary>
     public bool PreferNativePassthrough { get; set; } = true;
 
@@ -203,8 +209,11 @@ public sealed class AppSettings
     /// <summary>Use automatic audio timing choices (5 ms blocks, balanced buffer).</summary>
     public bool AudioAutoMode { get; set; } = true;
 
-    /// <summary>Experimental 2.5 ms block mode with the smallest render cushion.</summary>
+    /// <summary>2.5 ms block mode with the smallest render cushion and direct output.</summary>
     public bool LowLatencyMode { get; set; }
+
+    /// <summary>Let the primary device output pull the graph from its callback.</summary>
+    public bool DirectMasterOutput { get; set; }
 
     /// <summary>Manual engine block size in ms (2.5/5/7.5/10).</summary>
     public double AudioBlockSizeMs { get; set; } = 5.0;

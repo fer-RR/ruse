@@ -154,9 +154,9 @@ public sealed class Vst3Processor : IVst3Processor
                 return;
             }
 
-            if (!await wrapper.InitializeAsync(48000, MaxBlockFrames))
+            if (!await wrapper.InitializeAsync(AudioEngineConfig.SampleRate, MaxBlockFrames))
             {
-                Fail("The VST3 plugin could not be initialized at 48 kHz.");
+                Fail($"The VST3 plugin could not be initialized at {AudioEngineConfig.SampleRate} Hz.");
                 return;
             }
 
@@ -266,6 +266,15 @@ public sealed class Vst3Processor : IVst3Processor
     private async Task ApplyPendingParametersAsync(ThreadedVst3Wrapper wrapper)
     {
         if (_pendingParameters == null || _pendingParameters.Count == 0 || _parameters.Length == 0)
+        {
+            return;
+        }
+
+        // The saved state already contains every parameter. Replaying the
+        // captured map afterwards can corrupt plugins that expose MIDI-learn
+        // slots: OB-Xd's map sets its CC targets and leaves the synth silent.
+        // Only use the parameter map when there is no state to restore.
+        if (_initialState is { Length: > 0 })
         {
             return;
         }

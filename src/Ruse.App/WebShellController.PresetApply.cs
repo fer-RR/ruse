@@ -38,6 +38,12 @@ internal sealed partial class WebShellController
             }
         }
 
+        int previousRate = AudioEngineConfig.SampleRate;
+        if (!insert && !ApplyPresetGraphSampleRate(preset))
+        {
+            return false;
+        }
+
         if (insert)
         {
             bool collision = preset.Sources.Any(item => _nodes.ContainsKey(item.Id)) ||
@@ -64,12 +70,14 @@ internal sealed partial class WebShellController
                 ex.Message.Contains("decoded audio memory", StringComparison.Ordinal))
             {
                 stagedTimeline.Dispose();
+                AudioEngineConfig.SetSampleRate(previousRate);
                 ShowError(ex.Message);
                 return false;
             }
             catch (Exception ex)
             {
                 stagedTimeline.Dispose();
+                AudioEngineConfig.SetSampleRate(previousRate);
                 ShowError("Could not load the timeline: " + ex.Message);
                 return false;
             }
@@ -180,6 +188,14 @@ internal sealed partial class WebShellController
                 source.SetFileSpeed(saved.FileSpeed);
                 source.SetFileNote(saved.FileRootNote, saved.FileTargetNote, saved.FilePitchCents);
                 source.SetFileTapeMode(saved.FileTapeMode);
+                if (Enum.TryParse<SourceChannelMode>(saved.ChannelMode, true, out var channelMode))
+                {
+                    source.SetChannelMode(
+                        channelMode,
+                        saved.ChannelPair,
+                        saved.MonoChannel,
+                        saved.IncludeLfe);
+                }
                 source.Gain = float.IsFinite(saved.Volume) ? Math.Clamp(saved.Volume, 0f, 4f) : 1f;
                 source.Muted = saved.Muted;
                 source.Solo = saved.Solo;

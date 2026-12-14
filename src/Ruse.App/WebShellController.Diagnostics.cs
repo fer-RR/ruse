@@ -12,6 +12,8 @@ internal sealed partial class WebShellController
     private bool _cpuPrimed;
     private double _lastTelemetryMs;
     private readonly Dictionary<string, SourceMetricState> _sourceMetrics = new();
+    private readonly HashSet<string> _diagnosticsActive = new(StringComparer.Ordinal);
+    private readonly List<string> _diagnosticsStaleSources = new();
     private readonly double[] _latencyHistory = new double[120];
     private int _latencyHistoryCount;
     private int _latencyHistoryIndex;
@@ -52,13 +54,14 @@ internal sealed partial class WebShellController
             NodeCount = _nodes.Count,
             LinkCount = _links.Count,
             SourceCount = _graph.Sources.Count,
-            SourcesRunning = _graph.Sources.Count(source => source.IsRunning),
             OutputCount = _graph.Outputs.Count,
-            OutputsRunning = _graph.Outputs.Count(output => output.IsRunning),
             TelemetryMs = _lastTelemetryMs,
             EngineBlockMs = AudioEngineConfig.BlockFrames * 1000.0 / AudioEngineConfig.SampleRate,
-            AudioFormat = $"{AudioEngineConfig.SampleRate / 1000.0:0.#} kHz · stereo · float32",
+            AudioFormat = AudioFormatLabel(),
         };
+
+        int sourcesRunning = 0;
+        int outputsRunning = 0;
 
         double worstBacklog = 0;
         long skippedFrames = 0;
@@ -68,9 +71,21 @@ internal sealed partial class WebShellController
         double worstInputLatency = 0;
         foreach (var source in _graph.Sources)
         {
+            if (source.IsRunning)
+            {
+                sourcesRunning++;
+            }
+
             worstBacklog = Math.Max(worstBacklog, source.BufferedMs);
             captureBuffer = Math.Max(captureBuffer, source.CaptureBufferMs);
-            worstInputLatency = Math.Max(worstInputLatency, source.CaptureLatencyMs);
+            // An idle source (for example a microphone that is open but not
+            // routed) still has a capture latency, but it does not contribute
+            // to the latency of what is actually being heard.
+            if (source.HasConsumers)
+            {
+                worstInputLatency = Math.Max(worstInputLatency, source.CaptureLatencyMs);
+            }
+
             skippedFrames += source.SkippedFrames;
             overflowedFrames += source.OverflowedFrames;
             captureAllocated += source.CaptureAllocatedBytes;
@@ -83,6 +98,7 @@ internal sealed partial class WebShellController
         double endpointLatency = 0;
         double engineQueue = 0;
         double elasticCushion = 0;
+        double adaptiveTarget = 0;
         int elasticGrowths = 0;
         double outputRingFill = 0;
         long shortReads = 0;
@@ -90,17 +106,22 @@ internal sealed partial class WebShellController
         long endpointStarved = 0;
         long endpointStarvedReads = 0;
         long endpointDropped = 0;
+        long directTrimEvents = 0;
+        long directTrimmedFrames = 0;
         long tapDropped = _graph.TapDroppedFrames;
         long nativeSkipped = 0;
         long renderAllocated = 0;
         bool lowLatency = false;
         int directOutputs = 0;
         int asioBufferFrames = 0;
+        bool outputModeSet = false;
+        string outputMode = "—";
         foreach (var output in _graph.Outputs)
         {
 
             if (output.IsRunning)
             {
+                outputsRunning++;
                 worstLatency = Math.Max(worstLatency, output.EstimatedLatencyMs);
                 chainLatency = Math.Max(chainLatency, output.ChainLatencyMs);
                 if (output.IsDirectGraphOutput || output.IsAsioOutput)
@@ -119,6 +140,20 @@ internal sealed partial class WebShellController
                 outputRingFill = Math.Max(outputRingFill, output.EngineQueuePercent);
                 asioBufferFrames = Math.Max(asioBufferFrames, output.AsioBufferFrames);
                 lowLatency |= output.LowLatencyActive;
+                adaptiveTarget = Math.Max(adaptiveTarget, output.AdaptiveCushionMs);
+                if (!outputModeSet && !output.IsFileRecorder && !output.IsNetworkOutput)
+                {
+                    outputMode = output.IsAsioOutput
+                        ? "ASIO"
+                        : output.IsDirectGraphOutput
+                            ? (output.IsExclusiveActive ? "Direct exclusive" : "Direct")
+                            : output.IsExclusiveActive
+                                ? "Exclusive"
+                                : output.LowLatencyActive
+                                    ? "Shared low latency"
+                                    : "Shared";
+                    outputModeSet = true;
+                }
             }
 
             nativeSkipped += output.NativeSkippedFrames;
@@ -128,6 +163,8 @@ internal sealed partial class WebShellController
             endpointStarved += output.EndpointStarvedFrames;
             endpointStarvedReads += output.EndpointStarvedReads;
             endpointDropped += output.EndpointDroppedFrames;
+            directTrimEvents += output.DirectTrimEvents;
+            directTrimmedFrames += output.DirectTrimmedFrames;
             elasticGrowths += output.ElasticGrowths;
         }
 
@@ -173,6 +210,8 @@ internal sealed partial class WebShellController
         }
 
         diagnostics.WorstBacklogMs = worstBacklog;
+        diagnostics.SourcesRunning = sourcesRunning;
+        diagnostics.OutputsRunning = outputsRunning;
         diagnostics.SkippedFrames = skippedFrames;
         diagnostics.OverflowedFrames = overflowedFrames;
         diagnostics.WorstLatencyMs = worstLatency;
@@ -187,6 +226,11 @@ internal sealed partial class WebShellController
         diagnostics.EngineQueueMs = engineQueue;
         diagnostics.ElasticCushionMs = elasticCushion;
         diagnostics.ElasticGrowths = elasticGrowths;
+        diagnostics.GraphRenderMs = _graph.GraphRenderMs;
+        diagnostics.AdaptiveTargetMs = adaptiveTarget;
+        diagnostics.DirectTrimEvents = directTrimEvents;
+        diagnostics.DirectTrimmedFrames = directTrimmedFrames;
+        diagnostics.OutputMode = outputMode;
         diagnostics.AsioBufferFrames = asioBufferFrames;
         diagnostics.AsioBufferMs = asioBufferFrames * 1000.0 / 48000;
         diagnostics.CaptureBufferMs = captureBuffer;
@@ -256,10 +300,11 @@ internal sealed partial class WebShellController
     {
         double worstFill = 0;
         double worstDrift = 0;
-        var active = new HashSet<string>(StringComparer.Ordinal);
+        var active = _diagnosticsActive;
+        active.Clear();
         foreach (var source in _graph.Sources)
         {
-            if (source.Kind == SourceKind.File || !source.IsRunning)
+            if (source.Kind == SourceKind.File || !source.IsRunning || !source.HasConsumers)
             {
                 continue;
             }
@@ -290,24 +335,39 @@ internal sealed partial class WebShellController
 
             if (source.SampleRate > 0)
             {
-                long frames = source.SourceFrames - state.FirstFrames;
-                if (frames >= 0)
+                // Prefer the packet-timestamp estimate. The raw frame-rate
+                // estimator below is only a fallback: it reads a short window
+                // and reports hundreds of ppm of noise on jittery endpoints.
+                double ppm = source.SourceDriftPpm;
+                if (!double.IsFinite(ppm))
                 {
-                    double ppm = ((frames / seconds) / source.SampleRate - 1.0) * 1_000_000.0;
-                    if (Math.Abs(ppm) > Math.Abs(worstDrift))
+                    long frames = source.SourceFrames - state.FirstFrames;
+                    if (frames >= 0)
                     {
-                        worstDrift = ppm;
+                        ppm = ((frames / seconds) / source.SampleRate - 1.0) * 1_000_000.0;
                     }
+                }
+
+                if (Math.Abs(ppm) > Math.Abs(worstDrift))
+                {
+                    worstDrift = ppm;
                 }
             }
         }
 
-        foreach (string key in _sourceMetrics.Keys.ToArray())
+        var staleSources = _diagnosticsStaleSources;
+        staleSources.Clear();
+        foreach (string key in _sourceMetrics.Keys)
         {
             if (!active.Contains(key))
             {
-                _sourceMetrics.Remove(key);
+                staleSources.Add(key);
             }
+        }
+
+        for (int i = 0; i < staleSources.Count; i++)
+        {
+            _sourceMetrics.Remove(staleSources[i]);
         }
 
         diagnostics.SourceFillRateMsPerSec = worstFill;
@@ -399,5 +459,21 @@ internal sealed partial class WebShellController
         }
 
         diagnostics.ManagedMb = GC.GetTotalMemory(false) / 1024.0 / 1024.0;
+    }
+
+    private int _audioFormatRate = -1;
+    private string _audioFormatLabel = "";
+
+    /// <summary>Formats once per rate instead of allocating on every tick.</summary>
+    private string AudioFormatLabel()
+    {
+        int rate = AudioEngineConfig.SampleRate;
+        if (rate != _audioFormatRate)
+        {
+            _audioFormatRate = rate;
+            _audioFormatLabel = $"{rate / 1000.0:0.#} kHz · stereo · float32";
+        }
+
+        return _audioFormatLabel;
     }
 }

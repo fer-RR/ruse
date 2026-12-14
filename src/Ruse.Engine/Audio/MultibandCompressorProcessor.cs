@@ -18,7 +18,7 @@ public sealed class MultibandCompressorProcessor : IAudioProcessor, IParameteriz
     public MultibandCompressorProcessor()
     {
         _effect = new MultibandCompressorEffect(new[] { 200f, 2000f });
-        _effect.Configure(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+        _effect.Configure(WaveFormat.CreateIeeeFloatWaveFormat(AudioEngineConfig.SampleRate, 2));
 
         var parameters = new List<AudioParameter>();
         string[] bandNames = { "Low", "Mid", "High" };

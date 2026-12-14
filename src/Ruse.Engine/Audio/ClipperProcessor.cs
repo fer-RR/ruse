@@ -39,7 +39,7 @@ public sealed class ClipperProcessor : IAudioProcessor, IParameterizedProcessor,
             OutputGainDb = 0f,
             Mix = 1f,
         };
-        _effect.Configure(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+        _effect.Configure(WaveFormat.CreateIeeeFloatWaveFormat(AudioEngineConfig.SampleRate, 2));
 
         _parameters = new[]
         {

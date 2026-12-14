@@ -101,6 +101,9 @@ public sealed partial class AudioGraph : IDisposable
     /// <summary>Frames dropped by lagging tap workers since the process started.</summary>
     public long TapDroppedFrames => _engine?.TapDroppedFrames ?? 0;
 
+    /// <summary>Smoothed worst-case graph render time (diagnostics).</summary>
+    public double GraphRenderMs => _engine?.RenderMilliseconds ?? 0;
+
     private void RetireCurrent(Action action)
     {
         if (_engine != null)

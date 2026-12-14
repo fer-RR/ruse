@@ -5,7 +5,7 @@ import type { NodeProps } from '@xyflow/react';
 import {
   AppWindow, AudioLines, ChevronDown, ChevronUp, Circle, Combine, FileAudio, FileText, FolderOpen, GripVertical, Languages, Layers3, Mic, MonitorSpeaker, Music,
   Play, Power, Puzzle, Radio, Save, Settings, SkipForward, SlidersHorizontal, Square, Timer, Volume2, X,
-} from 'lucide-react';
+} from './icons';
 import { send } from '../bridge';
 import type { RuseFlowNode } from '../flow';
 import { useI18n } from '../i18n';
@@ -34,7 +34,7 @@ import MixerControls from './MixerControls';
 import { formatTime } from './nodeFormat';
 import {
   FilePlayerControls, NetworkInputControls, NetworkLinkControls,
-  NetworkOutputControls, TextNoteControls, VolumeControl,
+  NetworkOutputControls, SourceChannelControls, TextNoteControls, VolumeControl,
 } from './NodeSourceControls';
 
 const RECORD_FORMATS = [
@@ -74,8 +74,9 @@ function FlavorIcon({ flavor }: { flavor: string }) {
 }
 
 
-function NoteDetectorView({ telemetry }: { telemetry?: NodeTelemetry }) {
+function NoteDetectorView({ nodeId }: { nodeId: string }) {
   const { t } = useI18n();
+  const telemetry = useNodeTelemetry(nodeId);
   const active = telemetry?.noteActive === true && telemetry.noteName;
   const cents = telemetry?.noteCents ?? 0;
   return (
@@ -592,15 +593,14 @@ function RecorderControls({ node, telemetry }: { node: RuseFlowNode['data']; tel
   );
 }
 
-function DbMeterView({ db, peakDb, dbLeft, dbRight, peakDbLeft, peakDbRight, vertical }: {
-  db?: number;
-  peakDb?: number;
-  dbLeft?: number;
-  dbRight?: number;
-  peakDbLeft?: number;
-  peakDbRight?: number;
-  vertical: boolean;
-}) {
+function DbMeterView({ nodeId, vertical }: { nodeId: string; vertical: boolean }) {
+  const telemetry = useNodeTelemetry(nodeId);
+  const db = telemetry?.db;
+  const peakDb = telemetry?.peakDb;
+  const dbLeft = telemetry?.dbLeft;
+  const dbRight = telemetry?.dbRight;
+  const peakDbLeft = telemetry?.peakDbLeft;
+  const peakDbRight = telemetry?.peakDbRight;
   const clampDb = (value?: number) => Number.isFinite(value) ? Math.max(-60, Math.min(0, value!)) : -60;
   const leftValue = clampDb(dbLeft ?? db);
   const rightValue = clampDb(dbRight ?? db);
@@ -696,43 +696,78 @@ const NodeParameterRow = memo(function NodeParameterRow({
   );
 });
 
+const PARAMETER_ROW_HEIGHT = 44;
+const PARAMETER_OVERSCAN = 4;
+const PARAMETER_VIEWPORT_HEIGHT = 360;
+
 const NodeParameterList = memo(function NodeParameterList({
   nodeId,
   midiEnabled,
   parameters,
   onChange,
+  virtualize = false,
 }: {
   nodeId: string;
   midiEnabled: boolean;
   parameters: RuseFlowNode['data']['parameters'];
   onChange: (processor: number, parameter: number, value: number) => void;
+  virtualize?: boolean;
 }) {
+  const [scrollTop, setScrollTop] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const renderRow = (parameter: RuseFlowNode['data']['parameters'][number]) => (
+    <NodeParameterRow
+      key={`${parameter.processorIndex}-${parameter.parameterIndex}`}
+      nodeId={nodeId}
+      midiEnabled={midiEnabled}
+      parameter={parameter}
+      onChange={onChange}
+    />
+  );
+
+  if (!virtualize) {
+    return <>{parameters.map(renderRow)}</>;
+  }
+
+  // Large VSTs expose thousands of parameters (OB-Xd has 2,162). Keeping every
+  // slider mounted makes the whole canvas layer expensive to lay out and paint
+  // when the node enters view. Render only the rows intersecting the scroll
+  // viewport plus a small overscan.
+  const visibleCount = Math.ceil(PARAMETER_VIEWPORT_HEIGHT / PARAMETER_ROW_HEIGHT) +
+    PARAMETER_OVERSCAN * 2;
+  const start = Math.max(
+    0,
+    Math.floor(scrollTop / PARAMETER_ROW_HEIGHT) - PARAMETER_OVERSCAN);
+  const end = Math.min(parameters.length, start + visibleCount);
+
   return (
-    <>
-      {parameters.map(parameter => (
-        <NodeParameterRow
-          key={`${parameter.processorIndex}-${parameter.parameterIndex}`}
-          nodeId={nodeId}
-          midiEnabled={midiEnabled}
-          parameter={parameter}
-          onChange={onChange}
-        />
-      ))}
-    </>
+    <div
+      ref={scrollRef}
+      className="parameter-virtual-scroll"
+      onScroll={event => setScrollTop(event.currentTarget.scrollTop)}
+    >
+      <div style={{ height: parameters.length * PARAMETER_ROW_HEIGHT, position: 'relative' }}>
+        <div
+          style={{
+            position: 'absolute',
+            top: start * PARAMETER_ROW_HEIGHT,
+            left: 0,
+            right: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          {parameters.slice(start, end).map(renderRow)}
+        </div>
+      </div>
+    </div>
   );
 });
 
 function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
   const { t } = useI18n();
-  const telemetry = useNodeTelemetry(data.id);
-  const active = useNodeActive(data.id);
-  const updateParameter = useCallback((processor: number, parameter: number, value: number) => {
-    send('param', { id: data.id, processor, parameter, value });
-  }, [data.id]);
-  if (data.diagnostics) {
-    return <DiagnosticsNode nodeId={id} />;
-  }
-
   const isModifier = data.kind === 'modifier';
   const isNetworkLink = data.isNetworkInput === true && data.isNetworkOutput === true;
   const isTextNote = data.isTextNote === true;
@@ -743,6 +778,18 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
   const isWaveform = data.isWaveform === true;
   const isParametricEq = data.isParametricEq === true;
   const isHearingProfile = data.isHearingProfile === true;
+  // Meter, visualizer, note and speech bodies subscribe to their own telemetry
+  // fields. The node chrome only needs recording, latency, file and badge
+  // state, so body-only ticks never re-render the whole node.
+  const telemetry = useNodeTelemetry(data.id, false);
+  const active = useNodeActive(data.id);
+  const updateParameter = useCallback((processor: number, parameter: number, value: number) => {
+    send('param', { id: data.id, processor, parameter, value });
+  }, [data.id]);
+  if (data.diagnostics) {
+    return <DiagnosticsNode nodeId={id} />;
+  }
+
   const canParallel = isModifier && !isDbMeter && !isLoudness && !isSpectrum && !isSpectrogram && !isWaveform &&
     !data.isTranscriber && !data.isTranslator && !data.isVst3 && !data.isGraphicEq && !isHearingProfile && !data.isMixer;
   const dbVertical = isDbMeter && (telemetry?.dbMeterVertical ?? true);
@@ -922,51 +969,36 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
         </div>
       )}
       {isLoudness ? (
-        <LoudnessView
-          id={data.id}
-          integrated={telemetry?.loudnessIntegrated}
-          shortTerm={telemetry?.loudnessShortTerm}
-          lra={telemetry?.loudnessRange}
-          truePeak={telemetry?.loudnessTruePeak}
-        />
+        <LoudnessView id={data.id} />
       ) : isDbMeter ? (
         <div className="db-meter-body">
-          <DbMeterView db={telemetry?.db} peakDb={telemetry?.peakDb} dbLeft={telemetry?.dbLeft} dbRight={telemetry?.dbRight} peakDbLeft={telemetry?.peakDbLeft} peakDbRight={telemetry?.peakDbRight} vertical={dbVertical} />
+          <DbMeterView nodeId={data.id} vertical={dbVertical} />
         </div>
       ) : isTextNote ? (
         <TextNoteControls node={data} />
       ) : isModifier ? (
         <div className="parameter-list">
-          {data.isNoteDetector && <NoteDetectorView telemetry={telemetry} />}
+          {data.isNoteDetector && <NoteDetectorView nodeId={data.id} />}
           {isSpectrum && <SpectrumView
-            bands={telemetry?.spectrum}
-            peakHz={telemetry?.spectrumPeakHz}
+            nodeId={data.id}
             color={data.accent}
             floor={spectrumFloor}
             ceiling={spectrumCeiling}
             bars={spectrumBars}
           />}
           {isSpectrogram && <SpectrogramView
-            data={telemetry?.spectrogram}
-            newColumns={telemetry?.spectrogramNewColumns}
-            totalColumns={telemetry?.spectrogramTotalColumns}
-            full={telemetry?.spectrogramFull}
-            capacity={telemetry?.spectrogramColumns}
-            bands={telemetry?.spectrogramBands}
-            windowSeconds={telemetry?.spectrogramWindowSeconds}
-            peakHz={telemetry?.spectrogramPeakHz}
+            nodeId={data.id}
             floor={spectrumFloor}
             ceiling={spectrumCeiling}
             contrast={spectrogramContrast}
             palette={spectrogramPalette}
           />}
           {isWaveform && <WaveformView
-            samples={telemetry?.waveform}
-            peak={telemetry?.waveformPeak}
+            nodeId={data.id}
             color={data.accent}
             gainDb={waveformGain}
           />}
-          {data.isMixer && <MixerControls node={data} telemetry={telemetry} />}
+          {data.isMixer && <MixerControls node={data} />}
           {data.isGraphicEq && <GraphicEqualizerView
             nodeId={data.id}
             parameters={data.parameters}
@@ -981,16 +1013,6 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
           {data.isTranslator && <TranslatorControls node={data} />}
           {data.isTranslator && <TranslationView
             id={data.id}
-            status={telemetry?.transcriptionStatus}
-            source={telemetry?.transcript}
-            sourcePartial={telemetry?.partialTranscript}
-            translated={telemetry?.translatedTranscript}
-            translatedPartial={telemetry?.translatedPartial}
-            error={telemetry?.transcriptionError}
-            level={telemetry?.transcriptionLevel}
-            hasAudio={telemetry?.transcriptionHasAudio}
-            elapsed={telemetry?.transcriptionElapsed}
-            detected={telemetry?.detectedLanguage}
             target={data.translatorTarget}
           />}
           {data.isTranscriber && (installedModels.length > 0
@@ -1010,17 +1032,7 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
               {transcriberModelHints.map(hint => <span key={hint}>{hint}</span>)}
             </div>
           )}
-          {data.isTranscriber && <TranscriptionView
-            id={data.id}
-            status={telemetry?.transcriptionStatus}
-            transcript={telemetry?.transcript}
-            partial={telemetry?.partialTranscript}
-            error={telemetry?.transcriptionError}
-            level={telemetry?.transcriptionLevel}
-            hasAudio={telemetry?.transcriptionHasAudio}
-            elapsed={telemetry?.transcriptionElapsed}
-            detected={telemetry?.detectedLanguage}
-          />}
+          {data.isTranscriber && <TranscriptionView id={data.id} />}
           {data.flavor === 'chain' && !!(data.chainElements?.length) && <div className="chain-chips">
             {data.chainElements.map((name, index) => <span className="chain-chip" key={`${name}-${index}`}>{t(name)}</span>)}
           </div>}
@@ -1060,6 +1072,7 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
               midiEnabled={data.midiEnabled === true}
               parameters={visibleParameters}
               onChange={updateParameter}
+              virtualize={visibleParameters.length > 80}
             />
           )}
           {data.flavor === 'doppler' && (
@@ -1076,10 +1089,11 @@ function RuseNode({ id, data, selected }: NodeProps<RuseFlowNode>) {
             : data.isNetworkInput && <NetworkInputControls node={data} />}
           {data.isTts && <TtsControls node={data} />}
           {data.isFilePlayer && <FilePlayerControls node={data} telemetry={telemetry} />}
-          {data.isMetronome && <MetronomeControls node={data} telemetry={telemetry} />}
+          {data.isMetronome && <MetronomeControls node={data} />}
           {data.isToneGenerator && <ToneControls node={data} />}
           {data.isSynthGenerator && <SynthControls node={data} />}
           {!isNetworkLink && !isTextNote && <VolumeControl node={data} />}
+          {data.kind === 'source' && !data.isFilePlayer && <SourceChannelControls node={data} />}
           {data.isNetworkOutput && !data.isNetworkInput && <NetworkOutputControls node={data} />}
           {data.isRecorder && <RecorderControls node={data} telemetry={telemetry} />}
         </>

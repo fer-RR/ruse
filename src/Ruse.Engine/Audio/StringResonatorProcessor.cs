@@ -8,7 +8,7 @@ public sealed class StringResonatorProcessor : IAudioProcessor, IParameterizedPr
 {
     public const string Id = "string-resonator";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxChannels = 2;
     private const int BufferSize = 4096;
 

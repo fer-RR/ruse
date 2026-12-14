@@ -11,6 +11,41 @@ namespace Ruse.App;
 
 internal sealed partial class WebShellController
 {
+    private bool TestRecorderFollowsDirectMaster()
+    {
+        string path = Path.Combine(
+            Path.GetTempPath(), $"ruse-direct-policy-{Guid.NewGuid():N}.wav");
+        var source = new SourceNode("Direct policy source", SourceKind.Tone);
+        var output = OutputNode.CreateForTest(static (_, _) => { });
+        output.EnableGraphEngine();
+        var recorder = OutputNode.CreateForFile(path, AudioFileFormat.Wav16);
+        recorder.RecorderMode = RecorderMode.On;
+        bool oldDirect = _directMasterOutput;
+        try
+        {
+            _graph.AddSource(source);
+            _graph.AddOutputNode(output);
+            _graph.AddOutputNode(recorder);
+            _graph.Connect(source, output);
+            _graph.Connect(source, recorder);
+            _directMasterOutput = true;
+            ApplyDirectOutputPolicy();
+            return output.DirectGraphOutput && recorder.FollowGraphClock;
+        }
+        finally
+        {
+            _directMasterOutput = oldDirect;
+            _graph.RemoveOutput(output, invalidateEngine: false);
+            _graph.RemoveOutput(recorder, invalidateEngine: false);
+            _graph.RemoveSource(source, invalidateEngine: false);
+            ApplyDirectOutputPolicy();
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
     private void RunEngineSelfTests(SelfTestContext run, float[] tone, byte[] tapBytes)
     {
         bool autoRun = _graph.AutoRun;

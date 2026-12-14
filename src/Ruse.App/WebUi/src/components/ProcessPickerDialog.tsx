@@ -1,4 +1,4 @@
-import { AppWindow, Check, RefreshCw } from 'lucide-react';
+import { AppWindow, Check, RefreshCw } from './icons';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
 import type { CatalogItem } from '../types';

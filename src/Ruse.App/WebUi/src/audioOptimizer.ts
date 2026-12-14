@@ -7,10 +7,14 @@ export interface AudioOptimizerTrial {
   outputBufferMode: string;
   outputBufferManualMs: number;
   engineCushionMs: number;
+  directOutput: boolean;
+  exclusive: boolean;
   maxLatencyMs: number;
   underruns: number;
   shortReadFrames: number;
   skippedFrames: number;
+  clockRatio: number;
+  clockStable: boolean;
   clean: boolean;
 }
 

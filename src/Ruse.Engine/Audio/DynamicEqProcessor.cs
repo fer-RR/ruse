@@ -4,7 +4,7 @@ public sealed class DynamicEqProcessor : IAudioProcessor, IParameterizedProcesso
 {
     public const string Id = "dynamic-eq";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int Bands = 3;
 
     private static readonly float[] DefaultFrequencies = { 120f, 1000f, 8000f };

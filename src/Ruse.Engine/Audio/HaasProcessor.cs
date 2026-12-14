@@ -8,9 +8,9 @@ public sealed class HaasProcessor : IAudioProcessor, IParameterizedProcessor
 {
     public const string Id = "haas";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxDelayMs = 30;
-    private const int MaxFrames = SampleRate * MaxDelayMs / 1000;
+    private static int MaxFrames => SampleRate * MaxDelayMs / 1000;
 
     private readonly float[] _buffer = new float[MaxFrames];
     private readonly AudioParameter[] _parameters;

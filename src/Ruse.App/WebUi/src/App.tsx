@@ -3,7 +3,7 @@ import { useReactFlow } from '@xyflow/react';
 import {
   AlertTriangle, ArrowUpDown, AudioLines, ChevronLeft, ChevronRight, Copy, Info, LayoutGrid, Maximize2,
   Pencil, Plus, RefreshCw, Snowflake, Trash2, Unplug, Volume2, VolumeX, X, Zap,
-} from 'lucide-react';
+} from './components/icons';
 import { isHosted, send, subscribe } from './bridge';
 import { createDemoTelemetry, demoCatalog, demoGraph } from './demo';
 import { I18nProvider, ensureLanguage, isLanguageLoaded, normalizeLanguage, translate } from './i18n';

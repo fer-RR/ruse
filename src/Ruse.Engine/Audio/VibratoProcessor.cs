@@ -8,10 +8,10 @@ public sealed class VibratoProcessor : IAudioProcessor, IParameterizedProcessor
 {
     public const string Id = "vibrato";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int Channels = 2;
     private const int MaxDelayMs = 30;
-    private const int MaxFrames = SampleRate * MaxDelayMs / 1000;
+    private static int MaxFrames => SampleRate * MaxDelayMs / 1000;
 
     private readonly float[] _buffer = new float[MaxFrames * Channels];
     private readonly AudioParameter[] _parameters;

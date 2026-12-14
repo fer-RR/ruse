@@ -6,7 +6,7 @@ public sealed class TapeSaturationProcessor : IAudioProcessor, IParameterizedPro
 {
     public const string Id = "tape-saturation";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int OversampleFactor = 2;
     private const int MaxChannels = 2;
 

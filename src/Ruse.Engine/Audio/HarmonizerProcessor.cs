@@ -8,11 +8,11 @@ public sealed class HarmonizerProcessor : IAudioProcessor, IParameterizedProcess
 {
     public const string Id = "harmonizer";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxDryDelayFrames = 4096;
     private const int StretchBlockSamples = 2048;
     private const int StretchIntervalSamples = 512;
-    private const float StretchTonalityLimit = 8000f / SampleRate;
+    private static float StretchTonalityLimit => 8000f / SampleRate;
 
     private static readonly string[] NoteNames =
         ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -270,7 +270,7 @@ public sealed class HarmonizerProcessor : IAudioProcessor, IParameterizedProcess
             FftSize = fftSize,
             Oversampling = 2,
         };
-        voice.Configure(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+        voice.Configure(WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 2));
         voice.Mix = 1f;
         return voice;
     }

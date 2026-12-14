@@ -267,9 +267,7 @@ internal sealed partial class WebShellController
         if (_disposed || IsMidiFeedbackEcho(message))
         {
             return;
-        }
-
-        if (Volatile.Read(ref _midiTransportLearnAction) != null ||
+        }        if (Volatile.Read(ref _midiTransportLearnAction) != null ||
             TryFindMidiAction(message, out _))
         {
             // Transport bindings are global. Consume them before MIDI recording

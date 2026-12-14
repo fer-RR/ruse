@@ -57,6 +57,9 @@ public sealed class AudioFileCapture : IDisposable
 
     public string FilePath { get; }
     public WaveFormat WaveFormat => _reader.WaveFormat;
+    public uint ChannelMask => _reader.ChannelMask;
+    public bool HasChannelMask => _reader.HasChannelMask;
+    public bool IsDirectOut => _reader.HasChannelMask && _reader.ChannelMask == 0;
     public double DurationSeconds { get; }
     public float PositionSeconds => _positionSeconds;
     public bool IsRunning => _thread is { IsAlive: true } && !_ended;

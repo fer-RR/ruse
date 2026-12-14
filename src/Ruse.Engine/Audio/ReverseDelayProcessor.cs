@@ -8,10 +8,10 @@ public sealed class ReverseDelayProcessor : IAudioProcessor, IParameterizedProce
 {
     public const string Id = "reverse-delay";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxChannels = 2;
     private const int MaxSeconds = 2;
-    private const int MaxSamples = SampleRate * MaxSeconds;
+    private static int MaxSamples => SampleRate * MaxSeconds;
     private const int FadeSamples = 256;
 
     private readonly AudioParameter[] _parameters;

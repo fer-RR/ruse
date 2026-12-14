@@ -12,9 +12,9 @@ public sealed class MoogLadderProcessor : IAudioProcessor, IParameterizedProcess
 {
     public const string Id = "moog-ladder";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int OversampleFactor = 2;
-    private const int OversampleRate = SampleRate * OversampleFactor;
+    private static int OversampleRate => SampleRate * OversampleFactor;
     private const int MaxChannels = 2;
     private const int OversamplerLatencySamples = 2;
     private const double Thermal = 0.000025;

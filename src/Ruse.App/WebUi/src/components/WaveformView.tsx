@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useElementVisible } from '../hooks/useElementVisible';
 import { useI18n } from '../i18n';
+import { useNodeTelemetry } from '../telemetry';
 
 const WIDTH = 428;
 const HEIGHT = 220;
@@ -47,17 +48,18 @@ function buildGrid(): HTMLCanvasElement {
 }
 
 export default function WaveformView({
-  samples,
-  peak,
+  nodeId,
   color,
   gainDb = 12,
 }: {
-  samples?: number[];
-  peak?: number;
+  nodeId: string;
   color: string;
   gainDb?: number;
 }) {
   const { t } = useI18n();
+  const telemetry = useNodeTelemetry(nodeId);
+  const samples = telemetry?.waveform;
+  const peak = telemetry?.waveformPeak;
   const ref = useRef<HTMLCanvasElement>(null);
   const visible = useElementVisible(ref);
   const gridRef = useRef<HTMLCanvasElement | null>(null);

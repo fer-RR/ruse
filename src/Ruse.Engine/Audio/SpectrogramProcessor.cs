@@ -117,7 +117,7 @@ public sealed class SpectrogramProcessor : IAudioProcessor, IParameterizedProces
     public void SetTapId(int id)
     {
         _tapId = id;
-        if (id > 0) Taps.GetOrAdd(id, _ => new SpectrogramTap());
+        if (id > 0) Taps.GetOrAdd(id, _ => new SpectrogramTap(AudioEngineConfig.SampleRate));
     }
 
     public void Process(Span<float> samples, int frames) =>
@@ -144,7 +144,7 @@ public sealed class SpectrogramProcessor : IAudioProcessor, IParameterizedProces
     {
         if (TapId > 0)
         {
-            Taps[TapId] = new SpectrogramTap();
+            Taps[TapId] = new SpectrogramTap(AudioEngineConfig.SampleRate);
         }
     }
 

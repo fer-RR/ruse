@@ -10,9 +10,9 @@ public sealed class PlateReverbProcessor : IAudioProcessor, IParameterizedProces
 {
     public const string Id = "plate-reverb";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int LineCount = 8;
-    private const int MaxPredelaySamples = SampleRate / 5 + 2; // 200 ms
+    private static int MaxPredelaySamples => SampleRate / 5 + 2; // 200 ms
     private const float MaxSize = 1.5f;
     private const float ModulationDepth = 46f; // samples at full modulation
     private const float InputGain = 0.28f;

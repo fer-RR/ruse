@@ -135,6 +135,77 @@ public static partial class LatencySelfTest
         }
     }
 
+    public static bool TestNativePassthroughMultichannel()
+    {
+        const int channels = 6;
+        const int sampleRate = 48000;
+        const int frames = 2048;
+        var source = new SourceNode("native-5.1-test", SourceKind.Application);
+        source.SetTestNativeFormat(
+            channels,
+            sampleRate,
+            (uint)(AudioChannelRole.FrontLeft | AudioChannelRole.FrontRight |
+                   AudioChannelRole.FrontCenter | AudioChannelRole.LowFrequency |
+                   AudioChannelRole.BackLeft | AudioChannelRole.BackRight));
+        var received = new List<float>();
+        var done = new ManualResetEventSlim(false);
+        var output = OutputNode.CreateForTest((mix, length) =>
+        {
+            lock (received)
+            {
+                received.AddRange(mix.AsSpan(0, length).ToArray());
+                if (received.Count >= frames * channels)
+                {
+                    done.Set();
+                }
+            }
+        });
+        output.SetNativeSource(source);
+        float oldMaster = OutputNode.MasterGain;
+        try
+        {
+            OutputNode.MasterGain = 1f;
+            var input = new float[frames * channels];
+            for (int i = 0; i < input.Length; i++)
+            {
+                input[i] = ((i % channels) + 1) * 0.05f +
+                           ((float)Math.Sin(i * 0.013) * 0.01f);
+            }
+
+            source.WriteTestSamples(input);
+            output.Start();
+            if (!done.Wait(2000))
+            {
+                return false;
+            }
+
+            lock (received)
+            {
+                if (received.Count < input.Length)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < input.Length; i++)
+                {
+                    if (Math.Abs(received[i] - input[i]) > 1e-6f)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+        finally
+        {
+            output.Stop();
+            output.Dispose();
+            source.Dispose();
+            OutputNode.MasterGain = oldMaster;
+        }
+    }
+
     public static bool TestNativePassthrough()
     {
         const int channels = 2;

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MonitorDown } from 'lucide-react';
+import { MonitorDown } from './icons';
 import { LANGUAGES, normalizeLanguage, useI18n } from '../i18n';
 import type { SettingsModel } from '../types';
 import { THEME_OPTIONS, type ThemeId } from '../themes';

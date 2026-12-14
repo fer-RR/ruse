@@ -8,7 +8,7 @@ internal sealed partial class GraphEngine : IDisposable
 {
     private sealed partial class CompiledGraph : IDisposable
     {
-        private const int SampleRate = 48000;
+        private static int SampleRate => AudioEngineConfig.SampleRate;
         private const int Channels = 2;
         private readonly AudioGraph _audioGraph;
         private readonly Action? _invalidate;
@@ -18,6 +18,7 @@ internal sealed partial class GraphEngine : IDisposable
                 ? (int)MathF.Round(Math.Clamp(delayMs, 0f, ModifierNode.MixerMaxDelayMs) * SampleRate / 1000f)
                 : 0;
         private readonly int _blockFrames;
+        private readonly RenderTimeTracker _renderTime;
         private readonly float[] _scratchTemp;
         private readonly float[] _scratchSidechain;
         private readonly float[] _scratchDry;
@@ -184,6 +185,9 @@ internal sealed partial class GraphEngine : IDisposable
 
         public bool HasTapWorkers => TapWorkers.Count > 0;
 
+        /// <summary>Smoothed worst-case render time (diagnostics).</summary>
+        public double RenderMilliseconds => _renderTime.Milliseconds;
+
         public bool HasRunningOutputs
         {
             get
@@ -205,8 +209,10 @@ internal sealed partial class GraphEngine : IDisposable
         private int OutputTargetFrames(OutputNode output)
         {
             int floor = Math.Max(TargetBufferFrames, output.MinimumEngineTargetFrames);
+            floor = AdaptiveFloorFrames(floor, RenderMilliseconds);
             if (!AudioEngineConfig.ElasticRing)
             {
+                output.AdaptiveTargetFrames = floor;
                 return floor;
             }
 
@@ -215,9 +221,11 @@ internal sealed partial class GraphEngine : IDisposable
             target = Math.Clamp(target, floor, max);
             long now = Environment.TickCount64;
 
-            if (output.Underruns > output.ElasticUnderrunMark)
+            if (output.Underruns > output.ElasticUnderrunMark ||
+                output.ShortReadFrames > output.ElasticShortReadMark)
             {
                 output.ElasticUnderrunMark = output.Underruns;
+                output.ElasticShortReadMark = output.ShortReadFrames;
                 int previous = target;
                 target = Math.Min(max, target + _blockFrames);
                 if (target > previous)
@@ -233,6 +241,7 @@ internal sealed partial class GraphEngine : IDisposable
             }
 
             output.ElasticTargetFrames = target;
+            output.AdaptiveTargetFrames = target;
             return target;
         }
 
@@ -240,6 +249,21 @@ internal sealed partial class GraphEngine : IDisposable
         {
             get
             {
+                // A direct or ASIO callback output is the graph clock. A
+                // recorder that follows it must not ask for extra render
+                // passes: every pass writes to every output, so a recorder
+                // target would overfill the callback ring and force trims.
+                bool producerRunning = false;
+                for (int i = 0; i < Outputs.Count; i++)
+                {
+                    var output = Outputs[i];
+                    if (output.Output.IsRunning && !output.Output.FollowGraphClock)
+                    {
+                        producerRunning = true;
+                        break;
+                    }
+                }
+
                 for (int i = 0; i < Outputs.Count; i++)
                 {
                     var output = Outputs[i];
@@ -247,8 +271,17 @@ internal sealed partial class GraphEngine : IDisposable
                     // device buffer here: at startup the pump may have filled it
                     // with pre-engine silence, which would otherwise stop the
                     // renderer from ever producing real audio.
-                    if (output.Output.IsRunning &&
-                        output.Output.EngineBufferedFrames < OutputTargetFrames(output.Output))
+                    if (!output.Output.IsRunning)
+                    {
+                        continue;
+                    }
+
+                    if (producerRunning && output.Output.FollowGraphClock)
+                    {
+                        continue;
+                    }
+
+                    if (output.Output.EngineBufferedFrames < OutputTargetFrames(output.Output))
                     {
                         return true;
                     }
@@ -258,10 +291,16 @@ internal sealed partial class GraphEngine : IDisposable
             }
         }
 
-        public CompiledGraph(AudioGraph graph, Action wake, int blockFrames, Action? invalidate = null)
+        public CompiledGraph(
+            AudioGraph graph,
+            Action wake,
+            int blockFrames,
+            RenderTimeTracker renderTime,
+            Action? invalidate = null)
         {
             _audioGraph = graph;
             _blockFrames = Math.Max(1, blockFrames);
+            _renderTime = renderTime;
             _invalidate = invalidate;
             int scratchFloats = _blockFrames * Channels;
             _scratchTemp = new float[scratchFloats];
@@ -594,6 +633,7 @@ internal sealed partial class GraphEngine : IDisposable
                         output.ElasticVersion = AudioEngineConfig.Version;
                         output.ElasticTargetFrames = _blockFrames;
                         output.ElasticUnderrunMark = output.Underruns;
+                        output.ElasticShortReadMark = output.ShortReadFrames;
                         output.ElasticLastAdjust = Environment.TickCount64;
                         output.ResetElasticStats();
                     }
@@ -719,7 +759,8 @@ internal sealed partial class GraphEngine : IDisposable
 
         public void Render()
         {
-            RefreshGroupsIfNeeded();
+            long renderStart = Stopwatch.GetTimestamp();
+            ReportRenderGap(renderStart);            RefreshGroupsIfNeeded();
             _audioGraph.Timeline?.RenderBlock(_blockFrames);
             bool groupSoloSource = MixerGroupBus.AnySourceSolo;
             bool anySoloSource = false;
@@ -804,7 +845,63 @@ internal sealed partial class GraphEngine : IDisposable
                     Outputs[i].Render(anySoloOutput);
                 }
             }
+
+            _renderTime.Report(renderStart);
+
+            // A block that takes most of its own duration is what makes the
+            // output ring run dry; record the outliers so a startup stall can
+            // be traced instead of guessed.
+            double renderMs = (Stopwatch.GetTimestamp() - renderStart) * 1000.0 /
+                Stopwatch.Frequency;
+            long now = Environment.TickCount64;
+            if (renderMs > 4.0 && now - Interlocked.Read(ref _lastSlowRenderLog) >= 5000)
+            {
+                Interlocked.Exchange(ref _lastSlowRenderLog, now);
+                AudioFaultLog.ReportWarning(
+                    $"Graph render took {renderMs:0.0} ms for a {_blockFrames * 1000.0 / SampleRate:0.0} ms block.");
+            }
         }
+
+        private long _lastSlowRenderLog;
+
+        /// <summary>
+        /// The output ring can only starve if the renderer stops for longer
+        /// than the cushion. Log those gaps together with the managed pause
+        /// time so a startup stall can be attributed instead of guessed.
+        /// </summary>
+        private void ReportRenderGap(long now)
+        {
+            TimeSpan pause = GC.GetTotalPauseDuration();
+            double pauseMs = (pause - _lastGcPause).TotalMilliseconds;
+            _lastGcPause = pause;
+
+            long previous = Interlocked.Exchange(ref _lastRenderTicks, now);
+            if (previous == 0 || !HasRunningOutputs)
+            {
+                return;
+            }
+
+            double gapMs = (now - previous) * 1000.0 / Stopwatch.Frequency;
+            if (gapMs <= 6.0)
+            {
+                return;
+            }
+
+            long stamp = Environment.TickCount64;
+            if (stamp - Interlocked.Read(ref _lastGapLog) < 5000)
+            {
+                return;
+            }
+
+            Interlocked.Exchange(ref _lastGapLog, stamp);
+            AudioFaultLog.ReportWarning(
+                $"Graph renderer paused {gapMs:0.0} ms (managed pause {pauseMs:0.0} ms, " +
+                $"GC {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}).");
+        }
+
+        private long _lastRenderTicks;
+        private long _lastGapLog;
+        private TimeSpan _lastGcPause;
 
         public void Dispose()
         {

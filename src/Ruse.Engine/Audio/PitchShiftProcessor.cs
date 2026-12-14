@@ -99,7 +99,7 @@ public sealed class PitchShiftProcessor : IAudioProcessor, IParameterizedProcess
             FftSize = fftSize,
             Oversampling = oversampling,
         };
-        effect.Configure(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+        effect.Configure(WaveFormat.CreateIeeeFloatWaveFormat(AudioEngineConfig.SampleRate, 2));
         return effect;
     }
 

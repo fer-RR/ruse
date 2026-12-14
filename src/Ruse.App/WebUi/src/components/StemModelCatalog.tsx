@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, FolderOpen, Trash2 } from 'lucide-react';
+import { Check, FolderOpen, Trash2 } from './icons';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
 import { formatModelSize } from '../modelSize';

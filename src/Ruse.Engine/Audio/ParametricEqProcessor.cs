@@ -49,7 +49,7 @@ public sealed class ParametricEqProcessor : IAudioProcessor, IParameterizedProce
         }
 
         _equalizer = new Equalizer(_bands);
-        _equalizer.Configure(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+        _equalizer.Configure(WaveFormat.CreateIeeeFloatWaveFormat(AudioEngineConfig.SampleRate, 2));
         _equalizer.Update();
 
         var parameters = new List<AudioParameter>();

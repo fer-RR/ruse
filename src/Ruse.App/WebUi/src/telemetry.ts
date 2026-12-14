@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { DiagnosticInfo, NodeTelemetry, TelemetrySnapshot } from './types';
 
 const emptyTelemetry: TelemetrySnapshot = {
@@ -7,7 +7,13 @@ const emptyTelemetry: TelemetrySnapshot = {
 };
 
 let snapshot = emptyTelemetry;
-let uiSnapshot = { running: false, micMuted: false, masterMuted: false, masterGain: 1 };
+let uiSnapshot = {
+  running: false,
+  clipping: false,
+  micMuted: false,
+  masterMuted: false,
+  masterGain: 1,
+};
 let recordingSnapshot = { count: 0, seconds: 0 };
 const globalListeners = new Set<() => void>();
 const uiListeners = new Set<() => void>();
@@ -143,6 +149,11 @@ function sameDiagnostics(a?: DiagnosticInfo | null, b?: DiagnosticInfo | null): 
     a.outputBufferedMs === b.outputBufferedMs &&
     a.endpointLatencyMs === b.endpointLatencyMs &&
     a.engineQueueMs === b.engineQueueMs &&
+    a.graphRenderMs === b.graphRenderMs &&
+    a.adaptiveTargetMs === b.adaptiveTargetMs &&
+    a.directTrimEvents === b.directTrimEvents &&
+    a.directTrimmedFrames === b.directTrimmedFrames &&
+    a.outputMode === b.outputMode &&
     a.asioBufferFrames === b.asioBufferFrames &&
     a.asioBufferMs === b.asioBufferMs &&
     a.chainLatencyMs === b.chainLatencyMs &&
@@ -181,6 +192,39 @@ function sameArray(a?: number[], b?: number[]): boolean {
   if (!a || !b || a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) {
     if (a[index] !== b[index]) return false;
+  }
+  return true;
+}
+
+// Fields rendered by dedicated meter, visualizer, note and speech components.
+// Node chrome does not need these, so a body-only tick must not re-render the
+// whole node.
+const NODE_BODY_FIELDS = new Set<string>([
+  'level', 'levelLeft', 'levelRight', 'meterDbLeft', 'meterDbRight',
+  'spectrum', 'spectrumPeakHz',
+  'spectrogram', 'spectrogramPeakHz', 'spectrogramBands', 'spectrogramColumns',
+  'spectrogramNewColumns', 'spectrogramTotalColumns', 'spectrogramFull',
+  'spectrogramWindowSeconds',
+  'waveform', 'waveformPeak',
+  'db', 'peakDb', 'dbLeft', 'dbRight', 'peakDbLeft', 'peakDbRight',
+  'loudnessIntegrated', 'loudnessShortTerm', 'loudnessRange', 'loudnessTruePeak',
+  'noteName', 'noteMidi', 'noteCents', 'noteHz', 'noteConfidence', 'noteActive',
+  'transcriptionStatus', 'transcript', 'partialTranscript',
+  'translatedTranscript', 'translatedPartial', 'detectedLanguage',
+  'transcriptionError', 'transcriptionHasAudio', 'transcriptionElapsed',
+  'transcriptionLevel',
+]);
+
+function sameNodeChrome(a?: NodeTelemetry, b?: NodeTelemetry): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const left = a as unknown as Record<string, unknown>;
+  const right = b as unknown as Record<string, unknown>;
+  for (const key of Object.keys(left)) {
+    if (!NODE_BODY_FIELDS.has(key) && left[key] !== right[key]) return false;
+  }
+  for (const key of Object.keys(right)) {
+    if (!NODE_BODY_FIELDS.has(key) && !(key in left)) return false;
   }
   return true;
 }
@@ -235,11 +279,13 @@ export function publishTelemetry(next: TelemetrySnapshot): void {
 
   const nextUi = {
     running: current.running,
+    clipping: current.clipping,
     micMuted: current.micMuted,
     masterMuted: current.masterMuted,
     masterGain: current.masterGain,
   };
   if (nextUi.running !== uiSnapshot.running ||
+      nextUi.clipping !== uiSnapshot.clipping ||
       nextUi.micMuted !== uiSnapshot.micMuted ||
       nextUi.masterMuted !== uiSnapshot.masterMuted ||
       nextUi.masterGain !== uiSnapshot.masterGain) {
@@ -356,7 +402,8 @@ export function getNodeTelemetry(id: string): NodeTelemetry | undefined {
   return snapshot.meters[id];
 }
 
-export function useNodeTelemetry(id: string): NodeTelemetry | undefined {
+export function useNodeTelemetry(id: string, includeMeters = true): NodeTelemetry | undefined {
+  const cached = useRef<{ source?: NodeTelemetry; value?: NodeTelemetry }>({});
   const subscribe = useCallback((listener: () => void) => {
     let listeners = nodeListeners.get(id);
     if (!listeners) {
@@ -369,7 +416,22 @@ export function useNodeTelemetry(id: string): NodeTelemetry | undefined {
       if (listeners?.size === 0) nodeListeners.delete(id);
     };
   }, [id]);
-  const getSnapshot = useCallback(() => snapshot.meters[id], [id]);
+  const getSnapshot = useCallback(() => {
+    const meter = snapshot.meters[id];
+    if (includeMeters || meter === undefined) {
+      cached.current.source = meter;
+      cached.current.value = meter;
+      return meter;
+    }
+
+    const previous = cached.current;
+    if (previous.source === meter) return previous.value;
+    if (previous.value === undefined || !sameNodeChrome(previous.value, meter)) {
+      previous.value = meter;
+    }
+    previous.source = meter;
+    return previous.value;
+  }, [id, includeMeters]);
   return useSyncExternalStore(subscribe, getSnapshot, () => undefined);
 }
 

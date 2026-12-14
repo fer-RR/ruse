@@ -36,6 +36,24 @@ describe('AudioLatencySummary', () => {
     expect(html).not.toContain('2 ms');
   });
 
+  it('shows direct master output even outside the 2.5 ms profile', () => {
+    const html = renderToStaticMarkup(
+      <AudioLatencySummary
+        settings={{
+          ...demoSettings,
+          audioAutoMode: false,
+          lowLatencyMode: false,
+          directMasterOutput: true,
+          audioBlockSizeMs: 5,
+          outputBufferMode: 'balanced',
+        }}
+      />
+    );
+
+    expect(html).toContain('Bypassed (direct callback)');
+    expect(html).not.toContain('Balanced (2 device periods)');
+  });
+
   it('shows the direct low-latency profile when Auto is off', () => {
     const html = renderToStaticMarkup(
       <AudioLatencySummary settings={{ ...demoSettings, audioAutoMode: false, lowLatencyMode: true }} />

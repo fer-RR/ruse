@@ -1,12 +1,14 @@
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
-import type { NodeModel, NodeTelemetry } from '../types';
+import { useNodeTelemetry } from '../telemetry';
+import type { NodeModel } from '../types';
 import NumberField from './NumberField';
 
 const MAX_INPUT_DELAY_MS = 500;
 
-export default function MixerControls({ node, telemetry }: { node: NodeModel; telemetry?: NodeTelemetry }) {
+export default function MixerControls({ node }: { node: NodeModel }) {
   const { t } = useI18n();
+  const telemetry = useNodeTelemetry(node.id);
   const inputs = node.mixerInputs ?? [];
   const width = node.mixerWidth ?? 1;
   const crossfade = node.mixerCrossfade ?? 0;

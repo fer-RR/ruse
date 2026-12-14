@@ -36,8 +36,8 @@ public sealed class ExciterProcessor : IAudioProcessor, IParameterizedProcessor
     {
         for (int channel = 0; channel < MaxChannels; channel++)
         {
-            _oversamplers[channel] = new Oversampler(OversampleFactor, 48000);
-            _dryOversamplers[channel] = new Oversampler(OversampleFactor, 48000);
+            _oversamplers[channel] = new Oversampler(OversampleFactor, AudioEngineConfig.SampleRate);
+            _dryOversamplers[channel] = new Oversampler(OversampleFactor, AudioEngineConfig.SampleRate);
         }
 
         _highPass = new BiquadProcessor(

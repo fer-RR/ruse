@@ -4,7 +4,7 @@ namespace Ruse.App.Audio;
 
 internal sealed class GraphTapWorker : IDisposable
 {
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int Channels = 2;
     private const int BlockFrames = 240;
     private const int BlockFloats = BlockFrames * Channels;

@@ -39,11 +39,22 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     private double _tempo = 120.0;
     private bool _transportPlaying;
     private int _transportReset;
-    private const int AudioSlotCount = 4;
+    private const int AudioSlotCount = 16;
+    /// <summary>
+    /// Blocks of handoff depth ahead of the worker. The isolated host crosses a
+    /// process boundary per block, so give it this many block periods of slack;
+    /// the delay is inaudible for instruments.
+    /// </summary>
+    private const int ReadyQueueDepth = 6;
     private readonly AudioSlot[] _audioSlots = CreateAudioSlots();
     private int _freeAudioSlots = (1 << AudioSlotCount) - 1;
     private AudioSlot? _audioPending;
-    private AudioSlot? _audioReady;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<AudioSlot> _audioReady = new();
+    private int _audioPrimed;
+    private readonly AutoResetEvent _audioWake = new(false);
+    private long _lastWakeDelayTicks;
+    private long _missedBlocks;
+    private long _lastMissLogTicks;
     private long _audioEpoch;
     private Thread? _audioThread;
     private volatile bool _audioStop;
@@ -82,11 +93,20 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         _initialState = stateBase64;
         _lastState = stateBase64;
         _pendingParameters = pendingParameters;
+        Interlocked.Increment(ref _activeCount);
         if (start)
         {
             Start();
         }
     }
+
+    private static int _activeCount;
+
+    /// <summary>
+    /// Number of live isolated VST3 processors. Each one pays a process hop per
+    /// block, so the graph keeps its larger configured block while any exists.
+    /// </summary>
+    public static int ActiveCount => Volatile.Read(ref _activeCount);
 
     public event Action? Changed;
 
@@ -116,9 +136,11 @@ public sealed class IsolatedVst3Processor : IVst3Processor
 
     public bool HasEditor => _info?.HasEditor == true;
     public bool IsEditorOpen => _info?.IsEditorOpen == true;
-    public int LatencySamples => IsReady
-        ? (_info?.LatencySamples ?? 0) + (_offlineMode ? 0 : AudioEngineConfig.BlockFrames)
-        : 0;
+    // The host handoff depth is an implementation detail: reporting it as
+    // plugin latency would make the mixer delay every other route to match a
+    // generator that has nothing to align with. Only the plugin's own latency
+    // belongs in the graph's alignment.
+    public int LatencySamples => IsReady ? (_info?.LatencySamples ?? 0) : 0;
 
     /// <summary>Renders synchronously for offline bounce/freeze instead of the slot handoff.</summary>
     public bool OfflineMode
@@ -232,6 +254,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             string handshakeToken = Guid.NewGuid().ToString("N");
             startInfo.ArgumentList.Add(handshakeToken);
             startInfo.ArgumentList.Add(_allowInstrument ? "1" : "0");
+            startInfo.ArgumentList.Add(
+                AudioEngineConfig.SampleRate.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
             _process = System.Diagnostics.Process.Start(startInfo);
             if (_process == null)
@@ -392,7 +416,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
 
     private void ApplyPendingParameters()
     {
-        var pending = _restartParameters ?? _pendingParameters;
+        var pending = _restartParameters ??
+            (_initialState is { Length: > 0 } ? null : _pendingParameters);
         if (pending == null)
         {
             return;
@@ -400,6 +425,14 @@ public sealed class IsolatedVst3Processor : IVst3Processor
 
         foreach (var (name, value) in pending)
         {
+            // MIDI-learn slots describe controller mappings, not sound. Some
+            // plugins (OB-Xd) end up silent when a captured map of zeroed
+            // slots is replayed after the state has already restored them.
+            if (name.StartsWith("MIDI CC ", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             SendControl(new Vst3HostRequest { Command = "set", Name = name, Value = value });
         }
     }
@@ -559,7 +592,23 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         // worker can never make this block's output appear early.
         samples[..validSamples].CopyTo(_audioInput);
 
-        AudioSlot? ready = Interlocked.Exchange(ref _audioReady, null);
+        PrimeReadyQueue(frames);
+
+        AudioSlot? ready = null;
+        if (!_audioReady.TryDequeue(out ready))
+        {
+            // A renderer catch-up burst can produce blocks faster than the
+            // worker crosses the process hop. Wait briefly for the result
+            // instead of punching a hole in the output.
+            var spin = new SpinWait();
+            long deadline = Stopwatch.GetTimestamp() + (Stopwatch.Frequency / 1000);
+            while (!_audioReady.TryDequeue(out ready) &&
+                   Stopwatch.GetTimestamp() < deadline)
+            {
+                spin.SpinOnce();
+            }
+        }
+
         if (ready != null)
         {
             if (ready.Epoch == epoch)
@@ -580,10 +629,21 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         }
         else
         {
-            // The handoff is a fixed one-block delay. If the worker missed
-            // this block, emit silence instead of the unprocessed dry signal
-            // so the plugin's reported latency stays true.
+            // The worker is more than the handoff depth behind; emit silence
+            // instead of the unprocessed dry signal so the plugin's reported
+            // latency stays true.
             samples[..validSamples].Clear();
+            long missed = Interlocked.Increment(ref _missedBlocks);
+            long now = Environment.TickCount64;
+            if (now - Interlocked.Read(ref _lastMissLogTicks) >= 5000)
+            {
+                Interlocked.Exchange(ref _lastMissLogTicks, now);
+                AppLog.Warning(
+                    $"Isolated VST3 '{PluginName}' worker missed {missed} block(s); " +
+                    $"the plugin is not keeping up with {AudioEngineConfig.BlockFrames} frame blocks " +
+                    $"(host round trip {_sharedAudio?.LastRoundTripMs ?? 0:0.0} ms, " +
+                    $"wake delay {Volatile.Read(ref _lastWakeDelayTicks) * 1000.0 / Stopwatch.Frequency:0.0} ms).");
+            }
         }
 
         AudioSlot? pending = RentAudioSlot();
@@ -595,6 +655,7 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         _audioInput.AsSpan(0, validSamples).CopyTo(pending.Samples);
         pending.Frames = frames;
         pending.Epoch = epoch;
+        pending.QueuedTicks = Stopwatch.GetTimestamp();
 
         AudioSlot? dropped = Interlocked.Exchange(ref _audioPending, pending);
         if (dropped != null)
@@ -602,21 +663,57 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             ReturnAudioSlot(dropped);
         }
 
+        _audioWake.Set();
+    }
+
+    /// <summary>
+    /// Seeds the handoff with two silent blocks on the first call so the
+    /// consumer always runs two blocks behind the worker.
+    /// </summary>
+    private void PrimeReadyQueue(int frames)
+    {
+        if (Interlocked.Exchange(ref _audioPrimed, 1) != 0)
+        {
+            return;
+        }
+
+        int samples = frames * Channels;
+        for (int i = 0; i < ReadyQueueDepth; i++)
+        {
+            AudioSlot? slot = RentAudioSlot();
+            if (slot == null)
+            {
+                return;
+            }
+
+            Array.Clear(slot.Samples, 0, samples);
+            slot.Frames = 0;
+            slot.Epoch = Volatile.Read(ref _audioEpoch);
+            _audioReady.Enqueue(slot);
+        }
     }
 
     private void AudioWorkerLoop()
     {
+        using var mmcss = MmcssScope.Enter();
         while (!_audioStop)
         {
             AudioSlot? pending = Interlocked.Exchange(ref _audioPending, null);
             if (pending == null)
             {
-                Thread.Sleep(1);
+                _audioWake.WaitOne(2);
                 continue;
             }
 
             int frames = pending.Frames;
             long epoch = pending.Epoch;
+            if (pending.QueuedTicks != 0)
+            {
+                Volatile.Write(
+                    ref _lastWakeDelayTicks,
+                    Stopwatch.GetTimestamp() - pending.QueuedTicks);
+            }
+
             pending.MidiCount = _midi.Read(pending.Midi);
             bool processed = HostProcess(
                 pending.Samples, frames, pending.Midi.AsSpan(0, pending.MidiCount));
@@ -625,11 +722,7 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             {
                 pending.Frames = frames;
                 pending.Epoch = epoch;
-                AudioSlot? dropped = Interlocked.Exchange(ref _audioReady, pending);
-                if (dropped != null)
-                {
-                    ReturnAudioSlot(dropped);
-                }
+                _audioReady.Enqueue(pending);
             }
             else
             {
@@ -682,6 +775,7 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         public int Frames;
         public int MidiCount;
         public long Epoch;
+        public long QueuedTicks;
     }
 
     private bool HostProcess(
@@ -1047,11 +1141,12 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             ReturnAudioSlot(pending);
         }
 
-        AudioSlot? ready = Interlocked.Exchange(ref _audioReady, null);
-        if (ready != null)
+        while (_audioReady.TryDequeue(out AudioSlot? ready))
         {
             ReturnAudioSlot(ready);
         }
+
+        Volatile.Write(ref _audioPrimed, 0);
     }
 
     private void ResetHost()
@@ -1241,8 +1336,10 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         }
 
         _disposed = true;
+        Interlocked.Decrement(ref _activeCount);
         StopEditorPolling();
         _audioStop = true;
+        _audioWake.Set();
         _watchdog?.Join(100);
 
         // Never write a stop command into a host that is already stuck; the
@@ -1335,6 +1432,7 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         _controlPipe = null;
         _sharedAudio?.Dispose();
         _sharedAudio = null;
+        _audioWake.Dispose();
 
         try
         {

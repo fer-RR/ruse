@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Check, Clipboard, Download, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, Clipboard, Download, RotateCcw, Trash2 } from './icons';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
 import { languageLabel } from '../languages';
+import { useNodeTelemetry } from '../telemetry';
 import { useAutoScroll } from '../useAutoScroll';
 
 function formatDuration(seconds: number): string {
@@ -21,20 +22,17 @@ function stateClass(status: string | undefined, error: string | undefined, hasAu
   return 'idle';
 }
 
-export default function TranscriptionView({
-  id, status, transcript, partial, error, level, hasAudio, elapsed, detected,
-}: {
-  id: string;
-  status?: string;
-  transcript?: string;
-  partial?: string;
-  error?: string;
-  level?: number;
-  hasAudio?: boolean;
-  elapsed?: number;
-  detected?: string;
-}) {
+export default function TranscriptionView({ id }: { id: string }) {
   const { t } = useI18n();
+  const telemetry = useNodeTelemetry(id);
+  const status = telemetry?.transcriptionStatus;
+  const transcript = telemetry?.transcript;
+  const partial = telemetry?.partialTranscript;
+  const error = telemetry?.transcriptionError;
+  const level = telemetry?.transcriptionLevel;
+  const hasAudio = telemetry?.transcriptionHasAudio;
+  const elapsed = telemetry?.transcriptionElapsed;
+  const detected = telemetry?.detectedLanguage;
   const [copied, setCopied] = useState(false);
   const text = useMemo(() => [transcript, partial].filter(Boolean).join(' ').trim(), [transcript, partial]);
   const textScroll = useAutoScroll(text);

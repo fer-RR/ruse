@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
+import { useNodeTelemetry } from '../telemetry';
 import { useElementVisible } from '../hooks/useElementVisible';
 
 const WIDTH = 428;
@@ -61,21 +62,22 @@ function buildStatic(floor: number, ceiling: number): HTMLCanvasElement {
 }
 
 export default function SpectrumView({
-  bands,
-  peakHz,
+  nodeId,
   color,
   floor = -100,
   ceiling = -30,
   bars = false,
 }: {
-  bands?: number[];
-  peakHz?: number;
+  nodeId: string;
   color: string;
   floor?: number;
   ceiling?: number;
   bars?: boolean;
 }) {
   const { t } = useI18n();
+  const telemetry = useNodeTelemetry(nodeId);
+  const bands = telemetry?.spectrum;
+  const peakHz = telemetry?.spectrumPeakHz;
   const ref = useRef<HTMLCanvasElement>(null);
   const targetsRef = useRef<number[]>([]);
   const displayRef = useRef<number[]>([]);
@@ -84,6 +86,8 @@ export default function SpectrumView({
   const staticRef = useRef<HTMLCanvasElement | null>(null);
   const staticKeyRef = useRef('');
   const gradientRef = useRef<{ key: string; gradient: CanvasGradient } | null>(null);
+  const wakeRef = useRef<(() => void) | null>(null);
+  const dirtyRef = useRef(true);
   const visible = useElementVisible(ref);
 
   useEffect(() => {
@@ -94,6 +98,8 @@ export default function SpectrumView({
       displayRef.current = target.slice();
       peaksRef.current = target.slice();
     }
+    dirtyRef.current = true;
+    wakeRef.current?.();
   }, [bands, floor]);
 
   useEffect(() => {
@@ -103,42 +109,72 @@ export default function SpectrumView({
     configRef.current.t = t;
     configRef.current.bars = bars;
     gradientRef.current = null;
+    dirtyRef.current = true;
+    wakeRef.current?.();
   }, [color, floor, ceiling, t, bars]);
 
   useEffect(() => {
     if (!visible) return;
     let frame: number | null = null;
     let last = 0;
-    const draw = (time: number) => {
-      if (document.hidden) {
-        frame = null;
+    let disposed = false;
+
+    function schedule() {
+      if (disposed || frame != null || document.hidden) return;
+      frame = requestAnimationFrame(draw);
+    }
+
+    function draw(time: number) {
+      frame = null;
+      if (disposed || document.hidden) return;
+
+      if (time - last < 33) {
+        schedule();
         return;
       }
 
-      if (time - last >= 33) {
-        last = time;
-        const canvas = ref.current;
-        const context = canvas?.getContext('2d');
-        if (context) {
-          const config = configRef.current;
-          const target = targetsRef.current;
-          const display = displayRef.current;
-          const peaks = peaksRef.current;
-          if (display.length !== target.length) {
-            display.length = 0;
-            display.push(...target);
-            peaks.length = 0;
-            peaks.push(...target);
+      last = time;
+      let settled = true;
+      const canvas = ref.current;
+      const context = canvas?.getContext('2d');
+      if (context) {
+        const config = configRef.current;
+        const target = targetsRef.current;
+        const display = displayRef.current;
+        const peaks = peaksRef.current;
+        let changed = dirtyRef.current;
+        if (display.length !== target.length) {
+          display.length = 0;
+          display.push(...target);
+          peaks.length = 0;
+          peaks.push(...target);
+          changed = true;
+        }
+
+        for (let index = 0; index < display.length; index++) {
+          const difference = target[index] - display[index];
+          if (Math.abs(difference) < 0.04) {
+            if (display[index] !== target[index]) {
+              display[index] = target[index];
+              changed = true;
+              settled = false;
+            }
+          } else {
+            display[index] += difference * 0.24;
+            changed = true;
+            settled = false;
           }
 
-          for (let index = 0; index < display.length; index++) {
-            const difference = target[index] - display[index];
-            display[index] = Math.abs(difference) < 0.04
-              ? target[index]
-              : display[index] + difference * 0.24;
-            peaks[index] = Math.max(display[index], peaks[index] - 0.45);
+          const nextPeak = Math.max(display[index], peaks[index] - 0.45);
+          if (nextPeak !== peaks[index]) {
+            peaks[index] = nextPeak;
+            changed = true;
+            settled = false;
           }
+        }
 
+        if (changed) {
+          dirtyRef.current = false;
           const staticKey = `${config.floor}:${config.ceiling}`;
           if (!staticRef.current || staticKeyRef.current !== staticKey) {
             staticRef.current = buildStatic(config.floor, config.ceiling);
@@ -231,12 +267,12 @@ export default function SpectrumView({
         }
       }
 
-      frame = requestAnimationFrame(draw);
-    };
+      // Nothing left to animate: stop the frame loop entirely and let the
+      // next telemetry update wake it through wakeRef.
+      if (!settled) schedule();
+    }
 
-    const start = () => {
-      if (frame == null) frame = requestAnimationFrame(draw);
-    };
+    wakeRef.current = schedule;
     const stop = () => {
       if (frame != null) {
         cancelAnimationFrame(frame);
@@ -245,12 +281,14 @@ export default function SpectrumView({
     };
     const onVisibility = () => {
       if (document.hidden) stop();
-      else start();
+      else schedule();
     };
 
-    start();
+    schedule();
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      disposed = true;
+      wakeRef.current = null;
       stop();
       document.removeEventListener('visibilitychange', onVisibility);
     };

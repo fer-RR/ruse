@@ -9,7 +9,7 @@ public sealed class FrequencyShifterProcessor : IAudioProcessor, IParameterizedP
 {
     public const string Id = "frequency-shifter";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxChannels = 2;
     private const int Sections = 12;
 

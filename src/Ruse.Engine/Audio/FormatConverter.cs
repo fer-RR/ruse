@@ -2,6 +2,19 @@ using System.Runtime.InteropServices;
 
 namespace Ruse.App.Audio;
 
+/// <summary>Windowed-sinc kernel quality for <see cref="FormatConverter"/>.</summary>
+public enum FormatConverterQuality
+{
+    /// <summary>Transparent for high-rate downsampling, balanced otherwise.</summary>
+    Auto,
+
+    /// <summary>The original 63-tap/1024-phase kernel.</summary>
+    Balanced,
+
+    /// <summary>A longer kernel for high-rate downsampling.</summary>
+    Transparent,
+}
+
 /// <summary>
 /// Converts arbitrary interleaved float PCM (any channel count, any sample rate)
 /// into the mixer's canonical format: 48 kHz stereo interleaved float.
@@ -18,24 +31,48 @@ namespace Ruse.App.Audio;
 /// </summary>
 public sealed class FormatConverter
 {
-    public const int TargetSampleRate = 48000;
+    public static int TargetSampleRate => AudioEngineConfig.SampleRate;
     public const int TargetChannels = 2;
 
-    private const int Taps = 63;
-    private const int Phases = 1024;
+    public const int BalancedTaps = 63;
+    public const int TransparentTaps = 127;
+    private const int BalancedPhases = 1024;
+    private const int TransparentPhases = 2048;
     private const int MaxInputFrames = 8192;
-    private const int Center = Taps / 2;
     private static readonly object CoefficientCacheGate = new();
-    private static readonly Dictionary<double, float[]> CoefficientCache = new();
+    private static readonly Dictionary<(double Cutoff, int Taps, int Phases), float[]> CoefficientCache = new();
     private const float Surround = 0.70710678f;
 
     private readonly int _srcChannels;
     private readonly int _sourceRate;
     private readonly double _nominalRatio;
     private readonly double _resampleCutoff;
+    private readonly int _taps;
+    private readonly int _phases;
+    private readonly int _center;
     private double _ratio;      // srcRate / targetRate, corrected for clock drift
+    private readonly bool _rateConversion;
+    private bool _driftActive;
     private bool _needsResample;
     private float[] _coefficients = Array.Empty<float>();
+    private readonly ModeCrossfade _modeCrossfade = new();
+    private readonly float[] _preRoll;
+    private int _preRollWrite;
+    private int _preRollCount;
+    private float _lastOutputLeft;
+    private float _lastOutputRight;
+
+    private readonly AudioChannelLayout _layout;
+    private readonly SourceChannelMode _mixMode;
+    private readonly int _pairStart;
+    private readonly int _monoIndex;
+    private float[] _leftMatrix = Array.Empty<float>();
+    private float[] _rightMatrix = Array.Empty<float>();
+    private int _lfeIndex = -1;
+    private float _lfeGain;
+    private float _lfeAlpha;
+    private float _lfeLowPass1;
+    private float _lfeLowPass2;
 
     // Streaming resampler history. Only used when rates differ.
     private float[] _history = Array.Empty<float>();
@@ -49,22 +86,156 @@ public sealed class FormatConverter
     public bool IsResampling => _needsResample;
 
     /// <summary>Approximate kernel group delay in milliseconds.</summary>
-    public double LatencyMilliseconds => _needsResample ? Center * 1000.0 / Math.Max(1, _sourceRate) : 0;
+    public double LatencyMilliseconds => _needsResample ? _center * 1000.0 / Math.Max(1, _sourceRate) : 0;
 
-    public FormatConverter(int sourceChannels, int sourceSampleRate, int targetSampleRate = TargetSampleRate)
+    public FormatConverter(
+        int sourceChannels,
+        int sourceSampleRate,
+        int targetSampleRate = 0,
+        FormatConverterQuality quality = FormatConverterQuality.Auto,
+        AudioChannelLayout? layout = null,
+        SourceChannelMode channelMode = SourceChannelMode.Auto,
+        int pair = 0,
+        int monoChannel = 0,
+        bool includeLfe = false)
     {
         _srcChannels = Math.Max(1, sourceChannels);
         _sourceRate = Math.Max(1, sourceSampleRate);
         TargetRate = targetSampleRate > 0 ? targetSampleRate : TargetSampleRate;
         _nominalRatio = (double)_sourceRate / TargetRate;
         _ratio = _nominalRatio;
-        _needsResample = _sourceRate != TargetRate;
+        _rateConversion = _sourceRate != TargetRate;
+        _needsResample = _rateConversion;
         _resampleCutoff = Math.Min(1.0, (double)TargetRate / _sourceRate) * 0.97;
+        (_taps, _phases) = ResolveKernel(quality, _sourceRate, TargetRate);
+        _center = _taps / 2;
+        _preRoll = new float[_center * TargetChannels];
+
+        _layout = layout ?? AudioChannelLayout.Resolve(_srcChannels);
+        _mixMode = ResolveChannelMode(channelMode);
+        _pairStart = Math.Clamp(pair, 0, Math.Max(0, (_srcChannels - 1) / 2)) * 2;
+        _monoIndex = Math.Clamp(monoChannel, 0, _srcChannels - 1);
+        if (_mixMode == SourceChannelMode.SurroundDownmix)
+        {
+            BuildDownmix(includeLfe);
+        }
 
         if (_needsResample)
         {
             InitializeResampler();
         }
+    }
+
+    private SourceChannelMode ResolveChannelMode(SourceChannelMode requested)
+    {
+        if (requested != SourceChannelMode.Auto)
+        {
+            return requested;
+        }
+
+        if (_srcChannels <= 2 || _layout.IsDiscrete || !_layout.HasSurroundRoles)
+        {
+            return SourceChannelMode.StereoPair;
+        }
+
+        return SourceChannelMode.SurroundDownmix;
+    }
+
+    private void BuildDownmix(bool includeLfe)
+    {
+        _leftMatrix = new float[_srcChannels];
+        _rightMatrix = new float[_srcChannels];
+        bool hasBack = _layout.IndexOf(AudioChannelRole.BackLeft) >= 0 ||
+            _layout.IndexOf(AudioChannelRole.BackRight) >= 0;
+        bool hasSide = _layout.IndexOf(AudioChannelRole.SideLeft) >= 0 ||
+            _layout.IndexOf(AudioChannelRole.SideRight) >= 0;
+        float surround = hasBack && hasSide ? 0.5f : Surround;
+        float height = 0.5f;
+        for (int i = 0; i < _layout.Roles.Count && i < _srcChannels; i++)
+        {
+            switch (_layout.Roles[i])
+            {
+                case AudioChannelRole.FrontLeft:
+                    _leftMatrix[i] += 1.0f;
+                    break;
+                case AudioChannelRole.FrontRight:
+                    _rightMatrix[i] += 1.0f;
+                    break;
+                case AudioChannelRole.FrontCenter:
+                    _leftMatrix[i] += Surround;
+                    _rightMatrix[i] += Surround;
+                    break;
+                case AudioChannelRole.LowFrequency:
+                    if (includeLfe)
+                    {
+                        _lfeIndex = i;
+                        _lfeGain = 0.31622776f; // -10 dB
+                        _lfeAlpha = 1f - MathF.Exp(-2f * MathF.PI * 120f / _sourceRate);
+                    }
+
+                    break;
+                case AudioChannelRole.BackLeft:
+                case AudioChannelRole.SideLeft:
+                    _leftMatrix[i] += surround;
+                    break;
+                case AudioChannelRole.BackRight:
+                case AudioChannelRole.SideRight:
+                    _rightMatrix[i] += surround;
+                    break;
+                case AudioChannelRole.BackCenter:
+                    _leftMatrix[i] += 0.5f;
+                    _rightMatrix[i] += 0.5f;
+                    break;
+                case AudioChannelRole.FrontLeftOfCenter:
+                    _leftMatrix[i] += Surround;
+                    break;
+                case AudioChannelRole.FrontRightOfCenter:
+                    _rightMatrix[i] += Surround;
+                    break;
+                case AudioChannelRole.TopCenter:
+                case AudioChannelRole.TopFrontCenter:
+                case AudioChannelRole.TopBackCenter:
+                    _leftMatrix[i] += 0.35355338f;
+                    _rightMatrix[i] += 0.35355338f;
+                    break;
+                case AudioChannelRole.TopFrontLeft:
+                case AudioChannelRole.TopBackLeft:
+                    _leftMatrix[i] += height;
+                    break;
+                case AudioChannelRole.TopFrontRight:
+                case AudioChannelRole.TopBackRight:
+                    _rightMatrix[i] += height;
+                    break;
+            }
+        }
+
+        if (_leftMatrix.All(value => value == 0f) &&
+            _rightMatrix.All(value => value == 0f))
+        {
+            // A mask with no usable roles: keep the first two channels audible.
+            _leftMatrix[0] = 1f;
+            _rightMatrix[Math.Min(1, _srcChannels - 1)] = 1f;
+        }
+    }
+
+    /// <summary>Active kernel tap count (diagnostics).</summary>
+    public int KernelTaps => _taps;
+
+    /// <summary>Active kernel phase count (diagnostics).</summary>
+    public int KernelPhases => _phases;
+
+    private static (int Taps, int Phases) ResolveKernel(
+        FormatConverterQuality quality, int sourceRate, int targetRate)
+    {
+        bool transparent = quality switch
+        {
+            FormatConverterQuality.Transparent => true,
+            FormatConverterQuality.Balanced => false,
+            _ => sourceRate >= targetRate * 3 / 2,
+        };
+        return transparent
+            ? (TransparentTaps, TransparentPhases)
+            : (BalancedTaps, BalancedPhases);
     }
 
     /// <summary>
@@ -80,19 +251,59 @@ public sealed class FormatConverter
         }
 
         ppm = Math.Clamp(ppm, -1000.0, 1000.0);
-        if (Math.Abs(ppm) < 5.0 && !_needsResample)
+        if (_rateConversion)
         {
-            _ratio = _nominalRatio;
+            // The converter already resamples because the rates differ; only
+            // the ratio changes, so no mode crossfade is needed.
+            _ratio = _nominalRatio * (1.0 + (ppm / 1_000_000.0));
             return;
         }
 
-        if (!_needsResample)
+        double magnitude = Math.Abs(ppm);
+        if (!_driftActive)
         {
-            _needsResample = true;
-            InitializeResampler();
+            if (magnitude < 5.0)
+            {
+                _ratio = _nominalRatio;
+                return;
+            }
+
+            // Hysteresis: engage after the estimator has locked; leave it on
+            // until the estimate is clearly back near zero.
+            ActivateDrift(crossfade: true);
+        }
+        else if (magnitude < 2.0)
+        {
+            DeactivateDrift(crossfade: true);
+            return;
         }
 
         _ratio = _nominalRatio * (1.0 + (ppm / 1_000_000.0));
+    }
+
+    private void ActivateDrift(bool crossfade)
+    {
+        EnsureResampler();
+        SeedHistoryFromPreRoll();
+        if (crossfade)
+        {
+            _modeCrossfade.Begin(_lastOutputLeft, _lastOutputRight);
+        }
+
+        _driftActive = true;
+        _needsResample = true;
+    }
+
+    private void DeactivateDrift(bool crossfade)
+    {
+        if (crossfade)
+        {
+            _modeCrossfade.Begin(_lastOutputLeft, _lastOutputRight);
+        }
+
+        _driftActive = false;
+        _needsResample = false;
+        _ratio = _nominalRatio;
     }
 
     /// <summary>
@@ -114,10 +325,73 @@ public sealed class FormatConverter
             return;
         }
 
-        _coefficients = GetCoefficients(_resampleCutoff);
+        _coefficients = GetCoefficients(_resampleCutoff, _taps, _phases);
         _history = new float[16384 * TargetChannels];
-        _historyFrames = Center;
-        _position = Center;
+        _historyFrames = _center;
+        _position = _center;
+    }
+
+    private void EnsureResampler()
+    {
+        if (_coefficients.Length == 0)
+        {
+            InitializeResampler();
+        }
+    }
+
+    /// <summary>
+    /// Fills the resampler's leading history with the frames the direct path
+    /// just played. Without this the first filtered block starts from zeros and
+    /// ramps in; with it the mode transition starts from the real last sample.
+    /// </summary>
+    private void SeedHistoryFromPreRoll()
+    {
+        int missing = _center - _preRollCount;
+        int oldest = _preRollCount > 0
+            ? (_preRollWrite - _preRollCount + _center) % _center
+            : 0;
+        for (int frame = 0; frame < _center; frame++)
+        {
+            int index = frame * TargetChannels;
+            if (frame < missing)
+            {
+                _history[index] = 0f;
+                _history[index + 1] = 0f;
+                continue;
+            }
+
+            int ring = (oldest + (frame - missing)) % _center;
+            int source = ring * TargetChannels;
+            _history[index] = _preRoll[source];
+            _history[index + 1] = _preRoll[source + 1];
+        }
+
+        _historyFrames = _center;
+        _position = _center;
+    }
+
+    private void RememberFrames(Span<float> frames, int startFrame, int frameCount)
+    {
+        int end = startFrame + frameCount;
+        for (int frame = startFrame; frame < end; frame++)
+        {
+            int source = frame * TargetChannels;
+            int ring = _preRollWrite * TargetChannels;
+            _preRoll[ring] = frames[source];
+            _preRoll[ring + 1] = frames[source + 1];
+            _preRollWrite = (_preRollWrite + 1) % _center;
+            if (_preRollCount < _center)
+            {
+                _preRollCount++;
+            }
+        }
+
+        if (frameCount > 0)
+        {
+            int last = (end - 1) * TargetChannels;
+            _lastOutputLeft = frames[last];
+            _lastOutputRight = frames[last + 1];
+        }
     }
 
     /// <summary>
@@ -145,7 +419,7 @@ public sealed class FormatConverter
             destination.EnsureCapacity(outputCount);
             CollectionsMarshal.SetCount(destination, outputCount);
             var target = CollectionsMarshal.AsSpan(destination).Slice(startCount);
-            if (_srcChannels == 2)
+            if (_srcChannels == 2 && _mixMode == SourceChannelMode.StereoPair && _pairStart == 0)
             {
                 source[..(srcFrames * 2)].CopyTo(target);
             }
@@ -153,16 +427,18 @@ public sealed class FormatConverter
             {
                 for (int f = 0; f < srcFrames; f++)
                 {
-                    Downmix(source.Slice(f * _srcChannels, _srcChannels), out float left, out float right);
+                    ConvertFrame(source.Slice(f * _srcChannels, _srcChannels), out float left, out float right);
                     target[f * 2] = left;
                     target[f * 2 + 1] = right;
                 }
             }
 
+            _modeCrossfade.Apply(target, TargetChannels, 0, srcFrames);
+            RememberFrames(target, 0, srcFrames);
             return srcFrames;
         }
 
-        int maxFrames = (int)Math.Ceiling(srcFrames / _ratio) + Taps + 8;
+        int maxFrames = (int)Math.Ceiling(srcFrames / _ratio) + _taps + 8;
         int originalCount = destination.Count;
         CollectionsMarshal.SetCount(destination, startCount + maxFrames * TargetChannels);
         Span<float> output = CollectionsMarshal.AsSpan(destination);
@@ -174,21 +450,21 @@ public sealed class FormatConverter
             {
                 int chunkFrames = Math.Min(MaxInputFrames, srcFrames - inputFrame);
                 AppendHistory(source.Slice(inputFrame * _srcChannels, chunkFrames * _srcChannels), chunkFrames);
-                while (_position + Center < _historyFrames && write + 1 < output.Length)
+                while (_position + _center < _historyFrames && write + 1 < output.Length)
                 {
-                    int baseFrame = (int)Math.Floor(_position) - Center;
+                    int baseFrame = (int)Math.Floor(_position) - _center;
                     double fraction = _position - Math.Floor(_position);
-                    int phase = (int)(fraction * Phases + 0.5);
-                    if (phase >= Phases)
+                    int phase = (int)(fraction * _phases + 0.5);
+                    if (phase >= _phases)
                     {
                         phase = 0;
                         baseFrame++;
                     }
 
-                    int coefficient = phase * Taps;
+                    int coefficient = phase * _taps;
                     float left = 0f, right = 0f;
                     int sampleIndex = baseFrame * TargetChannels;
-                    for (int k = 0; k < Taps; k++)
+                    for (int k = 0; k < _taps; k++)
                     {
                         float h = _coefficients[coefficient + k];
                         left += _history[sampleIndex] * h;
@@ -211,8 +487,16 @@ public sealed class FormatConverter
             throw;
         }
 
+        int producedFrames = (write - startCount) / TargetChannels;
+        if (producedFrames > 0)
+        {
+            Span<float> produced = output.Slice(startCount, write - startCount);
+            _modeCrossfade.Apply(produced, TargetChannels, 0, producedFrames);
+            RememberFrames(produced, 0, producedFrames);
+        }
+
         CollectionsMarshal.SetCount(destination, write);
-        return (write - startCount) / TargetChannels;
+        return producedFrames;
     }
 
     private void AppendHistory(ReadOnlySpan<float> source, int srcFrames)
@@ -228,7 +512,7 @@ public sealed class FormatConverter
         int write = _historyFrames * TargetChannels;
         for (int f = 0; f < srcFrames; f++)
         {
-            Downmix(source.Slice(f * _srcChannels, _srcChannels), out float left, out float right);
+            ConvertFrame(source.Slice(f * _srcChannels, _srcChannels), out float left, out float right);
             _history[write++] = left;
             _history[write++] = right;
         }
@@ -238,7 +522,7 @@ public sealed class FormatConverter
 
     private void DropConsumedHistory()
     {
-        int drop = (int)Math.Floor(_position) - Center;
+        int drop = (int)Math.Floor(_position) - _center;
         if (drop <= 0)
         {
             return;
@@ -255,60 +539,60 @@ public sealed class FormatConverter
         _position -= drop;
     }
 
-    private void Downmix(ReadOnlySpan<float> frame, out float left, out float right)
+    private void ConvertFrame(ReadOnlySpan<float> frame, out float left, out float right)
     {
-        if (_srcChannels <= 1)
+        if (_mixMode == SourceChannelMode.StereoPair)
         {
-            left = right = frame[0];
+            left = frame[_pairStart];
+            right = _pairStart + 1 < frame.Length ? frame[_pairStart + 1] : left;
             return;
         }
 
-        left = frame[0];
-        right = frame[1];
-
-        if (_srcChannels == 3 || _srcChannels >= 5)
+        if (_mixMode == SourceChannelMode.Mono)
         {
-            float center = frame[2] * Surround;
-            left += center;
-            right += center;
+            left = right = frame[_monoIndex];
+            return;
         }
 
-        if (_srcChannels >= 6)
+        if (_mixMode != SourceChannelMode.SurroundDownmix)
         {
-            // LFE is intentionally omitted from the stereo downmix.
-            left += frame[4] * Surround;
-            right += frame[5] * Surround;
-        }
-        else if (_srcChannels == 5)
-        {
-            left += frame[3] * Surround;
-            right += frame[4] * Surround;
-        }
-        else if (_srcChannels == 4)
-        {
-            left += frame[2] * Surround;
-            right += frame[3] * Surround;
+            left = frame[0];
+            right = frame.Length > 1 ? frame[1] : left;
+            return;
         }
 
-        if (_srcChannels >= 8)
+        left = 0f;
+        right = 0f;
+        int count = Math.Min(frame.Length, _leftMatrix.Length);
+        for (int i = 0; i < count; i++)
         {
-            left += frame[6] * 0.5f;
-            right += frame[7] * 0.5f;
+            left += frame[i] * _leftMatrix[i];
+            right += frame[i] * _rightMatrix[i];
         }
 
-        if (_srcChannels > 2)
+        if (_lfeIndex >= 0 && _lfeIndex < frame.Length)
         {
-            // Standard -3 dB downmix headroom. The coefficient sum can still
-            // exceed full scale when every surround channel peaks together;
-            // the output stage's true-peak guard handles that residual.
-            left *= Surround;
-            right *= Surround;
+            float lfe = ProcessLfe(frame[_lfeIndex]);
+            left += lfe * _lfeGain;
+            right += lfe * _lfeGain;
         }
+
+        // Keep the established -3 dB downmix headroom. A full 5.1/7.1 mix can
+        // otherwise reach the clip guard before it reaches the output stage.
+        left *= Surround;
+        right *= Surround;
     }
 
-    private static float[] GetCoefficients(double cutoff)
+    private float ProcessLfe(float sample)
     {
-        double key = Math.Round(cutoff, 6);
+        _lfeLowPass1 += _lfeAlpha * (sample - _lfeLowPass1);
+        _lfeLowPass2 += _lfeAlpha * (_lfeLowPass1 - _lfeLowPass2);
+        return _lfeLowPass2;
+    }
+
+    private static float[] GetCoefficients(double cutoff, int taps, int phases)
+    {
+        var key = (Cutoff: Math.Round(cutoff, 6), Taps: taps, Phases: phases);
         lock (CoefficientCacheGate)
         {
             if (CoefficientCache.TryGetValue(key, out float[]? cached))
@@ -318,9 +602,9 @@ public sealed class FormatConverter
         }
 
         // Build outside the lock: a capture callback must not block behind a
-        // 64k-sample sinc table for another input. A duplicate build is
-        // harmless because the published array is immutable.
-        float[] built = BuildCoefficients(key);
+        // large sinc table for another input. A duplicate build is harmless
+        // because the published array is immutable.
+        float[] built = BuildCoefficients(key.Cutoff, taps, phases);
         lock (CoefficientCacheGate)
         {
             if (CoefficientCache.TryGetValue(key, out float[]? raced))
@@ -333,27 +617,28 @@ public sealed class FormatConverter
         }
     }
 
-    private static float[] BuildCoefficients(double cutoff)
+    private static float[] BuildCoefficients(double cutoff, int taps, int phases)
     {
-        var table = new float[Phases * Taps];
-        var window = new double[Taps];
-        for (int k = 0; k < Taps; k++)
+        var table = new float[phases * taps];
+        var window = new double[taps];
+        for (int k = 0; k < taps; k++)
         {
-            double x = 2.0 * Math.PI * k / (Taps - 1);
+            double x = 2.0 * Math.PI * k / (taps - 1);
             // Four-term Blackman-Harris: lower sidelobes than Blackman at
             // the same length, with no additional group delay.
             window[k] = 0.35875 - 0.48829 * Math.Cos(x) +
                         0.14128 * Math.Cos(2.0 * x) - 0.01168 * Math.Cos(3.0 * x);
         }
 
-        for (int phase = 0; phase < Phases; phase++)
+        int center = taps / 2;
+        for (int phase = 0; phase < phases; phase++)
         {
-            double fraction = (double)phase / Phases;
+            double fraction = (double)phase / phases;
             double sum = 0.0;
-            int offset = phase * Taps;
-            for (int k = 0; k < Taps; k++)
+            int offset = phase * taps;
+            for (int k = 0; k < taps; k++)
             {
-                double x = (k - Center - fraction) * cutoff;
+                double x = (k - center - fraction) * cutoff;
                 double sinc = Math.Abs(x) < 1e-9 ? 1.0 : Math.Sin(Math.PI * x) / (Math.PI * x);
                 double value = sinc * window[k];
                 table[offset + k] = (float)value;
@@ -366,7 +651,7 @@ public sealed class FormatConverter
             }
 
             float inverse = (float)(1.0 / sum);
-            for (int k = 0; k < Taps; k++)
+            for (int k = 0; k < taps; k++)
             {
                 table[offset + k] *= inverse;
             }

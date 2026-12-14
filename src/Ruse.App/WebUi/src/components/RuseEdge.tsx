@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath } from '@xyflow/react';
 import { CableRope } from '../cablePhysics';
-import { Lock } from 'lucide-react';
+import { Lock } from './icons';
 import type { EdgeProps } from '@xyflow/react';
 import { useNodeActive } from '../telemetry';
 import { useReducedMotion } from '../useReducedMotion';

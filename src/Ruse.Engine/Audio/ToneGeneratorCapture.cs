@@ -7,9 +7,9 @@ namespace Ruse.App.Audio;
 /// </summary>
 public sealed class ToneGeneratorCapture : IDisposable
 {
-    private const int SampleRate = FormatConverter.TargetSampleRate;
+    private static int SampleRate => FormatConverter.TargetSampleRate;
     private const int Channels = FormatConverter.TargetChannels;
-    private const int FramesPerBlock = 240; // 5 ms
+    private static int FramesPerBlock => Math.Max(1, AudioEngineConfig.SampleRate * 5 / 1000); // 5 ms
 
     private readonly float[] _samples = new float[FramesPerBlock * Channels];
     private readonly byte[] _bytes = new byte[FramesPerBlock * Channels * sizeof(float)];

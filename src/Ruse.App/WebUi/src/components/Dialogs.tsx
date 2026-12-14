@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { Cable, Headphones, Volume2, X } from 'lucide-react';
+import { Cable, Headphones, Volume2, X } from './icons';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
 import type { GraphWarning } from '../types';

@@ -5,7 +5,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   ClipboardPaste, Copy, Music, Pause, Pencil, Play, Redo2, Scissors, Square,
   Trash2, Undo2, X, ZoomIn, ZoomOut, MousePointer2,
-} from 'lucide-react';
+} from './icons';
 import { useI18n } from '../i18n';
 import { useTimelinePlayhead } from '../timelinePlayhead';
 import type {

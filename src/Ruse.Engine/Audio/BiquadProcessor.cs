@@ -23,7 +23,7 @@ public enum BiquadKind
 /// </remarks>
 public sealed class BiquadProcessor : IAudioProcessor, IParameterizedProcessor
 {
-    private const float SampleRate = 48000f;
+    private static float SampleRate => AudioEngineConfig.SampleRate;
 
     private readonly BiquadKind _kind;
     private readonly string _typeId;

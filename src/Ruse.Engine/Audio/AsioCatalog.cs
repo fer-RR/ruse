@@ -182,6 +182,8 @@ public static class AsioCatalog
         {
             try
             {
+                long started = Environment.TickCount64;
+                AppLog.Info("ASIO catalog warm-up started.");
                 lock (ProbeGate)
                 {
                     var list = AsioThread.Invoke(ProbeAll, TimeSpan.FromSeconds(10));
@@ -191,6 +193,9 @@ public static class AsioCatalog
                         _cacheAt = Environment.TickCount64;
                     }
                 }
+
+                AppLog.Info(
+                    $"ASIO catalog warm-up finished in {Environment.TickCount64 - started} ms.");
 
                 Changed?.Invoke();
             }

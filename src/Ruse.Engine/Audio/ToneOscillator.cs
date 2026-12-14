@@ -19,7 +19,7 @@ public enum ToneWaveform
 /// </summary>
 public sealed class ToneOscillator
 {
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const double TwoPi = Math.PI * 2.0;
 
     private readonly Random _random;

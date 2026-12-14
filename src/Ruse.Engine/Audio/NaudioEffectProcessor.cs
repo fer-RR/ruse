@@ -12,7 +12,7 @@ namespace Ruse.App.Audio;
 /// </summary>
 public sealed class NaudioEffectProcessor : IAudioProcessor, IParameterizedProcessor
 {
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int Channels = 2;
 
     private readonly AudioEffect _effect;

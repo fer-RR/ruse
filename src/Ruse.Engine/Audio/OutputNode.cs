@@ -10,6 +10,9 @@ public sealed partial class OutputNode : IDisposable
     private volatile WasapiPlayer? _wasapiOut;
     private OutputWaveBuffer? _buffer;
     private DirectGraphProvider? _directProvider;
+    private TpdfDitherWaveProvider? _dither;
+    private bool _ditherEligible;
+    private volatile bool _followGraphClock;
     private float[] _directMix = Array.Empty<float>();
     private byte[] _directBytes = Array.Empty<byte>();
     private Thread? _pumpThread;
@@ -61,14 +64,46 @@ public sealed partial class OutputNode : IDisposable
     /// <summary>Master clip guard for every output; set from settings.</summary>
     public static volatile bool ClipGuardEnabled = true;
 
+    /// <summary>
+    /// Add TPDF dither when the actual output stream quantizes to 16-bit PCM.
+    /// Set from settings; has no effect on float or 24-bit endpoints.
+    /// </summary>
+    public static volatile bool DitherEnabled;
+
     /// <summary>Try IAudioClient3 low-latency shared mode before normal shared mode.</summary>
     public static volatile bool LowLatencyWasapi = true;
 
     /// <summary>Request raw WASAPI output to bypass Windows audio enhancements.</summary>
     public static volatile bool RawMode;
 
-    /// <summary>Render graph blocks directly in the WASAPI callback (low-latency mode).</summary>
-    public static volatile bool DirectGraphOutput;
+    /// <summary>
+    /// Render graph blocks directly in this output's WASAPI callback. Only the
+    /// primary device output is selected by the app; secondary outputs keep the
+    /// pump path.
+    /// </summary>
+    public bool DirectGraphOutput { get; set; }
+
+    /// <summary>
+    /// Pump buffer period override for this output. 0 uses the global
+    /// <see cref="AudioEngineConfig.OutputBufferPeriods"/>. Direct outputs do
+    /// not use the pump buffer, but the override still applies if direct mode
+    /// falls back to the pump path.
+    /// </summary>
+    public int PumpBufferPeriodsOverride { get; set; }
+
+    /// <summary>
+    /// Drains the graph blocks submitted by another output's callback clock
+    /// instead of pacing an independent render clock. A file recorder has no
+    /// device clock of its own; when a direct or ASIO output drives the graph,
+    /// letting the recorder request extra render passes overfills that output's
+    /// engine ring (and forces audible trims). The recorder still receives its
+    /// own mix; only the clock source changes.
+    /// </summary>
+    public bool FollowGraphClock
+    {
+        get => _followGraphClock;
+        set => _followGraphClock = value;
+    }
 
     /// <summary>Try exclusive-mode WASAPI when possible.</summary>
     public static volatile bool ExclusiveMode;
@@ -83,7 +118,7 @@ public sealed partial class OutputNode : IDisposable
 
     private readonly ClipGuard _clipGuard = new();
     private readonly ClipGuard _nativeClipGuard = new();
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
 
     /// <summary>True when this output records to a file rather than a device.</summary>
     public bool IsFileRecorder { get; private set; }
@@ -195,26 +230,42 @@ public sealed partial class OutputNode : IDisposable
     private const int MaxEngineLatencyMs = 80;
     private const int TrimEngineLatencyMs = 30;
     private const int StartupUnderrunGraceMs = 100;
-    private readonly FloatRingBuffer _engineBuffer = new(48000 * 2 * EngineRingSeconds, 2);
+    private readonly FloatRingBuffer _engineBuffer = new(AudioEngineConfig.SampleRate * 2 * EngineRingSeconds, 2);
     private int _engineTrimFade;
     private int _engineFadeIn;
+    private long _engineSubmittedFrames;
     private float _engineLastLeft;
     private float _engineLastRight;
     private readonly OutputDriftResampler _outputResampler = new();
     private readonly OutputDriftResampler _nativeDriftResampler = new();
+    private readonly ModeCrossfade _nativeModeCrossfade = new();
+    private float _nativeLastRawLeft;
+    private float _nativeLastRawRight;
     private bool _nativeDriftActive;
     private bool _outputClockResampler;
 
     internal int ElasticTargetFrames { get; set; }
     internal int ElasticVersion { get; set; } = -1;
     internal long ElasticUnderrunMark { get; set; }
+    internal long ElasticShortReadMark { get; set; }
     internal long ElasticLastAdjust { get; set; }
+
+    /// <summary>
+    /// Effective graph target after measured render headroom. It is kept
+    /// separately from the elastic target because the adaptive floor applies
+    /// even when the elastic ring is disabled.
+    /// </summary>
+    internal int AdaptiveTargetFrames { get; set; }
 
     private int _elasticGrowths;
 
     /// <summary>Current elastic render cushion, in ms (diagnostics).</summary>
     public double ElasticCushionMs =>
-        ElasticTargetFrames > 0 ? ElasticTargetFrames * 1000.0 / 48000 : 0;
+        ElasticTargetFrames > 0 ? ElasticTargetFrames * 1000.0 / AudioEngineConfig.SampleRate : 0;
+
+    /// <summary>Effective engine target including render headroom, in ms.</summary>
+    public double AdaptiveCushionMs =>
+        AdaptiveTargetFrames > 0 ? AdaptiveTargetFrames * 1000.0 / AudioEngineConfig.SampleRate : 0;
 
     /// <summary>How many times the elastic queue grew since the last start.</summary>
     public int ElasticGrowths => Volatile.Read(ref _elasticGrowths);
@@ -226,9 +277,12 @@ public sealed partial class OutputNode : IDisposable
     /// <summary>Audio queued by the graph renderer for this output, in frames.</summary>
     internal double EngineBufferedFrames => _engineBuffer.AvailableToRead / 2.0;
 
-    internal double EngineBufferedMs => EngineBufferedFrames * 1000.0 / 48000;
+    /// <summary>Frames the graph renderer has accepted for this output (diagnostics).</summary>
+    public long EngineSubmittedFrames => Interlocked.Read(ref _engineSubmittedFrames);
+
+    internal double EngineBufferedMs => EngineBufferedFrames * 1000.0 / AudioEngineConfig.SampleRate;
     public double EngineQueuePercent =>
-        _engineBuffer.AvailableToRead / (48000.0 * 2 * EngineRingSeconds) * 100.0;
+        _engineBuffer.AvailableToRead / (AudioEngineConfig.SampleRate * 2.0 * EngineRingSeconds) * 100.0;
 
     private float _engineLastSubmittedLeft;
     private float _engineLastSubmittedRight;
@@ -262,6 +316,7 @@ public sealed partial class OutputNode : IDisposable
         int written = _engineBuffer.Write(block);
         if (written >= 2)
         {
+            Interlocked.Add(ref _engineSubmittedFrames, written / 2);
             _engineLastSubmittedLeft = block[written - 2];
             _engineLastSubmittedRight = block[written - 1];
         }
@@ -349,6 +404,7 @@ public sealed partial class OutputNode : IDisposable
     public AudioFileFormat RecordingFormat => _recordingFormat;
     public bool IsRecording => _recorder != null;
     public double RecordedSeconds => _recorder?.Duration ?? _lastRecordedSeconds;
+    public long RecordedDroppedFrames => _recorder?.DroppedFrames ?? 0;
     public string? RecordingError => _recorder?.LastError ?? _lastRecordingError;
 
     /// <summary>Global output gain applied on top of per-node volume.</summary>
@@ -417,6 +473,15 @@ public sealed partial class OutputNode : IDisposable
     /// <summary>Current render cushion target, in ms (diagnostics/tests).</summary>
     public double TargetCushionMs => RenderTargetBufferMs;
 
+    /// <summary>Effective pump buffer period count (diagnostics).</summary>
+    public int PumpBufferPeriodsEffective =>
+        PumpBufferPeriodsOverride > 0
+            ? PumpBufferPeriodsOverride
+            : AudioEngineConfig.OutputBufferPeriods;
+
+    /// <summary>Frames the endpoint requested on the last pump-buffer read.</summary>
+    public int PumpRequestedReadFrames => _buffer?.RequestedReadFrames ?? 0;
+
     private double _outputLatencyMs;
     private double _chainLatencyMs;
 
@@ -425,6 +490,59 @@ public sealed partial class OutputNode : IDisposable
 
     /// <summary>True when the active stream was opened in exclusive mode.</summary>
     public bool IsExclusiveActive => _exclusiveStream;
+
+    /// <summary>
+    /// The rate the endpoint prefers before the stream is opened. ASIO reports
+    /// the driver's current rate; WASAPI reports the shared mix rate. Returns
+    /// zero when the output has no fixed device rate.
+    /// </summary>
+    public int PreferredSampleRate
+    {
+        get
+        {
+            if (IsFileRecorder || IsNetworkOutput)
+            {
+                return 0;
+            }
+
+            if (IsAsioOutput)
+            {
+                return AsioCatalog.Find(AsioIds.NameFromId(DeviceId))?.SampleRate ?? 48000;
+            }
+
+            try
+            {
+                if (_device == null) return 0;
+                using var client = _device.CreateAudioClient();
+                return client.MixFormat.SampleRate;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+    }
+
+    /// <summary>
+    /// True when this output can consume the graph mix at the requested rate
+    /// without silent Windows resampling. ASIO and exclusive endpoints must
+    /// match; shared endpoints can resample but are treated as a last resort.
+    /// </summary>
+    public bool CanAcceptGraphRate(int sampleRate)
+    {
+        if (IsFileRecorder)
+        {
+            return true;
+        }
+
+        if (IsNetworkOutput)
+        {
+            return sampleRate == NetworkPcm.SampleRate;
+        }
+
+        int preferred = PreferredSampleRate;
+        return preferred <= 0 || preferred == sampleRate;
+    }
 
     /// <summary>The endpoint mix rate reported by WASAPI, or zero when unavailable.</summary>
     public int EndpointMixSampleRate
@@ -492,7 +610,7 @@ public sealed partial class OutputNode : IDisposable
             maxFrames = Math.Max(maxFrames, routes[i].InherentLatencyFrames + routes[i].CompensationFrames);
         }
 
-        _chainLatencyMs = maxFrames * 1000.0 / 48000;
+        _chainLatencyMs = maxFrames * 1000.0 / AudioEngineConfig.SampleRate;
     }
 
     /// <summary>Optional in-memory sink for tests; when set, no WASAPI device is used.</summary>
@@ -672,7 +790,7 @@ public sealed partial class OutputNode : IDisposable
             : _wasapiOut?.PlaybackState.ToString() ?? "none";
 
     /// <summary>Rate the endpoint renders at.</summary>
-    public int EndpointSampleRate => _outputSampleRate > 0 ? _outputSampleRate : 48000;
+    public int EndpointSampleRate => _outputSampleRate > 0 ? _outputSampleRate : AudioEngineConfig.SampleRate;
 
     /// <summary>True when the 48 kHz graph is being converted for the endpoint.</summary>
     public bool IsEndpointResampling =>

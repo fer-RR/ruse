@@ -148,6 +148,11 @@ public partial class App : Application
             string state = hostIndex + 4 < e.Args.Length ? e.Args[hostIndex + 4] : "";
             string handshake = hostIndex + 5 < e.Args.Length ? e.Args[hostIndex + 5] : "";
             bool allowInstrument = hostIndex + 6 < e.Args.Length && e.Args[hostIndex + 6] == "1";
+            int sampleRate = hostIndex + 7 < e.Args.Length &&
+                             int.TryParse(e.Args[hostIndex + 7], out int parsedRate)
+                ? parsedRate
+                : 48000;
+            Ruse.App.Audio.AudioEngineConfig.SetSampleRate(sampleRate);
             Ruse.App.Diagnostics.AppLog.Initialize();
             Vst3HostRunner.Run(
                 e.Args[hostIndex + 1],

@@ -2585,6 +2585,30 @@ public sealed partial class TimelineService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Moves an empty timeline's markers, loop and automation to a new graph
+    /// rate. Projects with clips are left untouched: their sample positions only
+    /// stay musical if the graph keeps the project rate.
+    /// </summary>
+    public bool RescaleForSampleRate(int oldRate, int newRate)
+    {
+        lock (_gate)
+        {
+            if (!TimelineProjectScaling.TryRescale(_project, oldRate, newRate))
+            {
+                return false;
+            }
+
+            double scale = (double)newRate / oldRate;
+            _playheadSample = Math.Max(
+                0,
+                (long)Math.Round(_playheadSample * scale, MidpointRounding.AwayFromZero));
+            ClearHistory();
+            PublishRenderState();
+            return true;
+        }
+    }
+
     public bool SetTempo(double tempo, bool remember = true)
     {
         lock (_gate)

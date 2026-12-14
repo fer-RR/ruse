@@ -9,7 +9,7 @@ public sealed class AutowahProcessor : IAudioProcessor, IParameterizedProcessor
 {
     public const string Id = "autowah";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxChannels = 2;
     private const double MinFrequency = 200.0;
     private const double MaxFrequency = 4000.0;

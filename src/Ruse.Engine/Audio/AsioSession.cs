@@ -45,19 +45,31 @@ internal sealed class AsioBufferRangeException : Exception
     public int Max { get; }
 }
 
-/// <summary>ASIO channel selection used by Ruse: stereo out, stereo/mono in.</summary>
+/// <summary>ASIO channel selection used by Ruse: stereo out, all available inputs.</summary>
 internal static class AsioChannelMap
 {
+    /// <summary>Inputs opened by default; enough for common 4/8-channel interfaces.</summary>
+    public const int MaxInputChannels = 8;
+
     public static int[] Outputs(AsioDriverDescriptor descriptor) =>
         descriptor.OutputChannels >= 2 ? new[] { 0, 1 } : Array.Empty<int>();
 
-    public static int[] Inputs(AsioDriverDescriptor descriptor) =>
-        descriptor.InputChannels switch
+    public static int[] Inputs(AsioDriverDescriptor descriptor)
+    {
+        int count = Math.Min(descriptor.InputChannels, MaxInputChannels);
+        if (count <= 0)
         {
-            >= 2 => new[] { 0, 1 },
-            1 => new[] { 0 },
-            _ => Array.Empty<int>(),
-        };
+            return Array.Empty<int>();
+        }
+
+        var channels = new int[count];
+        for (int i = 0; i < channels.Length; i++)
+        {
+            channels[i] = i;
+        }
+
+        return channels;
+    }
 }
 
 /// <summary>NAudio-backed ASIO session. All calls run on the ASIO host thread.</summary>

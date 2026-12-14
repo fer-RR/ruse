@@ -1,7 +1,7 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import { useViewportStore, ViewportPortal } from '@xyflow/react';
 import { useI18n } from '../i18n';
-import { useGlobalTelemetry } from '../telemetry';
+import { useSampledTelemetry } from '../telemetry';
 import type { LinkModel } from '../types';
 import type { RuseFlowNode } from '../flow';
 
@@ -13,7 +13,6 @@ export default function RouteHintOverlay({ nodes, links, sourceSignature }: {
   links: LinkModel[];
   sourceSignature: string;
 }) {
-  const telemetry = useGlobalTelemetry();
   const [hintId, setHintId] = useState<string | null>(null);
   const soundStarted = useRef(new Map<string, number>());
   const dismissed = useRef(new Set<string>());
@@ -28,6 +27,13 @@ export default function RouteHintOverlay({ nodes, links, sourceSignature }: {
     }
     return ids;
   }, [links]);
+
+  // The hint waits several seconds, so a 2 Hz sample is plenty. Stop sampling
+  // entirely when there is no unmuted, unconnected source to watch.
+  const watching = useMemo(() => nodes.some(node =>
+    node.data.kind === 'source' && !node.data.muted && !connected.has(node.id)),
+  [connected, nodes]);
+  const telemetry = useSampledTelemetry(watching, 500);
 
   useEffect(() => {
     const now = performance.now();

@@ -69,6 +69,42 @@ internal sealed partial class WebShellController
                 return;
             }
 
+            int graphRate = ResolveGraphSampleRate();
+            bool timelineLocked = _timeline is { } lockedTimeline &&
+                lockedTimeline.Project.Tracks?.Any(track => track is { Clips: { Count: > 0 } }) == true;
+            var incompatibleOutput = _graph.Outputs.FirstOrDefault(output =>
+                !output.IsFileRecorder && !output.CanAcceptGraphRate(graphRate));
+            if (incompatibleOutput != null)
+            {
+                ShowError(timelineLocked
+                    ? $"The timeline project is {_timeline!.Project.SampleRate} Hz, so the graph " +
+                      $"stays at {graphRate} Hz, but output '{incompatibleOutput.Title}' " +
+                      $"supports {incompatibleOutput.PreferredSampleRate} Hz. Use a matching " +
+                      "output or convert the project to that rate."
+                    : $"The graph is running at {graphRate} Hz but output " +
+                      $"'{incompatibleOutput.Title}' prefers " +
+                      $"{incompatibleOutput.PreferredSampleRate} Hz. Choose the matching graph " +
+                      "rate in Advanced audio settings, then start routing again.");
+                return;
+            }
+
+            if (timelineLocked &&
+                _timeline is { } activeTimeline &&
+                activeTimeline.Project.SampleRate is 44100 or 48000 or 96000 &&
+                activeTimeline.Project.SampleRate != graphRate)
+            {
+                ShowError(
+                    $"The timeline project is {activeTimeline.Project.SampleRate} Hz " +
+                    $"but the graph is {graphRate} Hz. The graph must follow the " +
+                    "timeline rate; apply the matching rate in Advanced audio settings " +
+                    "before starting routing.");
+                return;
+            }
+
+            AppLog.Info(
+                $"Graph rate: {graphRate} Hz " +
+                $"(requested {_settings.GraphSampleRate}, primary " +
+                $"{(_graph.Outputs.FirstOrDefault(output => !output.IsFileRecorder && !output.IsNetworkOutput)?.PreferredSampleRate ?? 0)} Hz).");
             ApplyAsioEngineTiming();
             _graph.AutoRun = true;
             _graph.StartEngine();
@@ -166,6 +202,7 @@ internal sealed partial class WebShellController
                 sourcesToStart.Add((entry.Title, source));
             }
 
+            ApplyDirectOutputPolicy();
             SetStatus("Starting routing...");
             PublishGraph();
             PublishTelemetry(force: true);
@@ -324,6 +361,27 @@ internal sealed partial class WebShellController
     /// settles at one block instead of overshooting to two, which is the
     /// difference between ~5 ms and ~9 ms output latency.
     /// </summary>
+    private int ResolveGraphSampleRate()
+    {
+        int requested = _settings.GraphSampleRate switch
+        {
+            "44100" => 44100,
+            "48000" => 48000,
+            "96000" => 96000,
+            _ => 0,
+        };
+
+        int current = AudioEngineConfig.SampleRate;
+        if (requested > 0 && requested != current)
+        {
+            AppLog.Info(
+                $"Graph rate request {requested} Hz is not active; " +
+                $"the current output/timeline keeps {current} Hz.");
+        }
+
+        return current;
+    }
+
     private void ApplyAsioEngineTiming()
     {
         OutputNode? asio = _graph.Outputs.FirstOrDefault(output =>
@@ -360,7 +418,7 @@ internal sealed partial class WebShellController
             asio.AsioAlignedBlockFrames = buffer;
             AppLog.Info(
                 $"ASIO '{descriptor.Name}': engine block aligned to {buffer} frames " +
-                $"({buffer * 1000.0 / 48000:0.00} ms).");
+                $"({buffer * 1000.0 / AudioEngineConfig.SampleRate:0.00} ms).");
         }
     }
 

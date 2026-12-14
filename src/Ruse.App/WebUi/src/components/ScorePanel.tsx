@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, Play, Square, X } from 'lucide-react';
+import { Mic, Play, Square, X } from './icons';
 import { useI18n } from '../i18n';
 import { foldToOctave, noteAt } from '../scoreMath';
 import { useScoreNotes, useScoreState } from '../scoreStore';

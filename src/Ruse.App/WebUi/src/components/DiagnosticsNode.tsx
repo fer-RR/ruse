@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useEdgesStore, useNodesStore, useUpdateNodeInternals } from '@xyflow/react';
-import { Activity, X } from 'lucide-react';
+import { Activity, X } from './icons';
 import { loadDiagnosticsLayout, saveDiagnosticsLayout } from '../diagnostics';
 import { useElementVisible } from '../hooks/useElementVisible';
 import { useI18n } from '../i18n';
@@ -267,15 +267,20 @@ export default function DiagnosticsNode({ nodeId }: { nodeId: string }) {
       frame = requestAnimationFrame(tick);
     };
 
-    // Sample once when the panel becomes visible. Keeping a continuous rAF
-    // loop alive makes WebView2 composite the whole window at display refresh.
-    start();
+    // Sample a short burst after the panel settles and refresh it every few
+    // seconds. A continuous rAF loop makes WebView2 composite the whole window
+    // at display refresh, but a single sample taken while the panel opens is
+    // usually stale and misleading.
+    const firstSample = window.setTimeout(start, 300);
+    const sampleTimer = window.setInterval(start, 5_000);
     const onVisibility = () => {
       if (document.hidden) stop();
       else start();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      window.clearTimeout(firstSample);
+      window.clearInterval(sampleTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       stop();
     };

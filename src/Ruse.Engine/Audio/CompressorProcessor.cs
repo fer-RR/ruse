@@ -9,7 +9,7 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
 {
     public const string Id = "compressor";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxLookahead = 480; // 10 ms
     private const int DelayLength = MaxLookahead + 4;
 

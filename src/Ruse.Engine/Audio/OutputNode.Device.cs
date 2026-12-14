@@ -182,6 +182,11 @@ public sealed partial class OutputNode : IDisposable
             int margin = ExclusiveMode
                 ? Math.Clamp(AudioEngineConfig.ExclusiveSafetyMarginMs, 0, 10)
                 : 0;
+            int periods = PumpBufferPeriodsOverride > 0
+                ? PumpBufferPeriodsOverride
+                : AudioEngineConfig.OutputBufferPeriods;
+            int readFrames = _buffer?.RequestedReadFrames ?? 0;
+
             if (manualMs > 0)
             {
                 if (ExclusiveMode && _outputLatencyMs > 0)
@@ -190,36 +195,65 @@ public sealed partial class OutputNode : IDisposable
                     // least two periods plus the configured safety margin so
                     // one late pump wake cannot starve the device.
                     manualMs = Math.Max(
-                        manualMs, (int)Math.Ceiling(_outputLatencyMs * 2.0) + margin);
+                        manualMs, (int)Math.Ceiling(_outputLatencyMs * 2.0));
                 }
 
-                return Math.Clamp(manualMs + _latencyPenaltyMs, 2, 40);
+                return ComputePumpTargetMs(
+                    _outputLatencyMs, periods, manualMs, readFrames,
+                    AudioEngineConfig.BlockFrames, SampleRate, margin, _latencyPenaltyMs);
             }
 
             if (HasNativePlugin || (!UseGraphEngine && RoutesHaveNativeProcessor()))
             {
+                // Native plugin routes keep their dedicated low cushion; the
+                // plugin host already adds its own block and the measured
+                // engine read would otherwise add unnecessary latency here.
                 return Math.Min(30, NativePluginTargetBufferMs + _latencyPenaltyMs);
             }
 
-            // Keep roughly two device periods buffered; that is the minimum
-            // that survives one late pump wake without inserting silence.
-            // Aggressive mode keeps one period instead.
-            double endpointMs = _outputLatencyMs;
-
-            if (endpointMs <= 0)
-            {
-                endpointMs = TargetBufferMs;
-            }
-
-            int periods = AudioEngineConfig.OutputBufferPeriods;
-            if (periods <= 0)
-            {
-                periods = 2;
-            }
-
-            double minimum = periods > 1 ? 6 : 3;
-            return Math.Clamp(endpointMs * periods + margin + _latencyPenaltyMs, minimum, 24);
+            // Keep at least one real endpoint read plus one engine block ahead.
+            // The reported device period is not enough: shared-mode WASAPI can
+            // ask for two periods in one callback, and the pump refills in
+            // engine-sized chunks.
+            return ComputePumpTargetMs(
+                _outputLatencyMs, periods, 0, readFrames,
+                AudioEngineConfig.BlockFrames, SampleRate, margin, _latencyPenaltyMs);
         }
+    }
+
+    internal static double ComputePumpTargetMs(
+        double endpointMs,
+        int periods,
+        int manualMs,
+        int requestedReadFrames,
+        int blockFrames,
+        int sampleRate,
+        double marginMs,
+        double penaltyMs)
+    {
+        if (sampleRate <= 0) sampleRate = 48000;
+        if (blockFrames <= 0) blockFrames = 1;
+        if (periods <= 0) periods = 2;
+        if (!double.IsFinite(endpointMs) || endpointMs <= 0)
+        {
+            endpointMs = TargetBufferMs;
+        }
+
+        double blockMs = blockFrames * 1000.0 / sampleRate;
+        double readMs = requestedReadFrames > 0
+            ? requestedReadFrames * 1000.0 / sampleRate
+            : 0;
+        double measuredFloor = Math.Max(blockMs * 2, readMs + blockMs * 2);
+        double configured = manualMs > 0 ? manualMs : endpointMs * periods;
+        const double maximum = 40;
+        double minimum = Math.Min(
+            maximum,
+            Math.Max(manualMs > 0 ? 2 : periods > 1 ? 6 : 3, measuredFloor));
+
+        return Math.Clamp(
+            Math.Max(configured, measuredFloor) + marginMs + penaltyMs,
+            minimum,
+            maximum);
     }
 
     private bool RoutesHaveNativeProcessor()

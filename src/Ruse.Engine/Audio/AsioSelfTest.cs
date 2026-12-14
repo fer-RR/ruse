@@ -47,7 +47,8 @@ public static class AsioSelfTest
         Check(AsioBufferPolicy.Choose(descriptor, 32) == 64, "buffer min clamp", notes, ref ok);
         Check(AsioBufferPolicy.Choose(descriptor, 5000) == 1024, "buffer max clamp", notes, ref ok);
         Check(AsioBufferPolicy.Choose(descriptor, 100) == 128, "buffer granularity", notes, ref ok);
-        Check(AsioBufferPolicy.Choose(descriptor, 0) == 128, "buffer default", notes, ref ok);
+        Check(AsioBufferPolicy.Choose(descriptor, 0) == AsioBufferPolicy.DefaultRequestedFrames,
+            "buffer default", notes, ref ok);
         Check(AsioBufferPolicy.EngineTargetFrames(128) == 256, "engine target two buffers", notes, ref ok);
         Check(AsioBufferPolicy.EngineTargetFrames(0) == 2, "engine target guard", notes, ref ok);
 
@@ -104,7 +105,11 @@ public static class AsioSelfTest
         Check(AsioChannelMap.Inputs(monoDescriptor).SequenceEqual(new[] { 0 }), "channel mono input", notes, ref ok);
         Check(AsioChannelMap.Outputs(monoDescriptor).Length == 0, "channel mono output rejected", notes, ref ok);
         var stereoDescriptor = new AsioDriverDescriptor { InputChannels = 8, OutputChannels = 8 };
-        Check(AsioChannelMap.Inputs(stereoDescriptor).SequenceEqual(new[] { 0, 1 }), "channel stereo input", notes, ref ok);
+        Check(AsioChannelMap.Inputs(stereoDescriptor).SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6, 7 }),
+            "channel multichannel input", notes, ref ok);
+        var quadDescriptor = new AsioDriverDescriptor { InputChannels = 4, OutputChannels = 2 };
+        Check(AsioChannelMap.Inputs(quadDescriptor).SequenceEqual(new[] { 0, 1, 2, 3 }),
+            "channel quad input", notes, ref ok);
 
         // The planar copy path used by the ASIO callback, without a driver.
         var node = OutputNode.CreateForAsio("surface-test", "ASIO surface");
@@ -144,16 +149,18 @@ public static class AsioSelfTest
         try
         {
             var info = fakeRunner.EnsureOutput(new AsioOutputSink(fakeNode));
-            Check(info.FramesPerBuffer == 256 && fake.ConfigureCount == 1 &&
-                  fake.StartCount == 1, "fake output start", notes, ref ok);
+            Check(info.FramesPerBuffer == 256 && info.InputChannels == 0 &&
+                  fake.ConfigureCount == 1 && fake.StartCount == 1,
+                "fake output-only start", notes, ref ok);
 
             var inputInfo = fakeRunner.EnsureInput();
-            Check(fakeRunner.Input != null && inputInfo.InputChannels == 2,
-                "fake duplex input", notes, ref ok);
+            Check(fakeRunner.Input != null && inputInfo.InputChannels == 2 &&
+                  fake.ConfigureCount == 2 && fake.StartCount == 2,
+                "fake duplex reopen", notes, ref ok);
 
             fake.RaiseReset();
             AsioThread.Invoke(() => { });
-            Check(fake.ReinitializeCount == 1 && fake.StartCount == 2,
+            Check(fake.ReinitializeCount == 1 && fake.StartCount == 3,
                 "fake driver reset", notes, ref ok);
 
             fake.RaiseResync();
@@ -167,7 +174,7 @@ public static class AsioSelfTest
             fakeNode.Dispose();
         }
 
-        Check(fake.DisposeCount == 1 && fake.StopCount >= 2,
+        Check(fake.DisposeCount >= 2 && fake.StopCount >= 1,
             "fake session teardown", notes, ref ok);
 
         var retrySessions = new List<FakeAsioSession>();
@@ -261,6 +268,8 @@ public static class AsioSelfTest
         int underruns = 0;
         double latency = 0;
         int granted = 0;
+        long trimEvents = 0;
+        long trimmedFrames = 0;
         bool running = false;
         try
         {
@@ -279,10 +288,14 @@ public static class AsioSelfTest
             output.Start();
             source.Start();
             running = output.IsRunning;
-            Thread.Sleep((int)Math.Clamp(seconds * 1000, 250, 30_000));
+            // Allow long hardware soaks; the command-line caller controls the
+            // duration and the default remains short.
+            Thread.Sleep((int)Math.Clamp(seconds * 1000, 250, 600_000));
             underruns = (int)output.Underruns;
             latency = output.EstimatedLatencyMs;
             granted = output.AsioBufferFrames;
+            trimEvents = output.DirectTrimEvents;
+            trimmedFrames = output.DirectTrimmedFrames;
             output.Stop();
             source.Stop();
             graph.StopEngine();
@@ -301,6 +314,8 @@ public static class AsioSelfTest
             .Append(", ").Append(granted).Append(" frames (")
             .Append((granted * 1000.0 / 48000).ToString("0.00")).Append(" ms)")
             .Append(", underruns ").Append(underruns)
+            .Append(", direct trims ").Append(trimEvents)
+            .Append(" (").Append(trimmedFrames).Append(" frames)")
             .Append(", estimated latency ").Append(latency.ToString("0.0")).Append(" ms.");
         return report.ToString();
     }

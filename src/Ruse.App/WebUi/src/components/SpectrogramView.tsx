@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
+import { useNodeTelemetry } from '../telemetry';
 import { useElementVisible } from '../hooks/useElementVisible';
 import { SpectrogramGlRenderer } from '../spectrogramGl';
 import { base64ToBytes } from '../spectrogramCodec';
@@ -157,33 +158,28 @@ function buildAxis(
 }
 
 export default function SpectrogramView({
-  data,
-  newColumns,
-  totalColumns,
-  full,
-  capacity = 256,
-  bands = 256,
-  windowSeconds,
-  peakHz,
+  nodeId,
   floor = -100,
   ceiling = -30,
   contrast = 1,
   palette = 0,
 }: {
-  data?: string;
-  newColumns?: number;
-  totalColumns?: number;
-  full?: boolean;
-  capacity?: number;
-  bands?: number;
-  windowSeconds?: number;
-  peakHz?: number;
+  nodeId: string;
   floor?: number;
   ceiling?: number;
   contrast?: number;
   palette?: number;
 }) {
   const { t, language } = useI18n();
+  const telemetry = useNodeTelemetry(nodeId);
+  const data = telemetry?.spectrogram;
+  const newColumns = telemetry?.spectrogramNewColumns;
+  const totalColumns = telemetry?.spectrogramTotalColumns;
+  const full = telemetry?.spectrogramFull;
+  const capacity = telemetry?.spectrogramColumns ?? 256;
+  const bands = telemetry?.spectrogramBands ?? 256;
+  const windowSeconds = telemetry?.spectrogramWindowSeconds;
+  const peakHz = telemetry?.spectrogramPeakHz;
   const ref = useRef<HTMLCanvasElement>(null);
   const visible = useElementVisible(ref);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);

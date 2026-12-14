@@ -85,7 +85,10 @@ public sealed class DeviceCapture : IDisposable
         _packetArgs.Set(
             _packetBuffer,
             buffer.Length,
-            (flags & AudioClientBufferFlags.DataDiscontinuity) != 0);
+            (flags & AudioClientBufferFlags.DataDiscontinuity) != 0,
+            devicePosition,
+            qpcPosition,
+            qpcPosition > 0);
         DataAvailable?.Invoke(this, _packetArgs);
     }
 

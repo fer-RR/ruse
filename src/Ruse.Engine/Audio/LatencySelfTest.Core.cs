@@ -111,6 +111,12 @@ public static partial class LatencySelfTest
                 converter.Convert(chunk, converted);
             }
 
+            // Flush the kernel's group-delay tail before comparing lengths.
+            // The transparent kernel is twice as long as the balanced one, and
+            // without the flush the output is legitimately a few frames short.
+            var flush = new float[(converter.KernelTaps / 2) * 2];
+            converter.Convert(flush, converted);
+
             int convertedFrames = converted.Count / 2;
             int expectedFrames = 40 * 120;
             if (Math.Abs(convertedFrames - expectedFrames) > 16)
@@ -154,6 +160,25 @@ public static partial class LatencySelfTest
     public static ConverterTestResult TestConverter()
     {
         var failures = new List<string>();
+
+        // --- kernel selection: high-rate downsampling uses the transparent
+        // profile; near-rate and upsampling keep the balanced kernel. ---
+        {
+            var upsampling = new FormatConverter(2, 44100);
+            var highRate = new FormatConverter(2, 96000);
+            var forcedBalanced = new FormatConverter(
+                2, 96000, FormatConverter.TargetSampleRate, FormatConverterQuality.Balanced);
+            if (upsampling.KernelTaps != FormatConverter.BalancedTaps ||
+                highRate.KernelTaps != FormatConverter.TransparentTaps ||
+                highRate.KernelPhases <= upsampling.KernelPhases ||
+                forcedBalanced.KernelTaps != FormatConverter.BalancedTaps)
+            {
+                failures.Add(
+                    $"kernel selection: 44.1k={upsampling.KernelTaps}, " +
+                    $"96k={highRate.KernelTaps}/{highRate.KernelPhases}, " +
+                    $"forced={forcedBalanced.KernelTaps}");
+            }
+        }
 
         // --- mono 48k → stereo 48k: each mono frame duplicated to L/R ---
         {
@@ -423,9 +448,66 @@ public static partial class LatencySelfTest
             }
         }
 
+        // --- drift mode activation/deactivation must not step ---
+        {
+            var conv = new FormatConverter(2, 48000);
+            var output = new List<float>();
+            const int blockFrames = 480;
+            int global = 0;
+
+            void Feed(int blocks)
+            {
+                for (int b = 0; b < blocks; b++)
+                {
+                    var block = new float[blockFrames * 2];
+                    for (int f = 0; f < blockFrames; f++)
+                    {
+                        float sample = MathF.Sin(2f * MathF.PI * 1000f * global / 48000f);
+                        block[f * 2] = sample;
+                        block[f * 2 + 1] = sample;
+                        global++;
+                    }
+
+                    conv.Convert(block, output);
+                }
+            }
+
+            Feed(8);
+            int beforeActivate = output.Count;
+            conv.SetDriftPpm(10);
+            Feed(4);
+            float lastDirect = output[beforeActivate - 2];
+            float firstResampled = output[beforeActivate];
+            if (Math.Abs(firstResampled - lastDirect) > 1e-4f)
+            {
+                failures.Add(
+                    $"drift activation stepped ({lastDirect:0.0000} -> {firstResampled:0.0000})");
+            }
+
+            int beforeDeactivate = output.Count;
+            conv.SetDriftPpm(0);
+            Feed(4);
+            float lastResampled = output[beforeDeactivate - 2];
+            float firstDirect = output[beforeDeactivate];
+            if (Math.Abs(firstDirect - lastResampled) > 1e-4f)
+            {
+                failures.Add(
+                    $"drift deactivation stepped ({lastResampled:0.0000} -> {firstDirect:0.0000})");
+            }
+
+            for (int i = 0; i < output.Count; i++)
+            {
+                if (!float.IsFinite(output[i]))
+                {
+                    failures.Add("drift mode transition produced a non-finite sample");
+                    break;
+                }
+            }
+        }
+
         bool passed = failures.Count == 0;
         string summary = passed
-            ? "FormatConverter: all checks passed (mono→stereo, 44.1/96→48 kHz, 5.1→stereo, block continuity, ±1000 ppm drift)."
+            ? "FormatConverter: all checks passed (mono→stereo, 44.1/96→48 kHz, 5.1→stereo, block continuity, ±1000 ppm drift, mode crossfade)."
             : "FormatConverter FAILED: " + string.Join("; ", failures);
         return new ConverterTestResult(passed, summary);
     }

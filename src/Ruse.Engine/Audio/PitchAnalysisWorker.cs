@@ -7,7 +7,7 @@ namespace Ruse.App.Audio;
 /// </summary>
 internal sealed class PitchAnalysisWorker : IDisposable
 {
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxBlockFrames = 480;
     private const int StaleMs = 250;
 

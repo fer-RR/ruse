@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, CircleHelp, Power, RefreshCw, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleHelp, Power, RefreshCw, Trash2, Volume2, VolumeX } from './icons';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
 import { useGlobalTelemetry } from '../telemetry';

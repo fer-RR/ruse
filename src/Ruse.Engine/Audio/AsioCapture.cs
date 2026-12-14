@@ -17,8 +17,8 @@ public sealed class AsioCapture : IDisposable
 
     private readonly AsioRunner _runner;
     private readonly Thread _feeder;
-    private readonly float[] _samples = new float[PacketFrames * 2];
-    private readonly byte[] _bytes = new byte[PacketFrames * 2 * sizeof(float)];
+    private readonly float[] _samples;
+    private readonly byte[] _bytes;
     private readonly AudioPacketEventArgs _args = new();
     private volatile bool _stop;
     private volatile bool _faulted;
@@ -42,7 +42,10 @@ public sealed class AsioCapture : IDisposable
                     $"ASIO driver '{driverName}' did not expose an input channel.");
             }
 
-            WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(info.SampleRate, 2);
+            int channels = Math.Max(1, info.InputChannels);
+            WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(info.SampleRate, channels);
+            _samples = new float[PacketFrames * channels];
+            _bytes = new byte[PacketFrames * channels * sizeof(float)];
             _feeder = new Thread(Feed)
             {
                 IsBackground = true,

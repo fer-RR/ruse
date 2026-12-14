@@ -79,6 +79,10 @@ public sealed class PresetSource
     public int FileTargetNote { get; set; } = 60;
     public float FilePitchCents { get; set; }
     public bool FileTapeMode { get; set; }
+    public string ChannelMode { get; set; } = "Auto";
+    public int ChannelPair { get; set; }
+    public int MonoChannel { get; set; }
+    public bool IncludeLfe { get; set; }
     public float ToneFrequency { get; set; } = 1000f;
     public string ToneWaveform { get; set; } = "Sine";
     public float ToneLevelDb { get; set; } = -18f;

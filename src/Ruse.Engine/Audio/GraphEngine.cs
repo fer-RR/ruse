@@ -12,7 +12,13 @@ namespace Ruse.App.Audio;
 /// </summary>
 internal sealed partial class GraphEngine : IDisposable
 {
+    // A render spike larger than this is either a bad graph or an OS
+    // suspension. Cap the feed-forward headroom so a single outlier cannot
+    // add unbounded monitoring latency.
+    internal const double MaxRenderHeadroomMs = 40.0;
+
     private readonly AudioGraph _graph;
+    private readonly RenderTimeTracker _renderTime = new();
 
     // Structure lock: serializes graph mutation with CompiledGraph construction
     // and the snapshot pointer swap. The render loop never takes this lock; it
@@ -60,6 +66,26 @@ internal sealed partial class GraphEngine : IDisposable
         }
     }
 
+    /// <summary>Smoothed worst-case render time of the active snapshot.</summary>
+    internal double RenderMilliseconds => _renderTime.Milliseconds;
+
+    /// <summary>
+    /// Feed-forward output target: the existing floor plus the measured render
+    /// time. The floor already contains one block and the endpoint period, so
+    /// this is the FastRoute-style "period + worst-case render" model.
+    /// </summary>
+    internal static int AdaptiveFloorFrames(int baseFloor, double renderMs)
+    {
+        if (!double.IsFinite(renderMs) || renderMs <= 0)
+        {
+            return baseFloor;
+        }
+
+        double clamped = Math.Min(renderMs, MaxRenderHeadroomMs);
+        int renderFrames = (int)Math.Ceiling(clamped * AudioEngineConfig.SampleRate / 1000.0);
+        return baseFloor + renderFrames;
+    }
+
     internal GraphEngine(AudioGraph graph)
     {
         _graph = graph;
@@ -87,6 +113,13 @@ internal sealed partial class GraphEngine : IDisposable
                     System.Runtime.GCSettings.LatencyMode =
                         System.Runtime.GCLatencyMode.SustainedLowLatency;
                     _latencyModeSet = true;
+
+                    // The startup burst (session restore, UI model, waveforms)
+                    // becomes garbage right about now. Collect it while no audio
+                    // is running instead of letting the first gen1 pause land
+                    // on a live route a few seconds later.
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced,
+                        blocking: true, compacting: true);
                 }
                 catch (InvalidOperationException)
                 {
@@ -319,7 +352,9 @@ internal sealed partial class GraphEngine : IDisposable
     {
         try
         {
-            var next = new CompiledGraph(_graph, _wakeCallback, AudioEngineConfig.BlockFrames, () => Invalidate());
+            var next = new CompiledGraph(
+                _graph, _wakeCallback, AudioEngineConfig.BlockFrames, _renderTime,
+                () => Invalidate());
             var old = _compiled;
             _compiled = next;
             if (old == null)
@@ -372,6 +407,40 @@ internal sealed partial class GraphEngine : IDisposable
         {
             afterDrain();
         }
+    }
+
+    private long _lastWakeWaitLog;
+
+    /// <summary>
+    /// Distinguishes "the renderer had nothing to do" from "the renderer was
+    /// not woken". With a running output the clock callback wakes us every
+    /// device period, so a long unsignaled wait means the callback stopped.
+    /// </summary>
+    private void ReportWakeWait(long startTicks, bool signaled)
+    {
+        double waitedMs = (Stopwatch.GetTimestamp() - startTicks) * 1000.0 /
+            Stopwatch.Frequency;
+        if (waitedMs <= 4.0)
+        {
+            return;
+        }
+
+        CompiledGraph? compiled = _compiled;
+        if (compiled == null || !compiled.HasRunningOutputs)
+        {
+            return;
+        }
+
+        long stamp = Environment.TickCount64;
+        if (stamp - Interlocked.Read(ref _lastWakeWaitLog) < 5000)
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _lastWakeWaitLog, stamp);
+        AudioFaultLog.ReportWarning(
+            $"Renderer waited {waitedMs:0.0} ms for the output clock " +
+            $"({(signaled ? "woken late" : "no wake")}).");
     }
 
     private void Loop()
@@ -441,7 +510,9 @@ internal sealed partial class GraphEngine : IDisposable
                     continue;
                 }
 
-                _wake.WaitOne(waitMs);
+                long waitStart = Stopwatch.GetTimestamp();
+                bool signaled = _wake.WaitOne(waitMs);
+                ReportWakeWait(waitStart, signaled);
             }
         }
         finally
@@ -471,6 +542,58 @@ internal sealed partial class GraphEngine : IDisposable
             // event now would turn a slow stop into an ObjectDisposedException
             // on the audio thread, so keep it alive for this process.
             AppLog.Warning("Graph renderer did not stop in time; leaving its wake event undisposed.");
+        }
+    }
+
+    /// <summary>
+    /// Smoothed worst-case graph render time. It lives on the engine rather than
+    /// a compiled snapshot so a graph edit does not briefly drop the adaptive
+    /// headroom and underrun a heavy route.
+    /// </summary>
+    private sealed class RenderTimeTracker
+    {
+        private const double ReleasePerBlock = 0.002;
+
+        private double _milliseconds;
+        private long _firstTicks;
+
+        public double Milliseconds => Volatile.Read(ref _milliseconds);
+
+        public void Report(long startTicks)
+        {
+            long now = Stopwatch.GetTimestamp();
+            long first = Interlocked.Read(ref _firstTicks);
+            if (first == 0)
+            {
+                Interlocked.CompareExchange(ref _firstTicks, startTicks, 0);
+                return;
+            }
+
+            // Ignore the first second: JIT, effect construction and the first
+            // device callback produce render spikes that do not describe the
+            // steady-state graph cost. The elastic ring covers that startup.
+            if (now - first < Stopwatch.Frequency)
+            {
+                return;
+            }
+
+            double milliseconds = (now - startTicks) * 1000.0 / Stopwatch.Frequency;
+            if (!double.IsFinite(milliseconds) || milliseconds < 0)
+            {
+                return;
+            }
+
+            // A 100 ms outlier is already far beyond real-time; clamp it so a
+            // debugger pause or OS suspension cannot poison the target.
+            milliseconds = Math.Min(milliseconds, 100.0);
+            double current = Volatile.Read(ref _milliseconds);
+            // Attack immediately, release slowly (half-life ~1.7 s at a 5 ms
+            // block). A transient heavy block should leave headroom for a while,
+            // while a permanently lighter graph still returns to the floor.
+            double next = milliseconds >= current
+                ? milliseconds
+                : current + ((milliseconds - current) * ReleasePerBlock);
+            Volatile.Write(ref _milliseconds, next);
         }
     }
 

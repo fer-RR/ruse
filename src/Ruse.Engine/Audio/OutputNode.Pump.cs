@@ -18,24 +18,46 @@ public sealed partial class OutputNode : IDisposable
 
         if (_recorder != null)
         {
-            // A file has no clock of its own, so produce exactly one block per
-            // elapsed 5 ms. Writing faster would only run the graph ahead of
-            // the live sources.
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            long produced = 0;
-            while (_running)
+            // A file has no clock of its own, so produce one block per
+            // elapsed block interval. Writing faster would only run the graph
+            // ahead of the live sources. Keep the 1 ms timer here as well: the
+            // recorder path returns before the device path's TimeBeginPeriod,
+            // and a 15.6 ms Sleep quantum made a clock-following recorder fall
+            // ~4% behind the graph producer.
+            TimeBeginPeriod(1);
+            try
             {
-                _watchdog?.Beat();
-                long due = (long)(clock.Elapsed.TotalSeconds * sampleRate);
-                if (produced < due)
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                long produced = 0;
+                while (_running)
                 {
-                    RenderChunkSafely(mix, temp, byteBuffer, channels);
-                    produced += framesPerChunk;
+                    _watchdog?.Beat();
+                    long due = (long)(clock.Elapsed.TotalSeconds * sampleRate);
+                    if (produced < due)
+                    {
+                        if (FollowGraphClock)
+                        {
+                            // A direct or ASIO callback owns the graph clock. Wait
+                            // for it to submit this block instead of writing
+                            // silence because our independent clock ran slightly
+                            // ahead. The wait is bounded so a stopped producer
+                            // cannot stall the recorder forever.
+                            WaitForEngineBlock(framesPerChunk, 50);
+                        }
+
+                        RenderChunkSafely(mix, temp, byteBuffer, channels);
+                        Interlocked.Increment(ref _recorderPumpBlocks);
+                        produced += framesPerChunk;
+                    }
+                    else
+                    {
+                        Thread.Sleep(1);
+                    }
                 }
-                else
-                {
-                    Thread.Sleep(1);
-                }
+            }
+            finally
+            {
+                TimeEndPeriod(1);
             }
 
             return;
@@ -177,6 +199,8 @@ public sealed partial class OutputNode : IDisposable
     private bool _outputPpmReady;
     private long _outputClockFrames;
     private long _outputClockLastTicks;
+    private bool _outputClockPrimed;
+    private int _outputPpmWarmup;
     private long _startedAt;
     private long _lastUnderrunTick;
     private long _lastPenaltyDecayTick;
@@ -189,6 +213,24 @@ public sealed partial class OutputNode : IDisposable
 
     /// <summary>Bytes allocated by the render thread while mixing (diagnostics).</summary>
     public long RenderAllocatedBytes { get; private set; }
+
+    private long _directTrimEvents;
+    private long _directTrimmedFrames;
+    private long _recorderPumpBlocks;
+    private long _recorderWaitTicks;
+
+    /// <summary>Blocks drained by the recorder pump (diagnostics).</summary>
+    public long RecorderPumpBlocks => Interlocked.Read(ref _recorderPumpBlocks);
+
+    /// <summary>Time a clock-following recorder waited for graph data (diagnostics).</summary>
+    public double RecorderWaitMs => Interlocked.Read(ref _recorderWaitTicks) * 1000.0 /
+        System.Diagnostics.Stopwatch.Frequency;
+
+    /// <summary>Number of times the direct consumer dropped old engine audio.</summary>
+    public long DirectTrimEvents => Interlocked.Read(ref _directTrimEvents);
+
+    /// <summary>Frames dropped by the direct consumer to bound its engine ring.</summary>
+    public long DirectTrimmedFrames => Interlocked.Read(ref _directTrimmedFrames);
 
     public static bool MeasureAllocations { get; set; }
 
@@ -214,6 +256,38 @@ public sealed partial class OutputNode : IDisposable
         }
 
         RenderChunk(mix, temp, byteBuffer, channels);
+    }
+
+    /// <summary>
+    /// Waits briefly for the graph producer to submit a full block. Used by a
+    /// clock-following recorder so a real-time producer can own the cadence.
+    /// </summary>
+    private void WaitForEngineBlock(int frames, int timeoutMs)
+    {
+        if (frames <= 0)
+        {
+            return;
+        }
+
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        long until = Environment.TickCount64 + Math.Max(1, timeoutMs);
+        try
+        {
+            while (_running && _engineBuffer.AvailableToRead / 2 < frames)
+            {
+                if (Environment.TickCount64 >= until)
+                {
+                    return;
+                }
+
+                Thread.Sleep(1);
+            }
+        }
+        finally
+        {
+            Interlocked.Add(ref _recorderWaitTicks,
+                System.Diagnostics.Stopwatch.GetTimestamp() - start);
+        }
     }
 
     /// <summary>
@@ -308,10 +382,10 @@ public sealed partial class OutputNode : IDisposable
         }
 
         int availableFrames = _engineBuffer.AvailableToRead / 2;
-        int maxFrames = 48000 * MaxEngineLatencyMs / 1000;
+        int maxFrames = AudioEngineConfig.SampleRate * MaxEngineLatencyMs / 1000;
         if (!IsFileRecorder && availableFrames > maxFrames)
         {
-            int keepFrames = 48000 * TrimEngineLatencyMs / 1000;
+            int keepFrames = AudioEngineConfig.SampleRate * TrimEngineLatencyMs / 1000;
             int dropped = _engineBuffer.Skip((availableFrames - keepFrames) * 2) / 2;
             if (dropped > 0)
             {
@@ -438,6 +512,14 @@ public sealed partial class OutputNode : IDisposable
             return;
         }
 
+        // The endpoint can ask for more than its reported period (for example
+        // two shared-mode periods). Keep the graph ring at least this large so
+        // a direct callback cannot short-read immediately after startup.
+        if (frames > MinimumEngineTargetFrames)
+        {
+            MinimumEngineTargetFrames = frames;
+        }
+
         try
         {
             FillDirectMix(frames);
@@ -510,8 +592,42 @@ public sealed partial class OutputNode : IDisposable
     private bool ShouldCountUnderrun() =>
         _renderedOnce || Environment.TickCount64 - _startedAt >= StartupUnderrunGraceMs;
 
+    private long _lastAsioCallbackTicks;
+    private long _lastAsioGapLogTicks;
+
+    /// <summary>
+    /// Records the spacing between driver callbacks. A gap here means the
+    /// driver or USB stack stalled, not the graph renderer.
+    /// </summary>
+    private void NoteAsioCallbackSpacing()
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long previous = Interlocked.Exchange(ref _lastAsioCallbackTicks, now);
+        if (previous == 0)
+        {
+            return;
+        }
+
+        double gapMs = (now - previous) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        if (gapMs <= 4.0)
+        {
+            return;
+        }
+
+        long stamp = Environment.TickCount64;
+        if (stamp - Interlocked.Read(ref _lastAsioGapLogTicks) < 5000)
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _lastAsioGapLogTicks, stamp);
+        AudioFaultLog.ReportWarning(
+            $"ASIO driver callback gap {gapMs:0.0} ms on '{Title}'.");
+    }
+
     private void FillDirectMix(int frames)
     {
+        NoteAsioCallbackSpacing();
         const int channels = 2;
         int crossfadeFrames = AudioEngineConfig.CrossfadeFrames;
         if (_engineTrimFade > crossfadeFrames)
@@ -526,16 +642,7 @@ public sealed partial class OutputNode : IDisposable
 
         int sampleCount = frames * channels;
         int availableFrames = _engineBuffer.AvailableToRead / channels;
-        int maxFrames = 48000 * MaxEngineLatencyMs / 1000;
-        if (!IsFileRecorder && availableFrames > maxFrames)
-        {
-            int keepFrames = 48000 * TrimEngineLatencyMs / 1000;
-            int dropped = _engineBuffer.Skip((availableFrames - keepFrames) * channels) / channels;
-            if (dropped > 0)
-            {
-                _engineTrimFade = crossfadeFrames;
-            }
-        }
+        TrimDirectEngineRing(channels, availableFrames);
 
         if (TryGetFanOutRatio(out double fanOutRatio))
         {
@@ -615,6 +722,42 @@ public sealed partial class OutputNode : IDisposable
         WakeEngine();
     }
 
+    /// <summary>
+    /// Bounds the direct consumer's engine ring. The graph renderer may fill
+    /// every output when a recorder or secondary pump still needs data; without
+    /// a consumer-side cap the primary direct output would accumulate that
+    /// burst as monitoring latency. Drops the oldest excess and fades the next
+    /// block.
+    /// </summary>
+    private void TrimDirectEngineRing(int channels, int availableFrames)
+    {
+        int framesPerBlock = Math.Max(1, AudioEngineConfig.BlockFrames);
+        int engineTarget = Math.Max(ElasticTargetFrames, AdaptiveTargetFrames);
+        int targetFrames = engineTarget > 0
+            ? engineTarget
+            : Math.Max(framesPerBlock, AudioEngineConfig.EngineCushionFrames);
+        int requiredFrames = Math.Max(
+            Math.Max(targetFrames, MinimumEngineTargetFrames),
+            framesPerBlock);
+        int keepFrames = requiredFrames + framesPerBlock;
+        int maxFrames = keepFrames + framesPerBlock * 2;
+        if (availableFrames <= maxFrames)
+        {
+            return;
+        }
+
+        int dropped = _engineBuffer.Skip((availableFrames - keepFrames) * channels) / channels;
+        if (dropped > 0)
+        {
+            Interlocked.Increment(ref _directTrimEvents);
+            Interlocked.Add(ref _directTrimmedFrames, dropped);
+            _engineTrimFade = AudioEngineConfig.CrossfadeFrames;
+        }
+    }
+
+    internal void TrimDirectEngineRingForTest() =>
+        TrimDirectEngineRing(2, _engineBuffer.AvailableToRead / 2);
+
     private bool TryGetFanOutRatio(out double ratio)
     {
         ratio = 1.0;
@@ -623,8 +766,9 @@ public sealed partial class OutputNode : IDisposable
             return false;
         }
 
-        int targetFrames = ElasticTargetFrames > 0
-            ? ElasticTargetFrames
+        int engineTarget = Math.Max(ElasticTargetFrames, AdaptiveTargetFrames);
+        int targetFrames = engineTarget > 0
+            ? engineTarget
             : Math.Max(AudioEngineConfig.BlockFrames, AudioEngineConfig.EngineCushionFrames);
         double bufferedFrames = _engineBuffer.AvailableToRead / 2.0;
         double error = (bufferedFrames - targetFrames) / Math.Max(1.0, targetFrames);
@@ -769,6 +913,20 @@ public sealed partial class OutputNode : IDisposable
         }
 
         int frames = bytes / Math.Max(1, channels * sizeof(float));
+        if (!_outputClockPrimed)
+        {
+            // Start the window on the first real callback, not at output
+            // start (the device-open gap would read as a huge clock error),
+            // and skip that callback's frames: they belong to the period
+            // before the window. Counting them biases the rate by one period
+            // per window (hundreds of ppm).
+            _outputClockPrimed = true;
+            _outputClock.Restart();
+            _outputClockFrames = 0;
+            _outputClockLastTicks = 0;
+            return;
+        }
+
         _outputClockFrames += frames;
         long now = _outputClock.ElapsedTicks;
         long interval = System.Diagnostics.Stopwatch.Frequency * 5;
@@ -784,9 +942,27 @@ public sealed partial class OutputNode : IDisposable
         }
 
         double rate = _outputClockFrames / seconds;
-        int bufferRate = _buffer?.WaveFormat.SampleRate ?? 48000;
+        int bufferRate = _buffer?.WaveFormat.SampleRate ?? AudioEngineConfig.SampleRate;
         double ppm = (rate / Math.Max(1, bufferRate) - 1.0) * 1_000_000.0;
-        _outputPpm = _outputPpmReady ? _outputPpm * 0.9 + ppm * 0.1 : ppm;
+
+        // A real device clock is within a few hundred ppm. A larger reading is
+        // a startup artifact (the clock window caught the device opening), and
+        // feeding it to the source converters would bend them for minutes.
+        ppm = Math.Clamp(ppm, -200.0, 200.0);
+
+        // Skip the first two windows outright: the first can include the
+        // device-open gap and the second its smoothing tail. Ten seconds in,
+        // the estimate is clean and the sources start compensating.
+        if (!_outputPpmReady && _outputPpmWarmup < 2)
+        {
+            _outputPpmWarmup++;
+            _outputClock.Restart();
+            _outputClockFrames = 0;
+            _outputClockLastTicks = 0;
+            return;
+        }
+
+        _outputPpm = _outputPpmReady ? _outputPpm * 0.5 + ppm * 0.5 : ppm;
         _outputPpmReady = true;
         AudioClock.ReportOutputPpm(_outputPpm);
         _outputClock.Restart();

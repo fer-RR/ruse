@@ -334,6 +334,10 @@ public sealed partial class AudioGraph : IDisposable
     {
         WithEngineLock(() =>
         {
+            // A plugin joining or leaving changes whether the graph can run at
+            // the device period; settle the block size before rebuilding the
+            // chains so their latency is computed from the final size.
+            output.RefreshGraphBlockAlignment();
             if (output.UseGraphEngine)
             {
                 // The graph renderer processes modifiers once and computes its

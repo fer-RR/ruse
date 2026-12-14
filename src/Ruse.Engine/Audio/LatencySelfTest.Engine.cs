@@ -182,6 +182,7 @@ public static partial class LatencySelfTest
         }
 
         bool starvation = buffer.StarvedBytes == 960 && buffer.StarvedReads == 1;
+        bool requestedRead = buffer.RequestedReadFrames == destination.Length / 8;
         buffer.Clear();
 
         // The pump waits for endpoint consumption instead of polling. An idle
@@ -200,7 +201,152 @@ public static partial class LatencySelfTest
         bool signalled = waitBuffer.WaitForConsumption(1000);
         reader.Join(1000);
         waitBuffer.Dispose();
-        return payload && starvation && buffer.BufferedBytes == 0 && idleWait && signalled;
+        return payload && starvation && requestedRead && buffer.BufferedBytes == 0 && idleWait && signalled;
+    }
+
+    public static bool TestDirectEngineTrim()
+    {
+        int oldBlock = AudioEngineConfig.BlockFrames;
+        OutputNode? output = null;
+        OutputNode? quiet = null;
+        OutputNode? adaptive = null;
+        try
+        {
+            AudioEngineConfig.BlockFrames = 240;
+            var block = new float[120 * 2];
+
+            output = OutputNode.CreateForTest(static (_, _) => { });
+            output.EnableGraphEngine();
+            output.ElasticTargetFrames = 120;
+            output.MinimumEngineTargetFrames = 120;
+            for (int i = 0; i < 16; i++)
+            {
+                output.SubmitEngineBlock(block);
+            }
+
+            double before = output.EngineBufferedFrames;
+            output.TrimDirectEngineRingForTest();
+            double after = output.EngineBufferedFrames;
+            // Keep = max(elastic, direct floor, block) + block = 480 frames.
+            bool trimmed = before >= 1900 && Math.Abs(after - 480) < 1;
+
+            quiet = OutputNode.CreateForTest(static (_, _) => { });
+            quiet.EnableGraphEngine();
+            quiet.ElasticTargetFrames = 120;
+            quiet.MinimumEngineTargetFrames = 120;
+            for (int i = 0; i < 6; i++)
+            {
+                quiet.SubmitEngineBlock(block);
+            }
+
+            double quietBefore = quiet.EngineBufferedFrames;
+            quiet.TrimDirectEngineRingForTest();
+            bool untouched = Math.Abs(quiet.EngineBufferedFrames - quietBefore) < 1;
+
+            // The adaptive floor must still bound the direct ring when the
+            // elastic ring is disabled.
+            adaptive = OutputNode.CreateForTest(static (_, _) => { });
+            adaptive.EnableGraphEngine();
+            adaptive.ElasticTargetFrames = 0;
+            adaptive.AdaptiveTargetFrames = 480;
+            adaptive.MinimumEngineTargetFrames = 120;
+            for (int i = 0; i < 16; i++)
+            {
+                adaptive.SubmitEngineBlock(block);
+            }
+
+            double adaptiveBefore = adaptive.EngineBufferedFrames;
+            adaptive.TrimDirectEngineRingForTest();
+            double adaptiveAfter = adaptive.EngineBufferedFrames;
+            bool adaptiveKept = adaptiveBefore >= 1900 &&
+                                Math.Abs(adaptiveAfter - 720) < 1;
+            return trimmed && untouched && adaptiveKept;
+        }
+        finally
+        {
+            output?.Dispose();
+            quiet?.Dispose();
+            adaptive?.Dispose();
+            AudioEngineConfig.BlockFrames = oldBlock;
+        }
+    }
+
+    public static bool TestExclusiveOptimizerContract()
+    {
+        bool hasExclusive25 = AudioConfigOptimizer.Candidates.Any(candidate =>
+            candidate.Exclusive && candidate.DirectOutput &&
+            Math.Abs(candidate.BlockMs - 2.5) < 0.001);
+        bool hasExclusive5 = AudioConfigOptimizer.Candidates.Any(candidate =>
+            candidate.Exclusive && candidate.DirectOutput &&
+            Math.Abs(candidate.BlockMs - 5.0) < 0.001);
+
+        var candidate = new AudioConfigOptimizer.Candidate(
+            "exclusive test", 2.5, "low", 0, 2.5, true, true, true);
+        var fallback = new AudioConfigOptimizer.Trial(
+            candidate, 12, 12, 0, 0, 0, 0, 0, 0, true, true, false, 2.0, 96000);
+        var clean = new AudioConfigOptimizer.Trial(
+            candidate, 12, 12, 0, 0, 0, 0, 0, 0, true, true, true, 2.0, 96000);
+
+        return hasExclusive25 && hasExclusive5 && !fallback.Clean && clean.Clean;
+    }
+
+    public static bool TestOptimizerClockRate()
+    {
+        var candidate = new AudioConfigOptimizer.Candidate(
+            "clock test", 5.0, "low", 0, 5.0, true, false, false);
+        AudioConfigOptimizer.Trial Make(long frames) => new(
+            candidate, 10, 10, 0, 0, 0, 0, 0, 0, true, false, false, 2.0, frames);
+
+        var exact = Make(96000);
+        var justInside = Make(94080);   // 98.0% of real time, inside tolerance
+        var shortByFour = Make(92160);  // 96.0%, outside tolerance
+        var fastByFour = Make(99840);   // 104.0%, outside tolerance
+        return exact.Clean && exact.ClockStable &&
+               justInside.Clean && justInside.ClockStable &&
+               !shortByFour.Clean && !shortByFour.ClockStable &&
+               !fastByFour.Clean && !fastByFour.ClockStable;
+    }
+
+    public static bool TestOutputPumpTarget()
+    {
+        // A 10 ms reported endpoint in the 1-period low profile, but WASAPI
+        // asks for 20 ms per read and the engine block is 5 ms. The pump must
+        // keep one real read plus one block ahead, not one reported period.
+        double readFloor = OutputNode.ComputePumpTargetMs(10, 1, 0, 960, 240, 48000, 0, 0);
+        bool coversRead = Math.Abs(readFloor - 30.0) < 1e-6;
+
+        // Two periods on a 10 ms endpoint require 20 ms even when the latest
+        // read was only 10 ms.
+        double periodFloor = OutputNode.ComputePumpTargetMs(10, 2, 0, 480, 240, 48000, 0, 0);
+        bool coversPeriods = Math.Abs(periodFloor - 20.0) < 1e-6;
+
+        // A 2 ms endpoint with a 2.5 ms block still gets two blocks of headroom.
+        double lowLatency = OutputNode.ComputePumpTargetMs(2, 1, 0, 96, 120, 48000, 0, 0);
+        bool keepsLowLatencyFloor = Math.Abs(lowLatency - 7.0) < 1e-6;
+
+        // Manual targets below the real read are raised instead of starving.
+        double manualFloor = OutputNode.ComputePumpTargetMs(10, 1, 3, 960, 240, 48000, 0, 0);
+        bool protectsManual = Math.Abs(manualFloor - 30.0) < 1e-6;
+
+        // Exclusive margin and adaptive penalty add on top, and the target is
+        // capped at the pump buffer's safe maximum.
+        double penalized = OutputNode.ComputePumpTargetMs(10, 1, 0, 480, 240, 48000, 2, 8);
+        double capped = OutputNode.ComputePumpTargetMs(10, 1, 0, 1920, 240, 48000, 10, 20);
+        bool addsAndCaps = Math.Abs(penalized - 30.0) < 1e-6 &&
+                           Math.Abs(capped - 40.0) < 1e-6;
+
+        return coversRead && coversPeriods && keepsLowLatencyFloor &&
+               protectsManual && addsAndCaps;
+    }
+
+    public static bool TestAdaptiveRenderHeadroom()
+    {
+        bool simple = GraphEngine.AdaptiveFloorFrames(240, 0.2) == 250;
+        bool heavy = GraphEngine.AdaptiveFloorFrames(240, 20.0) == 1200;
+        bool keepsExistingFloor = GraphEngine.AdaptiveFloorFrames(960, 1.0) == 1008;
+        bool capped = GraphEngine.AdaptiveFloorFrames(240, 100.0) == 2160;
+        bool invalid = GraphEngine.AdaptiveFloorFrames(240, double.NaN) == 240;
+        return simple && heavy && keepsExistingFloor && capped && invalid;
     }
 
     public static bool TestCaptureJitterBuffer()
@@ -291,9 +437,17 @@ public static partial class LatencySelfTest
             double blockMs = AudioEngineConfig.BlockFrames * 1000.0 /
                 AudioEngineConfig.SampleRate;
             double expected = Math.Ceiling(Math.Max(15.0, 10.0 + blockMs));
+            double timestampedFloor = SourceNode.CaptureFloorMs(10.0, timestamped: true);
+            source.ApplyCaptureBufferPolicy(10.0, timestamped: true, processLoopback: true);
+            double processFloor = SourceNode.CaptureFloorMs(
+                10.0, timestamped: true, processLoopback: true);
+            double expectedProcess = (10.0 * 2.0) + blockMs + 5.0;
 
-            return source.CaptureBufferMs >= expected &&
+            return source.CaptureBufferMs >= expectedProcess &&
+                Math.Abs(processFloor - expectedProcess) < 0.01 &&
                 Math.Abs(floor - expected) < 0.01 &&
+                timestampedFloor <= floor &&
+                timestampedFloor >= 10.0 + blockMs &&
                 SourceNode.CaptureFloorMs(2.5) > 2.5;
         }
         finally
@@ -689,7 +843,6 @@ public static partial class LatencySelfTest
                 return true;
             }
 
-            Console.WriteLine($"mixer test {name}: got {actual:0.####}, want {expected:0.####}");
             return false;
         }
 
@@ -836,6 +989,149 @@ public static partial class LatencySelfTest
         int last = 79 * 2;
         return Math.Abs(passThrough[last] - 80f) < 1e-6 &&
                Math.Abs(passThrough[last + 1] - 80f) < 1e-6;
+    }
+
+    public static bool TestTimestampDriftTracker()
+    {
+        const int rate = 48000;
+        const int frames = 480; // 10 ms
+        const long packetTicks = 100_000; // 10 ms in QPC units
+        static void Feed(
+            TimestampDriftTracker tracker,
+            double sourceRate,
+            ref long device,
+            ref long qpc,
+            int packets,
+            ref double? ppm,
+            ref CapturePacketTiming lastTiming)
+        {
+            double position = device;
+            for (int i = 0; i < packets; i++)
+            {
+                lastTiming = tracker.Update(frames, (long)Math.Round(position), qpc, rate,
+                    out double? value);
+                if (value is double measured)
+                {
+                    ppm = measured;
+                }
+
+                position += frames * sourceRate / rate;
+                qpc += packetTicks;
+            }
+
+            device = (long)Math.Round(position);
+        }
+
+        var exact = new TimestampDriftTracker();
+        long exactDevice = 10_000;
+        long exactQpc = 1_000_000;
+        double? exactPpm = null;
+        CapturePacketTiming exactTiming = CapturePacketTiming.Normal;
+        Feed(exact, rate, ref exactDevice, ref exactQpc, 440, ref exactPpm, ref exactTiming);
+        if (exactTiming != CapturePacketTiming.Normal ||
+            exactPpm is null || Math.Abs(exactPpm.Value) > 1.0)
+        {
+            return false;
+        }
+
+        var fast = new TimestampDriftTracker();
+        long fastDevice = 0;
+        long fastQpc = 0;
+        double? fastPpm = null;
+        CapturePacketTiming fastTiming = CapturePacketTiming.Normal;
+        Feed(fast, rate * 1.001, ref fastDevice, ref fastQpc, 440, ref fastPpm, ref fastTiming);
+        if (fastPpm is null || Math.Abs(fastPpm.Value - 1000.0) > 40.0)
+        {
+            return false;
+        }
+
+        // Process loopback often keeps the device position at 0; QPC plus the
+        // packet frame count must still estimate a stable clock.
+        var qpcOnly = new TimestampDriftTracker();
+        long qpcOnlyQpc = 0;
+        double? qpcOnlyPpm = null;
+        CapturePacketTiming qpcOnlyTiming = CapturePacketTiming.Normal;
+        for (int i = 0; i < 440; i++)
+        {
+            qpcOnlyTiming = qpcOnly.Update(frames, 0, qpcOnlyQpc, rate, out double? value);
+            if (value is double measured)
+            {
+                qpcOnlyPpm = measured;
+            }
+
+            qpcOnlyQpc += packetTicks;
+        }
+
+        if (qpcOnly.Disabled || qpcOnlyPpm is null ||
+            Math.Abs(qpcOnlyPpm.Value) > 1.0)
+        {
+            return false;
+        }
+
+        var gap = new TimestampDriftTracker();
+        long gapDevice = 0;
+        long gapQpc = 0;
+        gap.Update(frames, gapDevice, gapQpc, rate, out _);
+        gapDevice += frames;
+        gapQpc += packetTicks;
+        gap.Update(frames, gapDevice, gapQpc, rate, out _);
+        gapDevice += frames * 3;
+        gapQpc += packetTicks;
+        if (gap.Update(frames, gapDevice, gapQpc, rate, out _) != CapturePacketTiming.Gap)
+        {
+            return false;
+        }
+
+        var duplicate = new TimestampDriftTracker();
+        long duplicateDevice = 0;
+        long duplicateQpc = 0;
+        duplicate.Update(frames, duplicateDevice, duplicateQpc, rate, out _);
+        duplicateDevice += frames;
+        duplicateQpc += packetTicks;
+        duplicate.Update(frames, duplicateDevice, duplicateQpc, rate, out _);
+        if (duplicate.Update(frames, duplicateDevice, duplicateQpc, rate, out _) !=
+            CapturePacketTiming.Duplicate)
+        {
+            return false;
+        }
+
+        var bad = new TimestampDriftTracker();
+        long badQpc = 0;
+        for (int i = 0; i < 30; i++)
+        {
+            bad.Update(frames, 0, badQpc, rate, out _);
+            badQpc += 1_000_000; // 100 ms gap between 10 ms packets
+        }
+
+        return bad.Disabled;
+    }
+
+    public static bool TestModeCrossfade()
+    {
+        var crossfade = new ModeCrossfade();
+        var block = new float[16 * 2];
+        for (int frame = 0; frame < 16; frame++)
+        {
+            block[frame * 2] = 1f;
+            block[frame * 2 + 1] = 1f;
+        }
+
+        crossfade.Begin(0f, 0f, 8);
+        crossfade.Apply(block.AsSpan(), 2, 0, 16);
+
+        if (Math.Abs(block[0]) > 1e-6f ||
+            Math.Abs(block[7 * 2] - 0.875f) > 1e-4f ||
+            Math.Abs(block[8 * 2] - 1f) > 1e-6f ||
+            crossfade.Active ||
+            crossfade.Remaining != 0)
+        {
+            return false;
+        }
+
+        // The next block is already past the fade and must pass through.
+        Array.Clear(block);
+        crossfade.Apply(block.AsSpan(), 2, 0, 16);
+        return block.All(sample => sample == 0f);
     }
 
     public static bool TestOutputDriftResampler()
@@ -1055,7 +1351,6 @@ public static partial class LatencySelfTest
             var track = timeline.AddTrack("Processing");
             if (!timeline.AddClip(track.Id, input, out string addError))
             {
-                Console.WriteLine("timeline processing add clip: " + addError);
                 return false;
             }
 
@@ -1064,7 +1359,7 @@ public static partial class LatencySelfTest
                 Math.Abs(gain - 0.987f / peak) > 1e-3f ||
                 Math.Abs(clip.Gain - gain) > 1e-6f)
             {
-                Console.WriteLine(
+                    Console.WriteLine(
                     $"timeline processing normalize: gain={gain:0.######} want={0.987f / peak:0.######} " +
                     $"clip={clip.Gain:0.######} error={normalizeError}");
                 return false;
@@ -1072,7 +1367,6 @@ public static partial class LatencySelfTest
 
             if (clip.Audio == null || clip.Audio.Length < 2)
             {
-                Console.WriteLine("timeline processing reverse: clip audio is missing");
                 return false;
             }
 
@@ -1081,7 +1375,7 @@ public static partial class LatencySelfTest
                 clip.Audio == null ||
                 Math.Abs(clip.Audio[0] - originalLast) > 1e-5f)
             {
-                Console.WriteLine(
+                    Console.WriteLine(
                     $"timeline processing reverse: first={(clip.Audio != null ? clip.Audio[0] : 0f):0.######} " +
                     $"last={originalLast:0.######} error={reverseError}");
                 return false;
@@ -1091,7 +1385,7 @@ public static partial class LatencySelfTest
             var reloaded = timeline.Project.Tracks[0].Clips[0];
             if (reloaded.Audio == null || Math.Abs(reloaded.Audio[0] - originalLast) > 1e-5f)
             {
-                Console.WriteLine(
+                    Console.WriteLine(
                     $"timeline processing reverse reload: first={(reloaded.Audio != null ? reloaded.Audio[0] : 0f):0.######} " +
                     $"last={originalLast:0.######}");
                 return false;
@@ -1104,7 +1398,7 @@ public static partial class LatencySelfTest
                 start != 0 || length != frames || consolidatedAudio.Length != frames * 2 ||
                 !File.Exists(consolidated) || new FileInfo(consolidated).Length <= 44)
             {
-                Console.WriteLine(
+                    Console.WriteLine(
                     $"timeline processing consolidate: start={start} length={length} frames={frames} " +
                     $"audio={consolidatedAudio.Length} exists={File.Exists(consolidated)} error={consolidateError}");
                 return false;
@@ -1114,7 +1408,7 @@ public static partial class LatencySelfTest
                     0, frames, range, out float[] rangeAudio, out string rangeError) ||
                 rangeAudio.Length != frames * 2)
             {
-                Console.WriteLine(
+                    Console.WriteLine(
                     $"timeline processing range: audio={rangeAudio.Length} error={rangeError}");
                 return false;
             }
@@ -1122,7 +1416,7 @@ public static partial class LatencySelfTest
             bool rangeOk = File.Exists(range) && new FileInfo(range).Length > 44;
             if (!rangeOk)
             {
-                Console.WriteLine(
+                    Console.WriteLine(
                     $"timeline processing range file: exists={File.Exists(range)} " +
                     $"size={(File.Exists(range) ? new FileInfo(range).Length : 0)}");
             }

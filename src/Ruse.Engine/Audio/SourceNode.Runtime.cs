@@ -7,13 +7,60 @@ namespace Ruse.App.Audio;
 
 public sealed partial class SourceNode : IDisposable
 {
-    private void UpdateClockDrift(int frames)
+    private CapturePacketTiming UpdateClockDrift(int frames, AudioPacketEventArgs packet)
     {
         if (_converter == null || _sourceSampleRate <= 0 || frames <= 0)
         {
-            return;
+            return CapturePacketTiming.Normal;
         }
 
+        if (!_timestampDrift.Disabled && packet.HasTimestamps && packet.QpcPosition > 0)
+        {
+            CapturePacketTiming timing = _timestampDrift.Update(
+                frames,
+                packet.DevicePosition,
+                packet.QpcPosition,
+                _sourceSampleRate,
+                out double? measuredPpm);
+            if (timing != CapturePacketTiming.Normal)
+            {
+                _driftWindows = 0;
+            }
+
+            if (measuredPpm is double ppm)
+            {
+                UpdateDriftEstimate(ppm, smoothing: 0.5);
+            }
+
+            if (_timestampDrift.Disabled)
+            {
+                if (!_timestampDisabledLogged)
+                {
+                    _timestampDisabledLogged = true;
+                    Ruse.App.Diagnostics.AppLog.Warning(
+                        $"Capture timestamps for '{Title}' were inconsistent " +
+                        $"(frames {_timestampDrift.LastFrames}, " +
+                        $"device delta {_timestampDrift.LastDeviceDelta}, " +
+                        $"QPC delta {_timestampDrift.LastQpcDelta}); using the stopwatch drift estimator.");
+                }
+
+                _driftWindows = 0;
+                UpdateStopwatchClockDrift(frames);
+            }
+
+            return timing;
+        }
+
+        UpdateStopwatchClockDrift(frames);
+        return CapturePacketTiming.Normal;
+    }
+
+    /// <summary>
+    /// Fallback for captures that do not expose packet timestamps (ASIO input,
+    /// files, generators, network). Keeps the previous 10-second windows.
+    /// </summary>
+    private void UpdateStopwatchClockDrift(int frames)
+    {
         long now = Stopwatch.GetTimestamp();
         if (_driftLastPacketTicks != 0 &&
             now - _driftLastPacketTicks > Stopwatch.Frequency / 4)
@@ -40,49 +87,76 @@ public sealed partial class SourceNode : IDisposable
 
         double measuredRate = _driftFrames / elapsed;
         double sourcePpm = (measuredRate / _sourceSampleRate - 1.0) * 1_000_000.0;
+        UpdateDriftEstimate(sourcePpm, smoothing: 0.1);
+        _driftFrames = 0;
+        _driftLastTicks = now;
+    }
+
+    private void UpdateDriftEstimate(double sourcePpm, double smoothing)
+    {
+        if (!double.IsFinite(sourcePpm))
+        {
+            return;
+        }
+
         if (_driftWindows == 0)
         {
             // Seed with the first window rather than running it through the
-            // IIR: a noisy startup estimate would otherwise take many minutes
+            // IIR: a noisy startup estimate would otherwise take many windows
             // to converge and bend the resampler while it does.
             _driftPpm = sourcePpm;
         }
         else if (Math.Abs(sourcePpm - _driftPpm) >= 100.0)
         {
             // The first window was an outlier, or the device clock changed.
-            // Re-seed instead of converging at 10% per ten seconds.
             _driftPpm = sourcePpm;
         }
         else if (Math.Abs(sourcePpm - _driftPpm) >= 2.0)
         {
             // A 2 ppm deadband keeps estimator noise out of the resampler.
-            _driftPpm = _driftPpm * 0.9 + sourcePpm * 0.1;
+            _driftPpm = (_driftPpm * (1.0 - smoothing)) + (sourcePpm * smoothing);
         }
 
         _driftWindows++;
-        if (_driftWindows >= 2)
+        if (_driftWindows >= 2 && !_driftReady)
         {
-            // The first window is often noisy (the capture stream is still
-            // settling). Do not engage the resampler or native correction
-            // until a second full window confirms the estimate.
             _driftReady = true;
+            string mode = _timestampDrift.Disabled ? "stopwatch" : "packet timestamp";
+            Ruse.App.Diagnostics.AppLog.Info(
+                $"Capture clock for '{Title}': drift {_driftPpm:+0.0;-0.0;0.0} ppm locked " +
+                $"from {mode} windows.");
         }
 
         if (_driftReady)
         {
-            double outputPpm = double.IsNaN(_outputClockPpm) ? 0.0 : _outputClockPpm;
-            double correction = Math.Clamp(_driftPpm - outputPpm, -500.0, 500.0);
-            _converter.SetDriftPpm(correction);
+            ApplyConverterDrift();
+        }
+    }
+
+    /// <summary>
+    /// Applies the measured clock correction plus the capture-ring servo to
+    /// the source converter. Runs on the capture thread.
+    /// </summary>
+    private void ApplyConverterDrift()
+    {
+        if (!_driftReady)
+        {
+            return;
         }
 
-        _driftFrames = 0;
-        _driftLastTicks = now;
+        double outputPpm = double.IsNaN(_outputClockPpm) ? 0.0 : _outputClockPpm;
+        double correction = Math.Clamp(
+            _driftPpm - outputPpm + _servoPpm, -500.0, 500.0);
+        _converter?.SetDriftPpm(correction);
     }
 
     /// <summary>Measured source clock error relative to the engine output clock.</summary>
     public double DriftPpm => _driftReady
         ? _driftPpm - (double.IsNaN(_outputClockPpm) ? 0.0 : _outputClockPpm)
         : double.NaN;
+
+    /// <summary>Raw source clock error against the packet timestamps, before output compensation.</summary>
+    public double SourceDriftPpm => _driftReady ? _driftPpm : double.NaN;
 
     /// <summary>Uses a specific output clock when this source reaches one device.</summary>
     public void SetOutputClockPpm(double? ppm)
@@ -91,6 +165,9 @@ public sealed partial class SourceNode : IDisposable
             ? Math.Clamp(value, -1000.0, 1000.0)
             : double.NaN;
     }
+
+    /// <summary>True when at least one consumer is reading this source.</summary>
+    public bool HasConsumers => Volatile.Read(ref _subscriptionSnapshot).Length > 0;
 
     /// <summary>Captured audio waiting to be consumed, in ms.</summary>
     public double BufferedMs
@@ -207,8 +284,16 @@ public sealed partial class SourceNode : IDisposable
         }
     }
 
-    internal void SetTestNativeFormat(int channels, int sampleRate) =>
-        SetSourceFormat(channels, sampleRate);
+    internal void SetTestNativeFormat(
+        int channels,
+        int sampleRate,
+        uint channelMask = 0,
+        bool preferDiscreteLayout = false) =>
+        SetSourceFormat(
+            channels,
+            sampleRate,
+            channelMask: channelMask,
+            preferDiscreteLayout: preferDiscreteLayout);
 
     public void Stop()
     {
@@ -284,6 +369,7 @@ public sealed partial class SourceNode : IDisposable
         _meterDbRight = -60f;
         _clipping = false;
         CapturedFrames = 0;
+        ResetCaptureServo();
     }
 
     public void Dispose()

@@ -197,16 +197,16 @@ public sealed partial class SourceNode : IDisposable
         private int _fadeOnOverflow;
         private long _overflowedFrames;
         private long _lastOverflowLog;
-        private float _lastLeft;
-        private float _lastRight;
+        private const int MaxNativeChannels = 8;
+        private readonly float[] _last = new float[MaxNativeChannels];
 
         internal NativeSubscription(SourceNode owner, int sampleRate, int channels)
         {
             _owner = owner;
             SampleRate = sampleRate;
-            Channels = channels;
+            Channels = Math.Clamp(channels, 1, MaxNativeChannels);
             _buffer = new FloatRingBuffer(
-                Math.Max(96_000, sampleRate * channels * 2), channels);
+                Math.Max(96_000, sampleRate * Channels * 2), Channels);
         }
 
         public int SampleRate { get; }
@@ -311,8 +311,7 @@ public sealed partial class SourceNode : IDisposable
 
                 _primed = true;
                 _fadeRemaining = prefillFrames > 0 ? crossfadeFrames : 0;
-                _lastLeft = 0f;
-                _lastRight = 0f;
+                Array.Clear(_last);
             }
             else if (prefillFrames > 0 && _fadeRemaining == 0)
             {
@@ -339,11 +338,11 @@ public sealed partial class SourceNode : IDisposable
                 {
                     float t = 1f - ((_fadeRemaining - frame) / (float)crossfadeFrames);
                     int index = frame * channels;
-                    destination[index] = _lastLeft + ((destination[index] - _lastLeft) * t);
-                    if (channels > 1)
+                    for (int channel = 0; channel < channels; channel++)
                     {
-                        destination[index + 1] =
-                            _lastRight + ((destination[index + 1] - _lastRight) * t);
+                        float last = _last[channel];
+                        destination[index + channel] =
+                            last + ((destination[index + channel] - last) * t);
                     }
                 }
 
@@ -354,20 +353,16 @@ public sealed partial class SourceNode : IDisposable
             {
                 int missing = frames - readFrames;
                 int fadeFrames = Math.Min(missing, crossfadeFrames);
-                float lastLeft = readFrames > 0
-                    ? destination[(readFrames - 1) * channels]
-                    : _lastLeft;
-                float lastRight = channels > 1
-                    ? (readFrames > 0 ? destination[((readFrames - 1) * channels) + 1] : _lastRight)
-                    : lastLeft;
                 for (int frame = 0; frame < fadeFrames; frame++)
                 {
                     float t = 1f - ((frame + 1) / (float)Math.Max(1, fadeFrames));
                     int index = (readFrames + frame) * channels;
-                    destination[index] = lastLeft * t;
-                    if (channels > 1)
+                    for (int channel = 0; channel < channels; channel++)
                     {
-                        destination[index + 1] = lastRight * t;
+                        float last = readFrames > 0
+                            ? destination[((readFrames - 1) * channels) + channel]
+                            : _last[channel];
+                        destination[index + channel] = last * t;
                     }
                 }
 
@@ -375,15 +370,15 @@ public sealed partial class SourceNode : IDisposable
                 destination[clearStart..].Clear();
                 _starved = true;
                 _fadeRemaining = 0;
-                _lastLeft = 0f;
-                _lastRight = 0f;
+                Array.Clear(_last);
             }
             else if (readFrames > 0)
             {
-                _lastLeft = destination[(readFrames - 1) * channels];
-                _lastRight = channels > 1
-                    ? destination[((readFrames - 1) * channels) + 1]
-                    : _lastLeft;
+                int lastFrame = (readFrames - 1) * channels;
+                for (int channel = 0; channel < channels; channel++)
+                {
+                    _last[channel] = destination[lastFrame + channel];
+                }
             }
 
             return read;
@@ -398,8 +393,7 @@ public sealed partial class SourceNode : IDisposable
             _starved = false;
             _fadeRemaining = 0;
             Volatile.Write(ref _fadeOnOverflow, 0);
-            _lastLeft = 0f;
-            _lastRight = 0f;
+            Array.Clear(_last);
         }
 
         public void Dispose()
@@ -434,13 +428,13 @@ public sealed partial class SourceNode : IDisposable
 
     /// <summary>
     /// Creates a raw, native-rate copy of this source for a passthrough output.
-    /// Returns null until the capture format is known and is mono or stereo.
+    /// Returns null until the capture format is known.
     /// </summary>
     public NativeSubscription? SubscribeNative()
     {
         int rate = _sourceSampleRate;
         int channels = _sourceChannels;
-        if (rate <= 0 || channels is < 1 or > 2)
+        if (rate <= 0 || channels is < 1 or > 8)
         {
             return null;
         }

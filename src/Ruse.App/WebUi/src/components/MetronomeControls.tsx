@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { send } from '../bridge';
 import type { RuseFlowNode } from '../flow';
-import type { NodeTelemetry } from '../types';
 import { useI18n } from '../i18n';
+import { useNodeTelemetry } from '../telemetry';
 
 const BEATS_PER_BAR = [2, 3, 4, 6] as const;
 
-export default function MetronomeControls({ node, telemetry }: { node: RuseFlowNode['data']; telemetry?: NodeTelemetry }) {
+export default function MetronomeControls({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
+  const telemetry = useNodeTelemetry(node.id);
   const beatActive = (telemetry?.level ?? 0) > 0.02;
   const [bpm, setBpm] = useState(node.metronomeBpm ?? 120);
   const [beats, setBeats] = useState(node.metronomeBeatsPerBar ?? 4);

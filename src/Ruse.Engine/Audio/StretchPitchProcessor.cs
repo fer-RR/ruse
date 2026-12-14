@@ -12,12 +12,12 @@ public sealed class StretchPitchProcessor : IAudioProcessor, IParameterizedProce
 {
     public const string Id = "pitch-shift-stretch";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int Channels = 2;
     private const int BlockSamples = 2048;
     private const int IntervalSamples = 512;
     private const int MaxFrames = 8192;
-    private const float TonalityLimit = 8000f / SampleRate;
+    private static float TonalityLimit => 8000f / SampleRate;
 
     private readonly Stretch _stretch;
     private readonly float[] _wet = new float[MaxFrames * Channels];

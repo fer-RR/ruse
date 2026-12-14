@@ -7,6 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "npm run check-locales && npm run typecheck && vite build",
     "check-locales": "node scripts/check-locales.mjs",
+    "generate-icons": "node scripts/generate-icon-sprite.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit --checkers 4"
   },

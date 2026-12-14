@@ -1,8 +1,9 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
+import { useUpdateNodeInternals } from '@xyflow/react';
 import {
-  Activity, Check, ClipboardPaste, Copy, FileText, FolderOpen, Mic, Play, Radio, Save, Settings, Sparkles, Square, Volume2, VolumeX, X,
-} from 'lucide-react';
+  Activity, Check, ChevronDown, ChevronUp, ClipboardPaste, Copy, FileText, FolderOpen, Mic, Play, Radio, Save, Settings, Sparkles, Square, Volume2, VolumeX, X,
+} from './icons';
 import { send } from '../bridge';
 import { formatGainDb, nextVolumeValue } from '../gain';
 import type { RuseFlowNode } from '../flow';
@@ -12,6 +13,7 @@ import { useCoalescedCallback } from '../useCoalescedCallback';
 import { useNodeTelemetry } from '../telemetry';
 import type { NodeTelemetry } from '../types';
 import FileStemPanel from './FileStemPanel';
+import LazySelect from './LazySelect';
 import NumberField from './NumberField';
 import NetworkChat from './NetworkChat';
 import { formatBytes, formatDb, formatTime, noteName, NOTE_OPTIONS } from './nodeFormat';
@@ -93,12 +95,117 @@ function VolumeControlImpl({ node }: { node: RuseFlowNode['data'] }) {
   );
 }
 
+function SourceChannelControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
+  const { t } = useI18n();
+  const channels = Math.max(0, node.channels ?? 0);
+  const mode = node.channelMode ?? 'Auto';
+  const effectiveMode = node.effectiveChannelMode ?? mode;
+  const pair = node.channelPair ?? 0;
+  const mono = node.monoChannel ?? 0;
+  const pairOptions = useMemo(() => {
+    const count = Math.ceil(channels / 2);
+    return Array.from({ length: count }, (_, index) => {
+      const first = index * 2 + 1;
+      const second = Math.min(index * 2 + 2, channels);
+      return {
+        value: String(index),
+        label: second > first
+          ? `${t('Channels')} ${first}+${second}`
+          : `${t('Channel')} ${first}`,
+      };
+    });
+  }, [channels, t]);
+  const monoOptions = useMemo(
+    () => Array.from({ length: channels }, (_, index) => ({
+      value: String(index),
+      label: `${t('Channel')} ${index + 1}`,
+    })),
+    [channels, t]);
+  const modeOptions = useMemo(() => [
+    { value: 'Auto', label: t('Auto') },
+    { value: 'StereoPair', label: t('Stereo pair') },
+    { value: 'Mono', label: t('Mono') },
+    ...(node.hasSurroundLayout || mode === 'SurroundDownmix'
+      ? [{ value: 'SurroundDownmix', label: t('Surround downmix') }]
+      : []),
+  ], [mode, node.hasSurroundLayout, t]);
+
+  if (!node.hasChannelChoice || channels <= 2) return null;
+
+  const commit = (next: {
+    mode?: string;
+    pair?: number;
+    mono?: number;
+    lfe?: boolean;
+  }) => send('source-channels', {
+    id: node.id,
+    mode: next.mode ?? mode,
+    pair: next.pair ?? pair,
+    mono: next.mono ?? mono,
+    lfe: next.lfe ?? node.includeLfe === true,
+  });
+
+  return (
+    <div className="source-channel-controls nodrag">
+      <div className="source-channel-head">
+        <span>{t('Input channels')}</span>
+        <b title={node.channelLayout}>{node.channelLayout}</b>
+      </div>
+      <label className="source-channel-row">
+        <span>{t('Mode')}</span>
+        <LazySelect
+          value={mode}
+          options={modeOptions}
+          onChange={value => commit({ mode: value })}
+          ariaLabel={t('Input channels')}
+        />
+      </label>
+      {effectiveMode === 'StereoPair' && pairOptions.length > 1 && (
+        <label className="source-channel-row">
+          <span>{t('Channels')}</span>
+          <LazySelect
+            value={String(pair)}
+            options={pairOptions}
+            onChange={value => commit({ mode: 'StereoPair', pair: Number(value) })}
+            ariaLabel={t('Channels')}
+          />
+        </label>
+      )}
+      {mode === 'Mono' && monoOptions.length > 1 && (
+        <label className="source-channel-row">
+          <span>{t('Channel')}</span>
+          <LazySelect
+            value={String(mono)}
+            options={monoOptions}
+            onChange={value => commit({ mono: Number(value) })}
+            ariaLabel={t('Channel')}
+          />
+        </label>
+      )}
+      {effectiveMode === 'SurroundDownmix' && node.hasLfe && (
+        <label className="source-channel-lfe" title={t('Adds the LFE channel at low level with a 120 Hz low-pass.')}>
+          <input
+            type="checkbox"
+            checked={node.includeLfe === true}
+            onChange={event => commit({ lfe: event.target.checked })}
+          />
+          <span>{t('Include LFE')}</span>
+        </label>
+      )}
+    </div>
+  );
+}
+
+export const SourceChannelControls = memo(SourceChannelControlsImpl);
+
 function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; telemetry?: NodeTelemetry }) {
   const { t } = useI18n();
   const [seekValue, setSeekValue] = useState<number | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisDismissed, setAnalysisDismissed] = useState(false);
   const [stemsOpen, setStemsOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const updateNodeInternals = useUpdateNodeInternals();
   const stemPhase = node.stemPhase ?? 'idle';
   const stemBusy = stemPhase === 'downloading' || stemPhase === 'separating' ||
     stemPhase === 'preparing' || stemPhase === 'queued';
@@ -119,6 +226,14 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
   const rootNote = node.fileRootNote ?? 60;
   const targetNote = node.fileTargetNote ?? 60;
   const pitchCents = Math.round(node.filePitchCents ?? 0);
+  const rootNoteOptions = useMemo(
+    () => NOTE_OPTIONS.map(note => ({ value: String(note), label: noteName(note) })),
+    []);
+  const targetNoteOptions = useMemo(
+    () => NOTE_OPTIONS
+      .filter(note => note >= rootNote - 24 && note <= rootNote + 24)
+      .map(note => ({ value: String(note), label: noteName(note) })),
+    [rootNote]);
   const transpose = targetNote - rootNote + pitchCents / 100;
   const commitNote = (root: number, target: number, cents: number) =>
     send('file-player-note', { id: node.id, root, target, cents });
@@ -142,6 +257,10 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
     root.classList.toggle('file-analysis-open', showAnalysisPanel);
     return () => root.classList.remove('file-analysis-open');
   }, [showAnalysisPanel]);
+
+  useEffect(() => {
+    updateNodeInternals(node.id);
+  }, [advanced, node.id, updateNodeInternals]);
 
   const commitSeek = () => {
     if (seekValue === null || duration <= 0) return;
@@ -181,15 +300,15 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
       {node.fileOutputs && node.fileOutputs.length > 0 && (
         <label className="file-player-output">
           <span>{t('Output')}</span>
-          <select
+          <LazySelect
             value={node.fileOutputId ?? ''}
-            onChange={event => send('file-player-output', { id: node.id, outputId: event.target.value })}
-          >
-            <option value="">{t('None')}</option>
-            {node.fileOutputs.map(output => (
-              <option key={output.id} value={output.id}>{output.name}</option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t('None') },
+              ...(node.fileOutputs ?? []).map(output => ({ value: output.id, label: output.name })),
+            ]}
+            onChange={value => send('file-player-output', { id: node.id, outputId: value })}
+            ariaLabel={t('Output')}
+          />
         </label>
       )}
       <div className="file-player-actions">
@@ -206,124 +325,144 @@ function FilePlayerControls({ node, telemetry }: { node: RuseFlowNode['data']; t
           <Square size={11} /> {t('Stop')}
         </button>
         <button className="small-button" onClick={() => send('file-player-file', { id: node.id })}>{t('Choose file')}</button>
-        <button className="small-button" disabled={!hasFile} onClick={() => send('file-player-restart', { id: node.id })}>{t('Restart')}</button>
-        <button
-          className="small-button"
-          disabled={!hasFile || analyzing}
-          onClick={() => {
-            setAnalysisDismissed(false);
-            setAnalyzing(true);
-            send('file-player-analyze', { id: node.id });
-          }}
-        >
-          <Activity size={11} /> {analyzing ? t('Analyzing...') : t('Analyze')}
-        </button>
-        <button
-          className="small-button"
-          disabled={!hasFile}
-          title={t('Separate stems')}
-          onClick={() => setStemsOpen(true)}
-        >
-          <Sparkles size={11} /> {t('Stems')}
-        </button>
-        <button
-          className="small-button"
-          disabled={!hasFile}
-          title={t('Find lyrics')}
-          onClick={() => send('lyrics-find', { id: node.id, refresh: false })}
-        >
-          <FileText size={11} /> {t('Lyrics')}
-        </button>
-        <button
-          className="small-button"
-          disabled={!hasFile}
-          title={t('Sing with karaoke scoring')}
-          onClick={() => send('score-open', { id: node.id })}
-        >
-          <Mic size={11} /> {t('Sing')}
-        </button>
-        <button
-          className="icon-button compact"
-          title={t('Stem settings')}
-          aria-label={t('Stem settings')}
-          onClick={() => window.dispatchEvent(new CustomEvent('ruse-open-settings', { detail: { tab: 'stems' } }))}
-        >
-          <Settings size={12} />
-        </button>
-        <label className="file-player-speed">
-          <span>{t('Speed')}</span>
-          <select value={node.fileSpeed ?? 1} onChange={event => send('file-player-speed', { id: node.id, value: Number(event.target.value) })}>
-            {[0.5, 0.75, 1, 1.25, 1.5, 2].map(speed => <option key={speed} value={speed}>{speed}x</option>)}
-          </select>
-        </label>
-        <label className="file-player-loop">
-          <input
-            type="checkbox"
-            checked={node.fileLoop === true}
-            onChange={event => send('file-player-loop', { id: node.id, value: event.target.checked })}
-          />
-          <span>{t('Loop')}</span>
-        </label>
-      </div>
-      <div className="file-player-note nodrag">
-        <label>
-          <span>{t('Root')}</span>
-          <select
-            value={rootNote}
-            onChange={event => {
-              const nextRoot = Number(event.target.value);
-              commitNote(nextRoot, Math.max(nextRoot - 24, Math.min(nextRoot + 24, targetNote)), pitchCents);
-            }}
-            title={t('Sample root note')}
-          >
-            {NOTE_OPTIONS.map(note => <option key={note} value={note}>{noteName(note)}</option>)}
-          </select>
-        </label>
         <button
           type="button"
-          className="icon-button compact"
-          title={t('Detect root note')}
-          aria-label={t('Detect root note')}
-          disabled={!hasFile}
-          onClick={() => send('file-player-detect-note', { id: node.id })}
-        ><Activity size={11} /></button>
-        <label>
-          <span>{t('Note')}</span>
-          <select
-            value={targetNote}
-            onChange={event => commitNote(rootNote, Number(event.target.value), pitchCents)}
-            title={t('Target note')}
-          >
-            {NOTE_OPTIONS
-              .filter(note => note >= rootNote - 24 && note <= rootNote + 24)
-              .map(note => <option key={note} value={note}>{noteName(note)}</option>)}
-          </select>
-        </label>
-        <label className="file-player-tape" title={t('Pitch and length follow each other')}>
-          <input
-            type="checkbox"
-            checked={node.fileTapeMode === true}
-            onChange={event => send('file-player-tape', { id: node.id, value: event.target.checked })}
-          />
-          <span>{t('Tape')}</span>
-        </label>
-        <label className="file-player-cents">
-          <span>{t('Fine')}</span>
-          <input
-            type="range"
-            min={-100}
-            max={100}
-            step={1}
-            value={pitchCents}
-            onChange={event => commitNote(rootNote, targetNote, Number(event.target.value))}
-            aria-label={t('Fine tune')}
-          />
-          <span>{pitchCents > 0 ? '+' : ''}{pitchCents}¢</span>
-        </label>
-        <span className="file-player-transpose" title={t('Transpose')}>
-          {transpose > 0.001 ? '+' : ''}{transpose.toFixed(2)} st
-        </span>
+          className="file-player-advanced-toggle"
+          aria-expanded={advanced}
+          onClick={() => setAdvanced(value => !value)}
+        >
+          {advanced ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          <span>{t('Advanced')}</span>
+        </button>
+        {advanced && (
+          <>
+            <button className="small-button" disabled={!hasFile} onClick={() => send('file-player-restart', { id: node.id })}>{t('Restart')}</button>
+            <button
+              className="small-button"
+              disabled={!hasFile || analyzing}
+              onClick={() => {
+                setAnalysisDismissed(false);
+                setAnalyzing(true);
+                send('file-player-analyze', { id: node.id });
+              }}
+            >
+              <Activity size={11} /> {analyzing ? t('Analyzing...') : t('Analyze')}
+            </button>
+            <button
+              className="small-button"
+              disabled={!hasFile}
+              title={t('Separate stems')}
+              onClick={() => setStemsOpen(true)}
+            >
+              <Sparkles size={11} /> {t('Stems')}
+            </button>
+            <button
+              className="small-button"
+              disabled={!hasFile}
+              title={t('Find lyrics')}
+              onClick={() => send('lyrics-find', { id: node.id, refresh: false })}
+            >
+              <FileText size={11} /> {t('Lyrics')}
+            </button>
+            <button
+              className="small-button"
+              disabled={!hasFile}
+              title={t('Sing with karaoke scoring')}
+              onClick={() => send('score-open', { id: node.id })}
+            >
+              <Mic size={11} /> {t('Sing')}
+            </button>
+            <button
+              className="icon-button compact"
+              title={t('Stem settings')}
+              aria-label={t('Stem settings')}
+              onClick={() => window.dispatchEvent(new CustomEvent('ruse-open-settings', { detail: { tab: 'stems' } }))}
+            >
+              <Settings size={12} />
+            </button>
+            <label className="file-player-speed">
+              <span>{t('Speed')}</span>
+              <LazySelect
+                value={String(node.fileSpeed ?? 1)}
+                options={[0.5, 0.75, 1, 1.25, 1.5, 2].map(speed => ({
+                  value: String(speed),
+                  label: `${speed}x`,
+                }))}
+                onChange={value => send('file-player-speed', { id: node.id, value: Number(value) })}
+                ariaLabel={t('Speed')}
+              />
+            </label>
+            <label className="file-player-loop">
+              <input
+                type="checkbox"
+                checked={node.fileLoop === true}
+                onChange={event => send('file-player-loop', { id: node.id, value: event.target.checked })}
+              />
+              <span>{t('Loop')}</span>
+            </label>
+          </>
+        )}
       </div>
+      {advanced && (
+        <div className="file-player-note nodrag">
+          <label>
+            <span>{t('Root')}</span>
+            <LazySelect
+              value={String(rootNote)}
+              options={rootNoteOptions}
+              onChange={value => {
+                const nextRoot = Number(value);
+                commitNote(nextRoot, Math.max(nextRoot - 24, Math.min(nextRoot + 24, targetNote)), pitchCents);
+              }}
+              title={t('Sample root note')}
+              ariaLabel={t('Sample root note')}
+            />
+          </label>
+          <button
+            type="button"
+            className="icon-button compact"
+            title={t('Detect root note')}
+            aria-label={t('Detect root note')}
+            disabled={!hasFile}
+            onClick={() => send('file-player-detect-note', { id: node.id })}
+          ><Activity size={11} /></button>
+          <label>
+            <span>{t('Note')}</span>
+            <LazySelect
+              value={String(targetNote)}
+              options={targetNoteOptions}
+              onChange={value => commitNote(rootNote, Number(value), pitchCents)}
+              title={t('Target note')}
+              ariaLabel={t('Target note')}
+            />
+          </label>
+          <label className="file-player-tape" title={t('Pitch and length follow each other')}>
+            <input
+              type="checkbox"
+              checked={node.fileTapeMode === true}
+              onChange={event => send('file-player-tape', { id: node.id, value: event.target.checked })}
+            />
+            <span>{t('Tape')}</span>
+          </label>
+          <label className="file-player-cents">
+            <span>{t('Fine')}</span>
+            <input
+              type="range"
+              min={-100}
+              max={100}
+              step={1}
+              value={pitchCents}
+              onChange={event => commitNote(rootNote, targetNote, Number(event.target.value))}
+              aria-label={t('Fine tune')}
+            />
+            <span>{pitchCents > 0 ? '+' : ''}{pitchCents}¢</span>
+          </label>
+          <span className="file-player-transpose" title={t('Transpose')}>
+            {transpose > 0.001 ? '+' : ''}{transpose.toFixed(2)} st
+          </span>
+        </div>
+      )}
+      {advanced && <SourceChannelControls node={node} />}
       {showAnalysisPanel && (
         <div className="file-analysis-panel" role="region" aria-label={t('File analysis')}>
           <div className="file-analysis-head">
@@ -590,7 +729,7 @@ function TextNoteControlsImpl({ node }: { node: RuseFlowNode['data'] }) {
 
 function NetworkLinkControls({ node }: { node: RuseFlowNode['data'] }) {
   const { t } = useI18n();
-  const telemetry = useNodeTelemetry(node.id);
+  const telemetry = useNodeTelemetry(node.id, false);
   const [host, setHost] = useState(node.networkHost ?? '127.0.0.1');
   useEffect(() => setHost(node.networkHost ?? '127.0.0.1'), [node.networkHost]);
   const commitHost = () => {

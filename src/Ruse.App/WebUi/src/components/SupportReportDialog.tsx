@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Send } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Send } from './icons';
 import { send, subscribe } from '../bridge';
 import { useI18n } from '../i18n';
 import { Modal } from './Dialogs';

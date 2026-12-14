@@ -1,18 +1,18 @@
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
+import { useNodeTelemetry } from '../telemetry';
 
 function format(value: number | undefined, digits = 1): string {
   return Number.isFinite(value) && value! > -119 ? value!.toFixed(digits) : '\u2014';
 }
 
-export default function LoudnessView({ id, integrated, shortTerm, lra, truePeak }: {
-  id: string;
-  integrated?: number;
-  shortTerm?: number;
-  lra?: number;
-  truePeak?: number;
-}) {
+export default function LoudnessView({ id }: { id: string }) {
   const { t } = useI18n();
+  const telemetry = useNodeTelemetry(id);
+  const integrated = telemetry?.loudnessIntegrated;
+  const shortTerm = telemetry?.loudnessShortTerm;
+  const lra = telemetry?.loudnessRange;
+  const truePeak = telemetry?.loudnessTruePeak;
   return (
     <div className="loudness-view nodrag">
       <div className="loudness-main">

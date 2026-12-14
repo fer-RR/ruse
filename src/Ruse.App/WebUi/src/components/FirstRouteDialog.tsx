@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, AppWindow, Check, ChevronLeft, ChevronRight, Mic, MonitorSpeaker,
   RefreshCw, Route, Search, Speaker, Volume2,
-} from 'lucide-react';
+} from './icons';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
 import { useNodeTelemetry } from '../telemetry';

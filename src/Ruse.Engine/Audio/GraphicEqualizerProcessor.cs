@@ -11,7 +11,7 @@ public sealed class GraphicEqualizerProcessor : IAudioProcessor, IParameterizedP
 {
     public const string Id = "graphic-eq";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int Channels = 2;
     private const float MinGainDb = -12f;
     private const float MaxGainDb = 12f;

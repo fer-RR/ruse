@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Check, Clipboard, Download, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, Clipboard, Download, RotateCcw, Trash2 } from './icons';
 import { send } from '../bridge';
 import { useI18n } from '../i18n';
 import { languageLabel, translationTarget } from '../languages';
+import { useNodeTelemetry } from '../telemetry';
 import { useAutoScroll } from '../useAutoScroll';
 
 function formatDuration(seconds: number): string {
@@ -21,23 +22,19 @@ function stateClass(status: string | undefined, error: string | undefined, hasAu
   return 'idle';
 }
 
-export default function TranslationView({
-  id, status, source, sourcePartial, translated, translatedPartial, error, level, hasAudio, elapsed, detected, target,
-}: {
-  id: string;
-  status?: string;
-  source?: string;
-  sourcePartial?: string;
-  translated?: string;
-  translatedPartial?: string;
-  error?: string;
-  level?: number;
-  hasAudio?: boolean;
-  elapsed?: number;
-  detected?: string;
-  target?: string;
-}) {
+export default function TranslationView({ id, target }: { id: string; target?: string }) {
   const { t } = useI18n();
+  const telemetry = useNodeTelemetry(id);
+  const status = telemetry?.transcriptionStatus;
+  const source = telemetry?.transcript;
+  const sourcePartial = telemetry?.partialTranscript;
+  const translated = telemetry?.translatedTranscript;
+  const translatedPartial = telemetry?.translatedPartial;
+  const error = telemetry?.transcriptionError;
+  const level = telemetry?.transcriptionLevel;
+  const hasAudio = telemetry?.transcriptionHasAudio;
+  const elapsed = telemetry?.transcriptionElapsed;
+  const detected = telemetry?.detectedLanguage;
   const [copied, setCopied] = useState(false);
   const text = useMemo(() => [translated, translatedPartial].filter(Boolean).join(' ').trim(), [translated, translatedPartial]);
   const sourceText = useMemo(() => [source, sourcePartial].filter(Boolean).join(' ').trim(), [source, sourcePartial]);

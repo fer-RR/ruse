@@ -3,12 +3,12 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
   Activity, Clock3, FolderOpen, LayoutGrid, MicOff, Minus, RefreshCw, SlidersHorizontal,
   Redo2, Save, Settings, Square, Stethoscope, Trash2, Undo2, Volume2, VolumeX, X,
-} from 'lucide-react';
+} from './icons';
 import { send } from '../bridge';
 import { formatGainDb, nextVolumeValue } from '../gain';
 import { useI18n } from '../i18n';
 import { withShortcut } from '../shortcuts';
-import { useGlobalTelemetry, useRecordingSummary } from '../telemetry';
+import { useRecordingSummary, useUiTelemetry } from '../telemetry';
 import { useCoalescedCallback } from '../useCoalescedCallback';
 import type { StatusMessage } from '../types';
 
@@ -159,7 +159,7 @@ export function StatusBar({ status, showDiagnostics }: {
   showDiagnostics: boolean;
 }) {
   const { t } = useI18n();
-  const telemetry = useGlobalTelemetry();
+  const telemetry = useUiTelemetry();
   return (
     <footer className="statusbar">
       <div className="status-message" role={status.isError ? 'alert' : 'status'} aria-live={status.isError ? 'assertive' : 'polite'} aria-atomic="true">

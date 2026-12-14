@@ -49,7 +49,7 @@ public sealed class AutoTuneProcessor : IAudioProcessor, IParameterizedProcessor
             FftSize = 1024,
             Oversampling = 4,
         };
-        _shift.Configure(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+        _shift.Configure(WaveFormat.CreateIeeeFloatWaveFormat(AudioEngineConfig.SampleRate, 2));
         _shift.Mix = 1f;
         _pitchWorker = new PitchAnalysisWorker(
             highResolution: false, PitchTrackerMode.Autocorrelation);

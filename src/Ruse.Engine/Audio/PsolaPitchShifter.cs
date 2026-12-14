@@ -7,7 +7,7 @@ namespace Ruse.App.Audio;
 /// </summary>
 internal sealed class PsolaPitchShifter
 {
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int Capacity = 32768;
     private const int MaxHalf = 600;
     private const int Latency = 1536;

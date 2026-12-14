@@ -261,6 +261,11 @@ public sealed partial class AudioGraph : IDisposable
 
             if (enabled)
             {
+                if (source.Channels > 2 && processors is { Length: > 0 })
+                {
+                    return "Multichannel native passthrough does not support effects.";
+                }
+
                 if (!output.CanNativePassthrough(source, out string reason))
                 {
                     return reason;

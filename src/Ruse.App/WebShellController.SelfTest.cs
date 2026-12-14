@@ -16,6 +16,7 @@ internal sealed partial class WebShellController
         var run = new SelfTestContext();
         var (tone, tapBytes) = RunCoreSelfTests(run);
         RunSettingsSelfTests(run);
+        RunGraphRateSelfTests(run);
         RunMidiSelfTests(run);
         RunEngineSelfTests(run, tone, tapBytes);
         RunTimelineSelfTests(run);

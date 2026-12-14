@@ -4,10 +4,10 @@ public sealed class GranularDelayProcessor : IAudioProcessor, IParameterizedProc
 {
     public const string Id = "granular-delay";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxChannels = 2;
     private const int MaxSeconds = 2;
-    private const int MaxFrames = SampleRate * MaxSeconds;
+    private static int MaxFrames => SampleRate * MaxSeconds;
     private const int MaxGrains = 12;
     private const int WindowSize = 2048;
 

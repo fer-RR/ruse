@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
 
 namespace Ruse.App.Audio;
@@ -30,8 +31,13 @@ internal sealed class Vst3SharedAudio : IDisposable
     private readonly MemoryMappedViewAccessor _view;
     private readonly EventWaitHandle _inputReady;
     private readonly EventWaitHandle _outputReady;
+    private long _lastRoundTripTicks;
     private int _sequence;
     private int _lastInputSequence;
+
+    /// <summary>Duration of the last successful host round trip, in ms.</summary>
+    public double LastRoundTripMs =>
+        Volatile.Read(ref _lastRoundTripTicks) * 1000.0 / Stopwatch.Frequency;
 
     private Vst3SharedAudio(string name, bool owner)
     {
@@ -119,6 +125,7 @@ internal sealed class Vst3SharedAudio : IDisposable
         {
         }
 
+        long callStarted = Stopwatch.GetTimestamp();
         _inputReady.Set();
 
         long deadline = Environment.TickCount64 + TimeoutMs;
@@ -139,6 +146,9 @@ internal sealed class Vst3SharedAudio : IDisposable
                 break;
             }
         }
+
+        long finished = Stopwatch.GetTimestamp();
+        Volatile.Write(ref _lastRoundTripTicks, finished - callStarted);
 
         int outputFrames = _view.ReadInt32(8);
         int outputChannels = _view.ReadInt32(12);

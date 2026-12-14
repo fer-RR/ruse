@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Loader2, MessageSquare, Send } from 'lucide-react';
+import { Check, Copy, Loader2, MessageSquare, Send } from './icons';
 import { send, subscribe } from '../bridge';
 import { useI18n } from '../i18n';
 import { isChatState } from '../ipcValidation';

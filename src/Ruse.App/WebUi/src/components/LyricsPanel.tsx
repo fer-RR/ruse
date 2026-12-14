@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Mic, RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import { Mic, RefreshCw, Trash2, Upload, X } from './icons';
 import { useI18n } from '../i18n';
 import { useNodeTelemetry } from '../telemetry';
 import type { LyricsState } from '../types';
@@ -24,7 +24,7 @@ export default function LyricsPanel({
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const telemetry = useNodeTelemetry(state.nodeId);
+  const telemetry = useNodeTelemetry(state.nodeId, false);
   const { panelRef, style, startDrag, moveDrag, endDrag, resetPosition, nudgePosition } =
     useFloatingPanel('ruse.lyrics-panel-position', 620, 360);
   const positionMs = Math.round((telemetry?.filePositionSeconds ?? 0) * 1000);

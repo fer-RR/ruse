@@ -24,6 +24,7 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
     private float _lastRight;
     private bool _starved;
     private int _fadeInRemaining;
+    private int _requestedReadFrames;
 
     public OutputWaveBuffer(WaveFormat format, int capacityMs)
     {
@@ -58,6 +59,13 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
     public long DroppedBytes => Interlocked.Read(ref _droppedBytes);
     public long StarvedBytes => Interlocked.Read(ref _starvedBytes);
     public long StarvedReads => Interlocked.Read(ref _starvedReads);
+
+    /// <summary>
+    /// Frames the endpoint asked for on the most recent read. The output pump
+    /// uses this instead of assuming the reported device period is the read
+    /// size; shared-mode WASAPI can request more than one period at a time.
+    /// </summary>
+    public int RequestedReadFrames => Volatile.Read(ref _requestedReadFrames);
 
     public int Write(byte[] buffer, int offset, int count) =>
         Write(buffer.AsSpan(offset, count));
@@ -110,6 +118,9 @@ internal sealed class OutputWaveBuffer : IWaveProvider, IDisposable
     {
         if (destination.IsEmpty) return 0;
 
+        Volatile.Write(
+            ref _requestedReadFrames,
+            destination.Length / Math.Max(1, _blockAlign));
         int read = Volatile.Read(ref _read);
         int write = Volatile.Read(ref _write);
         int available = write - read;

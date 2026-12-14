@@ -4,9 +4,9 @@ public sealed class LeslieRotaryProcessor : IAudioProcessor, IParameterizedProce
 {
     public const string Id = "leslie-rotary";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int MaxDelayMs = 40;
-    private const int MaxFrames = SampleRate * MaxDelayMs / 1000;
+    private static int MaxFrames => SampleRate * MaxDelayMs / 1000;
     private const float BaseDelayMs = 6f;
 
     private readonly AudioParameter[] _parameters;

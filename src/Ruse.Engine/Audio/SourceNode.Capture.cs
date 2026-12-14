@@ -50,6 +50,14 @@ public sealed partial class SourceNode : IDisposable
             return;
         }
 
+        if (_converter != null &&
+            _sourceSampleRate > 0 &&
+            _converter.TargetRate != AudioEngineConfig.SampleRate)
+        {
+            _converter = new FormatConverter(_sourceChannels, _sourceSampleRate);
+            _converter.PrepareResampler();
+        }
+
         if (Kind is SourceKind.File or SourceKind.Tts && !HasFile && !_ttsStreaming)
         {
             return;
@@ -157,15 +165,19 @@ public sealed partial class SourceNode : IDisposable
         Faulted?.Invoke(this, reason);
     }
 
-    internal void ApplyCaptureBufferPolicy(double packetMs)
+    internal void ApplyCaptureBufferPolicy(
+        double packetMs,
+        bool timestamped = false,
+        bool processLoopback = false)
     {
         if (AudioEngineConfig.ManualCaptureBuffer)
         {
             // A target below one capture packet makes the consumer drain the
             // ring before the next packet arrives, which produces a fade-out
-            // and fade-in on every packet. Keep one graph block plus 50% packet
-            // headroom, even when the user asked for 5 ms.
-            double floor = CaptureFloorMs(packetMs);
+            // and fade-in on every packet. Timestamped endpoints can use a
+            // smaller headroom because gaps and duplicates are detected
+            // explicitly; untimestamped captures keep the older 50% margin.
+            double floor = CaptureFloorMs(packetMs, timestamped, processLoopback);
             double configured = AudioEngineConfig.CaptureBufferMs;
             CaptureBufferMs = Math.Clamp(Math.Max(configured, floor), 5, 60);
             if (CaptureBufferMs > configured)
@@ -177,23 +189,44 @@ public sealed partial class SourceNode : IDisposable
             return;
         }
 
-        // Auto keeps two capture packets: one to play while the next arrives,
-        // one for scheduling jitter. A low-latency endpoint with a smaller
-        // granted period gets a smaller target, but never below 10 ms.
-        double target = Math.Ceiling(Math.Max(3.0, packetMs) * 2.0);
+        // Auto keeps one full packet plus a smaller cushion. Timestamped
+        // captures no longer need a full second packet just to discover a
+        // discontinuity; the endpoint's QPC/device positions identify it.
+        double target = Math.Ceiling(Math.Max(3.0, packetMs) * (timestamped ? 1.5 : 2.0));
+        if (processLoopback)
+        {
+            // Process loopback bursts are less regular than a device packet
+            // stream. Two packets plus a block gives the consumer a full
+            // scheduling window instead of fading on every late packet.
+            target = Math.Max(target, 30.0);
+        }
         CaptureBufferMs = Math.Clamp(
-            Math.Max(target, CaptureFloorMs(packetMs)), 10.0, 60.0);
+            Math.Max(target, CaptureFloorMs(packetMs, timestamped, processLoopback)),
+            timestamped ? 8.0 : 10.0,
+            60.0);
     }
 
-    internal static double CaptureFloorMs(double packetMs)
+    internal static double CaptureFloorMs(
+        double packetMs,
+        bool timestamped = false,
+        bool processLoopback = false)
     {
         double packet = Math.Max(3.0, packetMs);
         double blockMs = AudioEngineConfig.BlockFrames * 1000.0 /
             Math.Max(1, AudioEngineConfig.SampleRate);
-        // Cover one packet plus one graph block, and leave 50% headroom for
-        // packet scheduling jitter. This is the smallest target that does not
-        // intentionally starve the ring between packets.
-        return Math.Ceiling(Math.Max(packet * 1.5, packet + blockMs));
+        if (processLoopback)
+        {
+            // Two process-loopback packets plus one graph block. A single
+            // 10 ms packet leaves no margin for the render thread's wake-up
+            // and produces periodic clicks on real app audio.
+            return Math.Clamp((packet * 2.0) + blockMs + 5.0, 20.0, 60.0);
+        }
+
+        // Cover one packet plus one graph block. Timestamped endpoints use a
+        // 35% scheduling margin instead of 50%; untimestamped captures keep
+        // the more conservative margin.
+        double headroom = timestamped ? 1.35 : 1.5;
+        return Math.Ceiling(Math.Max(packet * headroom, packet + blockMs));
     }
 
     /// <summary>
@@ -228,7 +261,7 @@ public sealed partial class SourceNode : IDisposable
             throw new PlatformNotSupportedException("Per-application capture requires Windows 11 or Windows Server 2022.");
         }
 
-        ApplyCaptureBufferPolicy(10.0);
+        ApplyCaptureBufferPolicy(10.0, timestamped: true, processLoopback: true);
         var capture = new ProcessLoopbackCapture(ProcessId!.Value);
 
         // The endpoint format is only known once the capture thread has
@@ -262,7 +295,8 @@ public sealed partial class SourceNode : IDisposable
             var asio = new AsioCapture(AsioIds.NameFromId(DeviceId!), DeviceId!);
             ApplyAsioCapturePolicy(asio.LatencyMilliseconds);
             SetSourceFormat(asio.WaveFormat.Channels, asio.WaveFormat.SampleRate,
-                isFloat: true, bitsPerSample: 32);
+                isFloat: true, bitsPerSample: 32,
+                channelMask: 0, preferDiscreteLayout: true);
             asio.DataAvailable += OnDataAvailable;
             WireStopEvents(asio);
             _capture = asio;
@@ -286,10 +320,13 @@ public sealed partial class SourceNode : IDisposable
         ApplyCaptureBufferPolicy(
             capture.LowLatencyActive && capture.LatencyMilliseconds > 0
                 ? capture.LatencyMilliseconds
-                : 10.0);
+                : 10.0,
+            timestamped: true);
         SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate,
             isFloat: IsFloatFormat(capture.WaveFormat),
-            bitsPerSample: capture.WaveFormat.BitsPerSample);
+            bitsPerSample: capture.WaveFormat.BitsPerSample,
+            channelMask: AudioChannelLayout.ChannelMaskOf(capture.WaveFormat),
+            preferDiscreteLayout: true);
         capture.DataAvailable += OnDataAvailable;
         WireStopEvents(capture);
         _capture = capture;
@@ -441,7 +478,9 @@ public sealed partial class SourceNode : IDisposable
         _fileStartTimestamp = 0;
         _fileDurationSeconds = capture.DurationSeconds;
         SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate,
-            bitsPerSample: capture.WaveFormat.BitsPerSample);
+            bitsPerSample: capture.WaveFormat.BitsPerSample,
+            channelMask: capture.ChannelMask,
+            preferDiscreteLayout: capture.IsDirectOut);
         capture.DataAvailable += OnDataAvailable;
         _capture = capture;
         try
@@ -482,11 +521,13 @@ public sealed partial class SourceNode : IDisposable
                     .WithMmcssThreadPriority("Pro Audio")
                     .Build();
 
-                ApplyCaptureBufferPolicy(bufferMs);
+                ApplyCaptureBufferPolicy(bufferMs, timestamped: true);
                 _loopbackBuffer = new byte[Math.Max(16384, capture.WaveFormat.AverageBytesPerSecond / 5)];
                 SetSourceFormat(capture.WaveFormat.Channels, capture.WaveFormat.SampleRate,
                     isFloat: IsFloatFormat(capture.WaveFormat),
-                    bitsPerSample: capture.WaveFormat.BitsPerSample);
+                    bitsPerSample: capture.WaveFormat.BitsPerSample,
+                    channelMask: AudioChannelLayout.ChannelMaskOf(capture.WaveFormat),
+                    preferDiscreteLayout: false);
                 capture.DataAvailable += OnLoopbackData;
                 WireStopEvents(capture);
                 _capture = capture;
@@ -548,7 +589,10 @@ public sealed partial class SourceNode : IDisposable
         _loopbackArgs.Set(
             _loopbackBuffer,
             buffer.Length,
-            (flags & AudioClientBufferFlags.DataDiscontinuity) != 0);
+            (flags & AudioClientBufferFlags.DataDiscontinuity) != 0,
+            devicePosition,
+            qpcPosition,
+            qpcPosition > 0);
         OnDataAvailable(this, _loopbackArgs);
     }
 
@@ -557,21 +601,57 @@ public sealed partial class SourceNode : IDisposable
         (format is WaveFormatExtensible extensible &&
          extensible.SubFormat == AudioMediaSubtypes.MEDIASUBTYPE_IEEE_FLOAT);
 
-    private void SetSourceFormat(int channels, int sampleRate, bool isFloat = true, int bitsPerSample = 0)
+    private void SetSourceFormat(
+        int channels,
+        int sampleRate,
+        bool isFloat = true,
+        int bitsPerSample = 0,
+        uint channelMask = 0,
+        bool preferDiscreteLayout = false)
     {
-        bool formatChanged = channels != _sourceChannels || sampleRate != _sourceSampleRate;
+        AudioChannelLayout layout = AudioChannelLayout.Resolve(
+            channels,
+            channelMask,
+            preferDiscreteLayout);
+        bool formatChanged =
+            channels != _sourceChannels ||
+            sampleRate != _sourceSampleRate ||
+            channelMask != _sourceChannelMask ||
+            preferDiscreteLayout != _sourcePreferDiscrete;
         _sourceChannels = channels;
         _sourceSampleRate = sampleRate;
+        _sourceChannelMask = channelMask;
+        _sourcePreferDiscrete = preferDiscreteLayout;
+        _channelLayout = layout;
         _sourceIsFloat = isFloat;
         _sourceBitsPerSample = bitsPerSample > 0 ? bitsPerSample : isFloat ? 32 : 16;
         // Reuse the converter when only the sample interpretation changes.
         // Process loopback often reports the same 48 kHz stereo format on its
         // first packet, and rebuilding the resampler there allocates on the
         // capture callback.
-        if (_converter == null || formatChanged)
+        if (_converter == null ||
+            formatChanged ||
+            _converter.TargetRate != AudioEngineConfig.SampleRate)
         {
-            _converter = new FormatConverter(channels, sampleRate);
-            _converter.PrepareResampler();
+            var converter = new FormatConverter(
+                channels,
+                sampleRate,
+                AudioEngineConfig.SampleRate,
+                FormatConverterQuality.Auto,
+                layout,
+                ResolveChannelMode(),
+                _channelPair,
+                _monoChannel,
+                _includeLfe);
+            converter.PrepareResampler();
+            if (_driftReady)
+            {
+                double outputPpm = double.IsNaN(_outputClockPpm) ? 0.0 : _outputClockPpm;
+                converter.SetDriftPpm(Math.Clamp(
+                    _driftPpm - outputPpm + _servoPpm, -500.0, 500.0));
+            }
+
+            _converter = converter;
         }
         _driftFrames = 0;
         // Start the drift window on the first delivered packet, not now: the
@@ -579,9 +659,12 @@ public sealed partial class SourceNode : IDisposable
         // counted as missing audio and read as a large false clock error.
         _driftLastTicks = 0;
         _driftLastPacketTicks = 0;
+        _timestampDrift.Reset();
+        _timestampDisabledLogged = false;
         _driftPpm = 0;
         _driftWindows = 0;
         _driftReady = false;
+        ResetCaptureServo();
         if (formatChanged)
         {
             // One-time format repair (mainly the first process-loopback
@@ -649,11 +732,6 @@ public sealed partial class SourceNode : IDisposable
             return;
         }
 
-        if (e.Discontinuity)
-        {
-            MarkCaptureDiscontinuity();
-        }
-
         // The process loopback endpoint only reveals its real format once the
         // capture thread has initialized, so reconcile it on the first packet.
         if (sender is ProcessLoopbackCapture plc && plc.WaveFormat != null &&
@@ -666,12 +744,35 @@ public sealed partial class SourceNode : IDisposable
                 plc.WaveFormat.Channels,
                 plc.WaveFormat.SampleRate,
                 isFloat: IsFloatFormat(plc.WaveFormat),
-                bitsPerSample: plc.WaveFormat.BitsPerSample);
+                bitsPerSample: plc.WaveFormat.BitsPerSample,
+                channelMask: AudioChannelLayout.ChannelMaskOf(plc.WaveFormat),
+                preferDiscreteLayout: false);
         }
 
         if (_converter == null)
         {
             return;
+        }
+
+        int bytesPerFrame = Math.Max(1, _sourceChannels) *
+            Math.Max(1, _sourceBitsPerSample / 8);
+        int totalFrames = e.BytesRecorded / bytesPerFrame;
+        CapturePacketTiming timing = UpdateClockDrift(totalFrames, e);
+        if (timing == CapturePacketTiming.Duplicate)
+        {
+            return;
+        }
+
+        // Process-loopback endpoints leave the device position static and
+        // attach jittery QPC timestamps. A timestamp "gap" there is not proof
+        // that samples are missing; fading every jittery packet produces
+        // periodic clicks. Keep the explicit WASAPI discontinuity flag and
+        // leave timestamp gaps to endpoint captures that have real positions.
+        bool processLoopback = sender is ProcessLoopbackCapture;
+        if (e.Discontinuity ||
+            (!processLoopback && timing is CapturePacketTiming.Gap or CapturePacketTiming.Reset))
+        {
+            MarkCaptureDiscontinuity();
         }
 
         if (_sourceIsFloat)
@@ -754,7 +855,6 @@ public sealed partial class SourceNode : IDisposable
         int sourceFrames = samples.Length / _sourceChannels;
         if (sourceFrames > 0)
         {
-            UpdateClockDrift(sourceFrames);
             Interlocked.Add(ref _sourceFrames, sourceFrames);
             PublishNative(samples);
         }
@@ -826,5 +926,9 @@ public sealed partial class SourceNode : IDisposable
         _meterDbLeft = float.IsFinite(dbLeft) ? dbLeft : -60f;
         _meterDbRight = float.IsFinite(dbRight) ? dbRight : -60f;
         _clipping = float.IsFinite(peak) && peak > 1f;
+
+        // Steer the capture ring with the same resampler that tracks the
+        // clock; it runs here on the capture thread after the packet landed.
+        UpdateCaptureServo();
     }
 }

@@ -2,6 +2,196 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Latency, capture clock and VST isolation — 2026-12-14
+
+- [x] Automatic ASIO profile runs the graph at the device buffer (128 frames /
+  2.67 ms) and keeps one block plus two device periods in the render ring.
+  Worst output latency at 48 kHz/128 frames went from 23.3 ms to 17.9 ms.
+- [x] Diagnostics show the live capture backlog and only count routed sources
+  in the round trip; the old figure added the 30 ms configured cap.
+- [x] Capture-ring servo: a slow 10 Hz proportional/integral term on the fill
+  error steers the existing drift resampler to hold the ring at 20 ms (app
+  loopback) or the configured buffer (devices), bounded to ±250 ppm and
+  disabled without consumers or before drift lock. Replaces the unbounded
+  5–24 ms wander.
+- [x] Timestamp drift window widened to 4 s; the output clock window starts on
+  the first real callback, skips its frames, ignores the first two windows and
+  is clamped to ±200 ppm.
+- [x] Isolated VST3 host: event-driven MMCSS worker, six-block handoff with a
+  bounded wait, 16-slot pool; instrument handoff latency no longer delays other
+  routes. Host misses on the Focusrite went from ~34/s to 0.
+- [x] Pre-audio full GC avoids the ~11 ms gen1 pause that used to starve the
+  output ~11 s after launch. Added deferred logs for graph render pauses,
+  ASIO callback gaps, renderer wake waits and isolated VST3 misses.
+- [x] Diagnostics allocation cleanup (reused sets, cached format label, no
+  per-tick LINQ/growable snapshot); GPU sampling stays at 1 Hz.
+- Validation: Vitest 147/147, Debug/Release/analyzers 0/0, `--web-test` PASS,
+  full regression 20/20, local package 0.9.41 built (86 licenses, 0 problems).
+
+## Node UI and per-frame pass — 2026-12-13
+
+Goal: fewer DOM nodes and no idle animation work, without changing how the
+audio engine runs.
+
+- [x] File-player nodes now keep only the file, transport, output and progress
+  controls visible. Root/target note, fine tune, tape, speed, loop, restart,
+  analyze, stems, lyrics, sing and stem settings live behind an `Advanced`
+  disclosure. A closed node is 64 elements instead of 294; with 20 file players
+  the document dropped from 7,719 to 3,100 elements.
+- [x] Added `LazySelect`, a native select that mounts only the selected option
+  until the picker opens. Opening mounts the full list in the same gesture
+  (`flushSync` + `showPicker`); outside pointerdown, Escape, blur or change
+  collapse it again. The 128-note root list and the target/speed/output selects
+  use it, so the default document has 43 options instead of 3,723.
+- [x] `SpectrumView` redraws only while the displayed bars are still
+  interpolating or a config/palette change marks it dirty. Once settled it stops
+  the rAF loop; the next telemetry update wakes it. Silent or stopped spectrum
+  nodes no longer clear and repaint their canvas at 30 fps.
+- [x] The minimap visibility gate now subscribes to the viewport and node stores
+  instead of polling every 250 ms. An idle canvas does no periodic scanning.
+- [x] Audited the remaining visualizers and shell timers: waveform and
+  spectrogram draw on data changes, the diagnostics FPS meter samples in 1 s
+  bursts every 5 s, cable/connector animations are user settings and are
+  disabled by the low-performance profile, and meters subscribe through leaf
+  components.
+- [x] Measured uncapped UI headroom with the unsupported Chromium flags
+  `--disable-frame-rate-limit --disable-gpu-vsync`. Idle stays around 60-70
+  rAF/s because nothing invalidates; a forced continuous zoom renders about
+  440 fps (2.2 ms p50), and a trivial compositor animation reaches about
+  4,200 rAF/s. The 60 fps reading is vsync, not a render-cost ceiling. The
+  flags are test-only; idle uncapping would just burn power.
+- Validation: Vitest 147/147, typecheck clean, production build clean,
+  `--web-test` PASS, full regression 20/20, Debug and Release builds 0/0. Live
+  session with 25 nodes: 60 FPS idle (16.58 ms p50), 3,100 elements, running
+  audio 0 underruns/0 skipped frames, ~20.2 ms latency, ~4.8% CPU.
+
+## Shared icon sprite — 2026-12-13
+
+- [x] Replaced every `lucide-react` import in the app with generated
+  `components/icons` wrappers. One hidden `<svg>` in `main.tsx` defines 85
+  `<symbol>`s; every icon instance is now `<svg><use href="#ruse-icon-…"/></svg>`
+  and the path/circle data exists once per unique icon.
+- [x] `scripts/generate-icon-sprite.mjs` resolves Lucide aliases through the
+  package export map, emits only icons the app imports, and regenerates
+  `iconData.ts` plus `index.tsx`. Run it with `npm run generate-icons` after
+  adding an icon.
+- [x] DOM: 3,100 → 2,967 elements. Paths 583 → 219, circles 247 → 29, rects
+  55 → 25; the document now has 385 `<use>` and 85 `<symbol>`. File-player
+  nodes dropped from 64 to 54 elements each. Top tags are now `span` 604,
+  `div` 452, `button` 413, `svg` 388, `use` 385.
+- [x] The Lucide barrel no longer pulls 2,506 icon modules through Vite:
+  transformed modules fell from 2,358 to 166 and the production build from
+  ~537 ms to ~268 ms. Total icon JS dropped from ~381 KB raw / ~108 KB gzip
+  (index + icons chunk) to ~377 KB / ~104 KB with the 85 symbols inlined.
+- Validation: 385/385 uses resolve to a symbol, 0 zero-area icons, and a
+  reload produced no React warnings or console errors. 60 FPS idle, audio
+  running with 0 underruns/skipped frames. Vitest 147/147, typecheck and
+  production build clean.
+
+## Support report follow-up — 2026-12-12
+
+- [x] Fixed the restored-canvas auto-fit loop. The fit effect was keyed on
+  `graph.version`, so any graph publish (volume, mute, app session, frame,
+  catalog) re-armed the 250 ms/1200 ms timers and the late retry pulled the
+  view back. The fit is now scheduled once when the first non-empty graph
+  appears; later graph publishes do not re-arm it, and pan/zoom/node drag/
+  connect/pane click cancel the retry. Programmatic fit events are guarded.
+- [x] Reviewed the 2026-12-10 “crash” bundle. It is Ruse 0.9.36; the log shows
+  repeated starts with no exception, routing running with 0 nodes, and a missing
+  default input (Core Audio `0x80070490`). This matches the startup crash when
+  routing starts on launch, fixed in `6729982` and shipped in 0.9.40. The bundle
+  has no WER report or crash dump for that date; a fresh 0.9.40 bundle is needed
+  if it recurs.
+- [x] Fixed silent VST3 sessions after restore. Ruse loaded the saved plugin
+  state, then replayed the captured parameter map. OB-Xd exposes 2,080
+  "MIDI CC" mapping slots; replaying the zeroed map after the state left the
+  synth silent even though MIDI reached it. A valid state now wins and the
+  parameter map is only a fallback when no state exists. Isolated crash
+  recovery also ignores MIDI-CC learn slots.
+- [x] Fixed ASIO short reads/pops on Focusrite USB at 128 frames. The direct
+  output ring was trimmed to two 128-frame device buffers (256 frames) while
+  the graph produces 240-frame blocks, leaving only 16 frames of slack. The
+  floor now keeps one graph block plus two device buffers (496 frames), and a
+  short read also triggers one elastic growth step. `ShortReadFrames` stayed
+  flat over an 8 s test where it previously climbed on every note.
+- [x] Diagnostics FPS is resampled after 300 ms and every 5 s while visible;
+  the old single sample on panel open could report a stale 5 FPS. Live
+  renderer checks measured 60 FPS idle and ~51 FPS while zooming with all VST
+  parameter rows visible.
+- [x] Virtualized large VST parameter lists. OB-Xd was mounting all 2,162
+  sliders inside the node even though only part of the list was visible; the
+  canvas document had ~19k elements and slowed down when the node entered
+  view. Rows are now windowed by scroll position (17 mounted at a time), and
+  the list has its own scroll area. The same rendering path still serves
+  smaller effect chains.
+- Validation: Vitest 140/140, `--web-test` PASS, full regression 20/20,
+  Debug/Release 0/0.
+
+## Audio settings simplification — 2026-12-12
+
+Goal: make the audio engine approachable for the average user without removing
+useful control.
+
+- [x] Replace the separate Automatic and "experimental" low-latency toggles with
+  three profile cards: Automatic (recommended), Low latency, and Custom. Cards
+  are first in the Audio tab, followed by the optimizer and engine readouts.
+- [x] Move device mode, direct output, timing, capture/recovery and the elastic
+  queue under a collapsed native `Advanced audio settings` disclosure.
+- [x] Add live readouts for processing block, graph render time, render queue
+  now/target, output mode, direct trims, endpoint and estimated round trip.
+  Warnings appear when render exceeds one block, underruns are detected, or
+  direct monitoring trims; a "Show live values" action enables diagnostics.
+- [x] Add conflict handling: timing is locked in Automatic/Low latency; direct
+  output is disabled there and enabled only in Custom; Exclusive disables
+  shared low-latency and raw output; Low latency locks capture and timing;
+  manual capture in Automatic warns that it overrides the two-packet target;
+  the exclusive safety margin only appears with exclusive output.
+- [x] No engine setting was removed from the model. The redundant profile
+  toggles were replaced, and direct/exclusive/raw/shared/native/timing remain
+  available as advanced overrides. Low latency is no longer labeled
+  experimental.
+- Validation: 35 new strings added to all 8 locales; Vitest 140/140,
+  `--web-test` PASS, full regression 20/20, Debug/Release 0/0.
+
+## Low-end / no-GPU rendering — 2026-12-10
+
+Goal: keep Ruse responsive on machines with software rendering or weak
+integrated graphics. The audio engine already runs separately; this is UI paint
+and React work.
+
+- [x] Replace React Flow's SVG `Background` with a tiled CSS dot layer
+  (`DottedBackground`). It subscribes to the viewport store and writes style
+  values directly to the DOM, so panning no longer re-renders a React component
+  or rebuilds SVG pattern attributes.
+- [x] Remove the permanent `will-change` hint from the dotted field. Keep it only
+  on the transformed viewport and the actively dragged node.
+- [x] Split node telemetry into body and chrome fields. `RuseNode` keeps the
+  same chrome object across level, note and speech ticks, so those updates no
+  longer re-render every visible node.
+- [x] `StatusBar` subscribes to the small UI telemetry store instead of the full
+  per-node meter stream.
+- [x] `RouteHintOverlay` samples telemetry at 2 Hz and stops sampling when there
+  is no unconnected source.
+- [x] `MiniMapGate` checks visibility four times per second instead of scanning
+  every node on every pan frame.
+- [x] Isolate the zoom percentage in `ZoomReadout`, so zooming no longer
+  re-renders `GraphCanvas`.
+- [x] `AudioLatencySummary` samples at 2 Hz while the Settings dialog is open.
+- [x] Automatic low-effects profile when WebGL is unavailable, reports a
+  software renderer (SwiftShader, WARP, llvmpipe, Basic Render Driver), the
+  device reports 4 GB or less, or the machine has only two cores. It strips
+  node shadows, edge glow, signal glow, connector animation and edge-flow
+  animation through `data-perf="low"` without changing saved settings.
+- [x] Move body subscriptions into their own components. DB meters, loudness,
+  spectrum, spectrogram, waveform, note detector, mixer meters, metronome,
+  transcription and translation views now subscribe themselves instead of
+  re-rendering the whole node chrome.
+- [ ] Measure pan/zoom CPU and frame time on a real software-rendered WebView2
+  profile. The current pass was verified with the demo graph in Chromium and a
+  forced `data-perf="low"`; a real no-GPU run still needs a baseline.
+- [ ] Consider delta telemetry frames or a lower telemetry rate for large
+  graphs; the backend still serializes all meters at 10 Hz while active.
+
 ## Audio engine optimization plan — 2026-12-10
 
 Full plan, evidence and open-source comparison:
@@ -13,15 +203,159 @@ Full plan, evidence and open-source comparison:
   full telemetry rate.
 - [x] Canvas viewport and dotted background are composited layers, removing the
   middle-button pan rasterization spike.
-- [ ] Direct master output for the primary endpoint, with a measured 5 ms
-  candidate in the audio optimizer.
-- [ ] Use capture QPC/device timestamps for gap handling, faster drift lock and
-  a lower capture jitter target.
-- [ ] Crossfade source/native drift-resampler activation and deactivation.
-- [ ] Transparent SRC profile for 96k → 48k content.
-- [ ] Measured adaptive output headroom per route.
-- [ ] Configurable graph rate / non-48k ASIO graph path.
-- [ ] Optional TPDF dither for 16-bit outputs.
+- [x] Direct master output for the primary endpoint, with measured 2.5/5 ms
+  direct candidates in the audio optimizer. Only the first device output uses
+  the direct callback; secondary outputs, recorders, network and ASIO keep their
+  existing paths. VB-Cable probe: 5 ms direct 18 ms vs pump 33 ms, 0 underruns.
+  Real USB optimizer picked 2.5 ms direct at 35.3 ms; 60 s direct soaks with a
+  five-processor chain and parallel recording stayed at 0 underruns.
+- [x] Per-output pump buffer periods. Each output now has
+  `PumpBufferPeriodsOverride`; direct/low profiles set it to at least 2 periods
+  for every device output, while a non-direct output uses the global value. The
+  pump target also uses the actual WASAPI read size (`OutputWaveBuffer`
+  `RequestedReadFrames`) plus two engine blocks, and a pump output keeps at
+  least one reported endpoint period in the engine ring. This fixes the
+  1-period secondary starvation even with the elastic ring disabled. Dual probe
+  (direct primary + 10 ms USB secondary, 60 s): 0 underruns/0 short reads; pump
+  primary + secondary also 0; the real optimizer now finds every candidate
+  clean and still selects 2.5 ms direct.
+- [x] Bound the direct output's engine ring when another output keeps the graph
+  renderer busy. The direct consumer trims to `max(elastic target, direct floor,
+  block) + block` and allows two more blocks before dropping the oldest excess
+  with a crossfade. The trim protects monitoring latency, but it is audible as
+  crackle when a recorder drives the graph: a 60 s Focusrite exclusive
+  heavy+recorder run produced 351 trim events / 200,064 dropped frames with
+  underruns at zero. The immediate mitigation kept recorders on the pump path;
+  clock-following recorders now replace that fallback.
+- [x] Let a recorder follow the direct/ASIO callback clock instead of pacing its
+  own render clock. `OutputNode.FollowGraphClock` drains the blocks the graph
+  renders for the callback output, and `NeedsData` ignores follower recorders
+  while a callback producer runs, so a recorder can no longer overfill the
+  direct/ASIO ring and force trims. `ApplyDirectOutputPolicy` keeps direct
+  monitoring with a recorder connected, marks file recorders as followers when
+  a direct WASAPI or ASIO output is present, and re-applies the policy when a
+  recorder is connected or disconnected mid-route. The self-test is now
+  `recorder follows direct master`. Validation (5 ms block, five-processor
+  chain): default USB exclusive direct + recorder 60.66 s in 60.66 s, 18.3 ms
+  max / 11.9 ms average, 0 underruns/0 trims, clean 1 kHz WAV with no silent
+  windows; Focusrite USB shared direct + recorder 10.65 s in 10.66 s, 41.3 ms
+  max, 0 trims; Focusrite USB ASIO 128 frames + recorder 30.59 s in 30.60 s,
+  28.6 ms max / 21.0 ms avg, 0 underruns/0 trims, clean WAV. Regression 20/20,
+  `--web-test` PASS, Vitest 138/138, Debug/Release 0/0.
+- [x] Recheck the Focusrite USB exclusive WASAPI clock against wall time. On
+  this machine the exclusive endpoint produced ~5-9% fewer frames than wall
+  time while shared mode and ASIO matched exactly; recordings stayed contiguous
+  with 0 trims. Direct-only also produced ~10.19 s in ~10.64 s, so the endpoint
+  itself is short, not the recorder. Use shared or ASIO for that workspace until
+  the endpoint/rate setting is confirmed.
+- [x] Add a clock-rate guard to `AudioConfigOptimizer` trials. `Trial` records
+  the measurement seconds and `EngineSubmittedFrames` delta and exposes
+  `ClockRatio`; `Clean` requires 97.5-102.5% of real time, and the fallback
+  ranking prefers clock-stable trials. The optimizer result DTO carries the
+  ratio and stability. Focusrite exclusive 2.5 ms/5 ms measured 93.1%/95.1% and
+  were rejected; shared direct 2.5 ms measured 98.6% and was selected at
+  33.8 ms. Default USB candidates measured 99.6-100.1% and 5 ms exclusive still
+  won at 13.3 ms. Added the `optimizer clock rate` self-test.
+- [x] Add an exclusive WASAPI direct candidate to the audio optimizer.
+  `Candidate`/`Trial` now carry `Exclusive`; `Clean` requires the trial to have
+  actually opened exclusive. The optimizer sets/restores `OutputNode.ExclusiveMode`
+  per trial, writes `ExclusiveOutput` in the applied settings, and confirms an
+  exclusive winner with a 5 s run before applying it (falling back to the next
+  clean candidate if confirmation fails). Candidates: 2.5 ms and 5 ms exclusive
+  direct. Default USB optimizer: 5 ms exclusive selected at 13.3 ms (2.5 ms
+  exclusive also 13.3 ms, shared direct 32.8 ms, ASIO 13.9 ms); full regression
+  20/20 and `--web-test` PASS. 10-minute soak: Focusrite exclusive + heavy +
+  recorder 600.65 s, 0 underruns/0 short reads, clean 1 kHz WAV, but the direct
+  monitor crackled from 351 direct-ring trims in 60 s; the app now uses the pump
+  path when a recorder is connected. Ruse live-demo on default USB exclusive
+  (no recorder) stayed at a steady level through a close/reopen.
+- [x] Use capture QPC/device timestamps for gap handling, faster drift lock and
+  a lower capture jitter target. `TimestampDriftTracker` locks in ~4 s from two
+  2-second windows; duplicate packets are dropped; QPC-only mode covers process
+  loopback's static device position; inconsistent timestamps fall back to the
+  stopwatch estimator. Timestamped captures use a 1.35× floor and 1.5× auto
+  target.
+- [x] Crossfade source/native drift-resampler activation and deactivation
+  (`ModeCrossfade`, pre-roll history seeding, 5/2 ppm hysteresis). Regression
+  switches a steady tone from direct to resampling and back.
+- [x] Transparent SRC profile for 96k -> 48k content. `FormatConverterQuality`
+  adds `Balanced` (63 taps/1024 phases) and `Transparent` (127/2048); `Auto`
+  uses the transparent kernel for high-rate downsampling (source >= 1.5x
+  target) and keeps balanced for 44.1/48k and upsampling. The transparency
+  probe now measures a steady-state window instead of the startup transient:
+  96k->48k balanced alias -125.1 dBFS, transparent -131.6 dBFS; 2 s converts
+  in ~28 ms and ~49 ms. 255 taps reached -158.3 dBFS at ~92 ms but was not
+  chosen. The converter self-test now checks kernel selection.
+- [x] Measured adaptive output headroom per route. `GraphEngine` measures each
+  render block into a smoothed worst-case value (immediate attack, slow release,
+  100 ms clamp, 1 s startup warmup) and adds it to the existing block/cushion
+  and endpoint floor, capped at 40 ms. The elastic underrun ring remains the
+  recovery path. `AudioGraph.GraphRenderMs` and the support report expose the
+  measured value. `AdaptiveTargetFrames` carries the effective target so the
+  direct trim and output-clock resampler still honor it when the elastic ring
+  is disabled. Validation: five-effect chain 0.34 ms render / 5.4 ms target /
+  18.3 ms max / 0 underruns; 96-effect stress chain 3.25 ms render / 8.4 ms
+  target / 0 underruns over 60 s; the same stress with the elastic ring off
+  held 8.1 ms adaptive / 0 trims / 0 underruns. Regression 20/20, `--web-test`
+  PASS, Vitest 138/138, Debug/Release 0/0.
+- [x] Focusrite USB ASIO 128/256-frame 10-minute playback soak. Looped file
+  playback through the ASIO callback: 60/60 samples each, 0 underruns, 0 short
+  reads, 0 endpoint starves, 0 direct trims, 0 skipped frames, 3 loop wraps.
+  128 frames held ~25.2 ms measured latency; 256 frames held ~36.2 ms. No
+  `starved`, driver reset or ASIO restart lines; only one informational
+  capture-clock line per run.
+- [x] Optional TPDF dither for 16-bit output. `TpdfDitherWaveProvider` adds
+  triangular noise at ±1 LSB and is a bit-exact passthrough when off.
+  `OutputNode` checks the actual stream/mix format after WASAPI init and only
+  enables dither for 16-bit PCM; float and 24-bit streams are untouched. The
+  setting is live, off by default, and sits in Advanced audio settings. DSP
+  checks cover bounds, mean, bypass and format eligibility (77 checks).
+- [x] Configurable graph rate / non-48k ASIO, phase 1. `AudioEngineConfig.SampleRate`
+  is now a runtime 44.1/48/96 kHz value selected before session/preset
+  construction; source conversion and rate-dependent built-in processors follow
+  it. ASIO accepts a driver rate that matches the graph. Automatic follows the
+  primary device; a compatible manual rate is honored and an incompatible one
+  falls back with a status note. Changing the setting rebuilds the graph from
+  an in-memory preset, recreating VST3 instances at the new rate and restoring
+  their state; the isolated VST3 host receives the rate as a launch argument.
+  A timeline with clips locks the graph to its project rate. A project whose
+  rate no active output accepts still loads at the project rate; routing stays
+  blocked with a clear output message until a matching output is available.
+  Mixed-rate outputs fall back to a usable rate with a note and the same
+  routing guard. Empty timeline metadata is rescaled when the graph rate
+  changes. 48 kHz lock, 96 kHz timeline + 48 kHz recorder, 96 kHz timeline on
+  a 48 kHz device, and live rate reload were verified. Per-output
+  arbitrary-rate SRC, mixed-rate graphs and timeline rate conversion remain
+  phase 2.
+- [x] Multichannel sources, phase 0. Added WAVEFORMATEXTENSIBLE channel-mask
+  parsing, layout-aware 5.1/7.1/height downmix, discrete-vs-surround defaults,
+  per-source stereo-pair/mono/surround modes, optional LFE with a 120 Hz
+  low-pass, WAV mask preservation, preset persistence and source-node
+  controls. DSP checks cover 5.1, 5.1 side, 7.1, 7.1.4, discrete pairs, mono,
+  LFE and the stereo bit-exact path (92 checks). A live 5.1 file test verified
+  pair selection; a live Focusrite ASIO input test opened 4 input channels and
+  switched between pair 1+2 and 3+4.
+- [x] Process-loopback capture stability. App capture now keeps a 30 ms jitter
+  floor (manual lower values are raised), and QPC-only gap classifications no
+  longer trigger a fade. A 5 ms manual ffplay capture was raised to 30 ms and
+  recorded without periodic clicks; ASIO output remained at 0 underruns.
+- [x] Native multichannel passthrough for matching WASAPI layouts. Sources
+  with 3–8 channels and a speaker mask can bypass the stereo graph into an
+  exclusive/shared endpoint with the same layout. Multichannel native routes
+  reject effects and stay bit-perfect; the 5.1 native path is covered by an
+  exact-value test sink. No 5.1/7.1 hardware endpoint is available here, and
+  ASIO native multichannel output remains deferred because the Focusrite has
+  two outputs.
+- [ ] Spatialization experiment: test process loopback vs endpoint loopback
+  with Windows Sonic/Dolby on a known 5.1 game. Current research says process
+  loopback captures the pre-spatialized bed, so do not change the stereo
+  capture candidates until proven.
+- [ ] Multichannel native recording and ASIO multichannel native passthrough.
+- [x] Session durability. The graph autosaves every 15 seconds when its
+  serialized state changes, saves immediately before hiding to the tray and before the tray menu Exit, and
+  skips autosave when a node is temporarily unavailable so a good session is
+  not replaced by a partial one. Closing the window to the tray is no longer
+  treated as a shutdown for session persistence.
 - [ ] Research parallel branch rendering for heavy VST graphs.
 - [ ] Move graph compile/swap off the UI thread.
 

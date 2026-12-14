@@ -4,8 +4,8 @@ public sealed class SpringReverbProcessor : IAudioProcessor, IParameterizedProce
 {
     public const string Id = "spring-reverb";
 
-    private const int SampleRate = 48000;
-    private const int MaxPredelaySamples = SampleRate / 5 + 2;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
+    private static int MaxPredelaySamples => SampleRate / 5 + 2;
 
     private readonly AudioParameter[] _parameters;
     private readonly SpringLine _left = new(37, 3, 5, 7, 11, 13);

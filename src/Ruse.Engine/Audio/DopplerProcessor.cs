@@ -13,12 +13,12 @@ public sealed class DopplerProcessor : IAudioProcessor, IParameterizedProcessor
 {
     public const string Id = "doppler";
 
-    private const int SampleRate = 48000;
+    private static int SampleRate => AudioEngineConfig.SampleRate;
     private const int Channels = 2;
     private const int MaxDelayMs = 600;
-    private const int MaxFrames = SampleRate * MaxDelayMs / 1000;
+    private static int MaxFrames => SampleRate * MaxDelayMs / 1000;
     private const int BaseDelayMs = 5;
-    private const int BaseDelayFrames = SampleRate * BaseDelayMs / 1000;
+    private static int BaseDelayFrames => SampleRate * BaseDelayMs / 1000;
     private const float SpeedOfSound = 343f;
     private const float InvSpeedOfSound = 1f / SpeedOfSound;
     private const float FadeStep = 1f / 480f; // 10 ms at 48 kHz

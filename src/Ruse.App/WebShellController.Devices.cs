@@ -133,6 +133,7 @@ internal sealed partial class WebShellController
                 recovered = true;
                 if (_running)
                 {
+                    ApplyDirectOutputPolicy();
                     output.Start();
                 }
             }

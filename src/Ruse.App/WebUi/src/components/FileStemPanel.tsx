@@ -1,4 +1,4 @@
-﻿import { Download, Settings, Sparkles, X } from 'lucide-react';
+import { Download, Settings, Sparkles, X } from './icons';
 import { send } from '../bridge';
 import type { RuseFlowNode } from '../flow';
 import { useI18n } from '../i18n';

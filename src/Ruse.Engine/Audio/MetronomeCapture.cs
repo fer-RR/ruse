@@ -2,9 +2,9 @@ namespace Ruse.App.Audio;
 
 public sealed class MetronomeCapture : IDisposable
 {
-    private const int SampleRate = FormatConverter.TargetSampleRate;
+    private static int SampleRate => FormatConverter.TargetSampleRate;
     private const int Channels = FormatConverter.TargetChannels;
-    private const int FramesPerBlock = 240;
+    private static int FramesPerBlock => Math.Max(1, AudioEngineConfig.SampleRate * 5 / 1000);
     private const double ClickSeconds = 0.025;
 
     private readonly float[] _samples = new float[FramesPerBlock * Channels];

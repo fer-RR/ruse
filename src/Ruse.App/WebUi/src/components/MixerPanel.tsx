@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowUpDown, GripVertical, Link2, SlidersHorizontal, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowUpDown, GripVertical, Link2, SlidersHorizontal, Volume2, VolumeX, X } from './icons';
 import { send } from '../bridge';
 import { formatGainDb, nextVolumeValue } from '../gain';
 import { useI18n } from '../i18n';

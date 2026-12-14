@@ -1,3 +1,4 @@
+using System.Numerics;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
@@ -32,14 +33,38 @@ public sealed partial class OutputNode : IDisposable
             return false;
         }
 
-        if (source.Channels is < 1 or > 2)
+        if (source.Channels is < 1 or > 8)
         {
-            reason = $"Native passthrough supports mono or stereo only ({source.Channels} channels detected).";
+            reason = $"Native passthrough supports up to eight source channels ({source.Channels} detected).";
             return false;
+        }
+
+        bool multichannel = source.Channels > 2;
+        if (multichannel)
+        {
+            if (source.ChannelLayout.IsDiscrete ||
+                source.ChannelLayout.SpeakerMask == 0 ||
+                BitOperations.PopCount(source.ChannelLayout.SpeakerMask) != source.Channels)
+            {
+                reason = "Multichannel native passthrough needs a complete speaker layout; this source is discrete or its mask does not cover every channel.";
+                return false;
+            }
+
+            if (_nativeProcessors.Length > 0)
+            {
+                reason = "Multichannel native passthrough does not support effects; bypass the effects or use the normal route.";
+                return false;
+            }
         }
 
         if (IsFileRecorder)
         {
+            if (multichannel)
+            {
+                reason = "Multichannel native recording is not supported yet.";
+                return false;
+            }
+
             if (_recorderSampleRate != source.SampleRate)
             {
                 reason = $"The recorder is set to {_recorderSampleRate} Hz; the source is {source.SampleRate} Hz.";
@@ -61,15 +86,52 @@ public sealed partial class OutputNode : IDisposable
             {
                 using var client = _device.CreateAudioClient();
                 int mixRate = client.MixFormat.SampleRate;
-                if (mixRate > 0 && mixRate != source.SampleRate)
+                if ((!ExclusiveMode || !multichannel) &&
+                    mixRate > 0 &&
+                    mixRate != source.SampleRate)
                 {
                     reason = $"The device shared mix is {mixRate} Hz; the source is {source.SampleRate} Hz. Set the device to {source.SampleRate} Hz or use the normal route.";
                     return false;
                 }
 
-                if (client.MixFormat.Channels > 2)
+                if (multichannel)
                 {
-                    reason = $"The device shared mix has {client.MixFormat.Channels} channels; native passthrough supports mono/stereo endpoints only.";
+                    var sourceFormat = new WaveFormatExtensible(
+                        source.SampleRate,
+                        32,
+                        source.Channels,
+                        unchecked((int)source.ChannelLayout.SpeakerMask));
+                    if (ExclusiveMode)
+                    {
+                        if (!client.IsFormatSupported(
+                                AudioClientShareMode.Exclusive, sourceFormat))
+                        {
+                            reason = $"The device does not support {source.ChannelLayout.Name} " +
+                                     $"({source.Channels} channels) in exclusive mode.";
+                            return false;
+                        }
+                    }
+                    else
+                    {
+                        if (client.MixFormat.Channels != source.Channels)
+                        {
+                            reason = $"The device shared mix has {client.MixFormat.Channels} " +
+                                     $"channels; the source is {source.Channels}.";
+                            return false;
+                        }
+
+                        uint mixMask = AudioChannelLayout.ChannelMaskOf(client.MixFormat);
+                        if (mixMask != 0 && mixMask != source.ChannelLayout.SpeakerMask)
+                        {
+                            reason = $"The device shared mix layout does not match the source " +
+                                     $"({source.ChannelLayout.Name}).";
+                            return false;
+                        }
+                    }
+                }
+                else if (client.MixFormat.Channels > 2)
+                {
+                    reason = $"The device shared mix has {client.MixFormat.Channels} channels; native passthrough supports mono/stereo endpoints only for a mono/stereo source.";
                     return false;
                 }
             }
@@ -177,6 +239,20 @@ public sealed partial class OutputNode : IDisposable
         _retiredNativeProcessors.Clear();
     }
 
+    private bool UseNativeDriftCorrection(SourceNode source)
+    {
+        double ppm = source.DriftPpm;
+        if (!double.IsFinite(ppm))
+        {
+            // Before drift lock, keep the current mode. If a source restarts,
+            // the output start path resets the flag.
+            return _nativeDriftActive;
+        }
+
+        double magnitude = Math.Abs(ppm);
+        return _nativeDriftActive ? magnitude >= 2.0 : magnitude > 5.0;
+    }
+
     /// <summary>Creates a device-less output that pushes mixed frames to a sink.</summary>
     private void RenderNativeChunk(float[] mix, byte[] byteBuffer, int channels)
     {
@@ -212,19 +288,30 @@ public sealed partial class OutputNode : IDisposable
             }
         }
 
-        bool driftCorrection = sourceChannels == channels &&
-            (_nativeDriftActive || (double.IsFinite(source.DriftPpm) && Math.Abs(source.DriftPpm) > 5));
-        if (driftCorrection)
+        bool driftCorrection = sourceChannels == channels && channels <= 2 &&
+            UseNativeDriftCorrection(source);
+        if (driftCorrection != _nativeDriftActive)
         {
-            if (!_nativeDriftActive)
+            _nativeModeCrossfade.Begin(_nativeLastRawLeft, _nativeLastRawRight);
+            if (driftCorrection)
             {
-                _nativeDriftActive = true;
                 _nativeDriftResampler.Reset();
                 ThreadPool.QueueUserWorkItem(_ =>
                     Ruse.App.Diagnostics.AppLog.Info(
                         $"Output '{Title}': native clock drift {source.DriftPpm:0.0} ppm; enabling drift resampler."));
             }
+            else
+            {
+                ThreadPool.QueueUserWorkItem(_ =>
+                    Ruse.App.Diagnostics.AppLog.Info(
+                        $"Output '{Title}': native clock drift back near zero; disabling drift resampler."));
+            }
 
+            _nativeDriftActive = driftCorrection;
+        }
+
+        if (driftCorrection)
+        {
             double ratio = 1.0 + (Math.Clamp(source.DriftPpm, -500.0, 500.0) * 1e-6);
             int produced = _nativeDriftResampler.Process(
                 subscription, mix.AsSpan(0, outFrames * channels), channels, ratio);
@@ -294,6 +381,14 @@ public sealed partial class OutputNode : IDisposable
             }
         }
 
+        if (outFrames > 0)
+        {
+            int sampleCount = outFrames * channels;
+            _nativeModeCrossfade.Apply(mix.AsSpan(0, sampleCount), channels, 0, outFrames);
+            _nativeLastRawLeft = mix[(outFrames - 1) * channels];
+            _nativeLastRawRight = channels > 1 ? mix[((outFrames - 1) * channels) + 1] : _nativeLastRawLeft;
+        }
+
         var processors = _nativeProcessors;
         Route.SyncParameters(_nativeBindings);
         for (int i = 0; i < processors.Length; i++)
@@ -349,7 +444,9 @@ public sealed partial class OutputNode : IDisposable
             }
         }
 
-        if (ClipGuardEnabled && !BypassClipGuardForTest)
+        // The clip guard is a stereo look-ahead stage. A discrete native path
+        // stays bit-perfect and leaves the endpoint/driver to handle headroom.
+        if (ClipGuardEnabled && !BypassClipGuardForTest && channels <= 2)
         {
             _nativeClipGuard.Process(mix.AsSpan(0, outFrames * channels), outFrames);
             ClipGuardActive = _nativeClipGuard.Engaged;

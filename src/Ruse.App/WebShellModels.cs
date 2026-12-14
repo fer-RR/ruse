@@ -108,6 +108,16 @@ internal sealed class NodeDto
     public string? ProcessName { get; set; }
     public int SampleRate { get; set; } = 48000;
     public int BitsPerSample { get; set; } = 32;
+    public int Channels { get; set; } = 2;
+    public string ChannelLayout { get; set; } = "Stereo";
+    public string ChannelMode { get; set; } = "Auto";
+    public string EffectiveChannelMode { get; set; } = "Auto";
+    public int ChannelPair { get; set; }
+    public int MonoChannel { get; set; }
+    public bool IncludeLfe { get; set; }
+    public bool HasChannelChoice { get; set; }
+    public bool HasSurroundLayout { get; set; }
+    public bool HasLfe { get; set; }
     public List<ParameterDto> Parameters { get; set; } = new();
     public bool Enabled { get; set; } = true;
     public bool Faulted { get; set; }
@@ -670,6 +680,11 @@ internal sealed class DiagnosticsDto
     public double EngineQueueMs { get; set; }
     public double ElasticCushionMs { get; set; }
     public int ElasticGrowths { get; set; }
+    public double GraphRenderMs { get; set; }
+    public double AdaptiveTargetMs { get; set; }
+    public long DirectTrimEvents { get; set; }
+    public long DirectTrimmedFrames { get; set; }
+    public string OutputMode { get; set; } = "—";
     public int AsioBufferFrames { get; set; }
     public double AsioBufferMs { get; set; }
     public double ChainLatencyMs { get; set; }
@@ -731,9 +746,12 @@ internal sealed class SettingsDto
     public bool LowLatencyWasapi { get; set; } = true;
     public bool RawWasapiOutput { get; set; }
     public bool ExclusiveOutput { get; set; }
+    public bool OutputDither { get; set; }
+    public string GraphSampleRate { get; set; } = "auto";
     public bool PreferNativePassthrough { get; set; } = true;
     public bool AudioAutoMode { get; set; } = true;
     public bool LowLatencyMode { get; set; }
+    public bool DirectMasterOutput { get; set; }
     public double AudioBlockSizeMs { get; set; } = 5.0;
     public string OutputBufferMode { get; set; } = "balanced";
     public int OutputBufferManualMs { get; set; } = 10;

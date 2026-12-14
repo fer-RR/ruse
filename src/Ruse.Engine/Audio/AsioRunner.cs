@@ -199,7 +199,9 @@ public sealed class AsioRunner : IDisposable
         StartInfo = new AsioStartInfo(
             AsioBufferPolicy.Choose(descriptor, requestedBufferFrames),
             48000,
-            descriptor.CanInput ? Math.Min(2, descriptor.InputChannels) : 0,
+            descriptor.CanInput
+                ? Math.Min(descriptor.InputChannels, AsioChannelMap.MaxInputChannels)
+                : 0,
             descriptor.InputLatencySamples,
             descriptor.OutputLatencySamples);
     }
@@ -384,7 +386,28 @@ public sealed class AsioRunner : IDisposable
             ThrowIfDisposed();
             if (_device == null)
             {
-                OpenLocked();
+                OpenLocked(withInputs: true);
+            }
+            else if (StartInfo.InputChannels <= 0)
+            {
+                // The runner was opened output-only. Reopen with inputs now
+                // that an input source exists. This happens at route start or
+                // when an ASIO input node is added to a running graph.
+                AppLog.Info(
+                    $"ASIO '{_driverName}': reopening to add input channels.");
+                var old = _device;
+                _device = null;
+                _started = false;
+                _input = null;
+                try
+                {
+                    old?.Dispose();
+                }
+                catch
+                {
+                }
+
+                OpenLocked(withInputs: true);
             }
             else if (!_started)
             {
@@ -445,10 +468,12 @@ public sealed class AsioRunner : IDisposable
         }
     }
 
-    private void OpenLocked()
+    private void OpenLocked(bool withInputs = false)
     {
         ThrowIfDisposed();
-        int[] inputChannels = AsioChannelMap.Inputs(_descriptor);
+        int[] inputChannels = withInputs || Volatile.Read(ref _inputLeases) > 0
+            ? AsioChannelMap.Inputs(_descriptor)
+            : Array.Empty<int>();
         int requestedBuffer = AsioBufferPolicy.Choose(_descriptor, _requestedBufferFrames);
 
         if (inputChannels.Length > 0)
@@ -468,6 +493,18 @@ public sealed class AsioRunner : IDisposable
 
         if (!TryOpenWithBufferRetry(Array.Empty<int>(), requestedBuffer, out string outputError))
         {
+            // A few drivers refuse an output-only stream because they need a
+            // clock source. Fall back to a duplex open before giving up.
+            int[] fallbackInputs = AsioChannelMap.Inputs(_descriptor);
+            if (fallbackInputs.Length > 0 &&
+                TryOpenWithBufferRetry(fallbackInputs, requestedBuffer, out _))
+            {
+                AppLog.Info(
+                    $"ASIO '{_driverName}': output-only open failed ({outputError}); " +
+                    "using a duplex open for the clock.");
+                return;
+            }
+
             throw new InvalidOperationException(
                 $"ASIO driver '{_driverName}' could not open: {outputError}");
         }
@@ -888,9 +925,7 @@ public sealed class AsioInputRing
 
     internal AsioInputRing(int channels, int sampleRate, int framesPerBuffer)
     {
-        // The graph path is stereo; a mono interface is duplicated here so the
-        // capture never has to switch channel counts mid-stream.
-        Channels = 2;
+        Channels = Math.Max(1, channels);
         SampleRate = sampleRate > 0 ? sampleRate : 48000;
         _ring = new FloatRingBuffer(
             Math.Max(16384, SampleRate / 2 * Channels),
@@ -919,26 +954,20 @@ public sealed class AsioInputRing
             return;
         }
 
-        if (channels == 1)
+        for (int channel = 0; channel < channels; channel++)
         {
-            var mono = buffers.GetInput(0);
+            var input = buffers.GetInput(channel);
             for (int frame = 0; frame < frames; frame++)
             {
-                float sample = mono[frame];
-                int index = frame * 2;
-                _scratch[index] = sample;
-                _scratch[index + 1] = sample;
+                _scratch[frame * Channels + channel] = input[frame];
             }
         }
-        else
+
+        for (int channel = channels; channel < Channels; channel++)
         {
-            var left = buffers.GetInput(0);
-            var right = buffers.GetInput(1);
             for (int frame = 0; frame < frames; frame++)
             {
-                int index = frame * 2;
-                _scratch[index] = left[frame];
-                _scratch[index + 1] = right[frame];
+                _scratch[frame * Channels + channel] = 0f;
             }
         }
 

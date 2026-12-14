@@ -237,7 +237,19 @@ internal sealed partial class WebShellController
             DisableNativeOnSharedOutput(to.Output);
         }
 
-        if (_running) AutoEnableNativeRoutes();
+        if (_running)
+        {
+            AutoEnableNativeRoutes();
+            if (to.Output != null)
+            {
+                // Re-evaluate the callback producer and recorder follower
+                // flags whenever an output joins the live route. A recorder
+                // added mid-route must not pace a second render clock, and a
+                // new direct/ASIO output changes which output owns the clock.
+                ApplyDirectOutputPolicy();
+            }
+        }
+
         if (publish) PublishGraph();
         return link;
     }
@@ -303,6 +315,10 @@ internal sealed partial class WebShellController
         if (_nodes.TryGetValue(current.To, out var removedTarget) && removedTarget.Output != null)
         {
             TryRestoreNativeFallback(removedTarget.Output);
+            if (_running)
+            {
+                ApplyDirectOutputPolicy();
+            }
         }
     }
 
