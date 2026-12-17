@@ -105,10 +105,12 @@ internal sealed partial class WebShellController : IDisposable
 
     public WebShellController(WebMainWindow window)
     {
+        StartupTrace("controller ctor start");
         _window = window;
         _settings = AppSettings.Load();
         AsioCatalog.Changed += OnAsioCatalogChanged;
         AsioCatalog.WarmUp();
+        StartupTrace("controller ctor warm-up queued");
         _midiWatchdog = new MidiInputWatchdog(
             _window.Dispatcher,
             () => _settings.MidiInputDevice,
@@ -211,17 +213,21 @@ internal sealed partial class WebShellController : IDisposable
         };
         _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
         _updateTimer.Tick += (_, _) => _ = _updates.MaybeAutoCheckAsync();
+        StartupTrace("controller ctor end");
     }
 
     public async Task InitializeAsync(WebView2 webView)
     {
+        StartupTrace("InitializeAsync enter");
         string userData = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Ruse", "WebView2");
         Directory.CreateDirectory(userData);
         var environment = await CoreWebView2Environment.CreateAsync(null, userData);
+        StartupTrace("WebView2 environment created");
         if (_disposed) return;
         await webView.EnsureCoreWebView2Async(environment);
+        StartupTrace("WebView2 control ready");
         if (_disposed) return;
         _core = webView.CoreWebView2;
         _webView = webView;
@@ -264,9 +270,12 @@ internal sealed partial class WebShellController : IDisposable
         _appsTimer.Start();
 
         PostStartupProgress(0.12, "Starting Ruse");
+        StartupTrace("waiting for UI ready");
         await Task.WhenAny(_uiReadySignal.Task, Task.Delay(1000));
+        StartupTrace($"UI ready={_uiReadySignal.Task.IsCompleted}");
         if (_disposed) return;
-        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        StartupTrace("dispatcher yielded");
         if (_disposed) return;
 
         if (_settings.UseGpu)
@@ -277,11 +286,8 @@ internal sealed partial class WebShellController : IDisposable
         PostStartupProgress(0.22, "Loading library");
         SubgraphLibrary.Load();
         FrameTemplateLibrary.Load();
-        PostStartupProgress(0.4, "Scanning audio devices");
-        RefreshCatalog();
-        RegisterDeviceNotifications();
-        StartAppSessionWatcher();
-        PostStartupProgress(0.62, "Restoring session");
+        StartupTrace("libraries loaded");
+        PostStartupProgress(0.4, "Restoring session");
         if (App.LiveDemoMode)
         {
             BuildLiveGraph(App.LiveDemoProcessId);
@@ -306,15 +312,34 @@ internal sealed partial class WebShellController : IDisposable
             TryLoadSession();
         }
 
+        StartupTrace("session restored");
+
+        // Start the engine as soon as the session is restored, before device
+        // enumeration, watchdogs, MIDI setup or UI publishing. A cold or busy
+        // audio stack or web UI must not hold back the audio path.
+        MaybeStartRoutingOnLaunch();
+        StartupTrace("routing requested");
+
+        PostStartupProgress(0.62, "Scanning audio devices");
+        RefreshCatalog();
+        StartupTrace("catalog refreshed");
+        RegisterDeviceNotifications();
+        StartAppSessionWatcher();
+        StartupTrace("session watcher started");
         RefreshApplicationProcessMonitors();
         EnsureApplicationProcessWatch();
 
         PostStartupProgress(0.82, "Starting MIDI");
         InitializeMidi();
+        StartupTrace("MIDI initialised");
         _startupLoaded = true;
         CompleteUiReady();
+        StartupTrace("UI published");
         await StartControlServerAsync();
+        StartupTrace("control server ready");
     }
+
+    private static void StartupTrace(string step) => AppLog.Info("[startup] " + step);
 
     private void PostStartupProgress(double progress, string label)
     {
@@ -334,7 +359,9 @@ internal sealed partial class WebShellController : IDisposable
         }
 
         _uiPublished = true;
+        StartupTrace("PublishAll begin");
         PublishAll();
+        StartupTrace("PublishAll end");
         PostStartupProgress(1, "Ready");
         Post("startup-complete", new { });
         WarnIfHistoryLimited();
@@ -350,11 +377,23 @@ internal sealed partial class WebShellController : IDisposable
             });
         }
 
-        if (!_autoStartDone && _settings.StartRoutingOnLaunch && _nodes.Count > 0 && !App.DemoMode)
+        MaybeStartRoutingOnLaunch();
+    }
+
+    /// <summary>
+    /// Starts routing once on launch when the user asked for it. Called as soon
+    /// as the session is restored and again when the UI reports ready, so a
+    /// slow web UI or a busy dispatcher cannot hold back the audio engine.
+    /// </summary>
+    private void MaybeStartRoutingOnLaunch()
+    {
+        if (_autoStartDone || !_settings.StartRoutingOnLaunch || _nodes.Count == 0 || App.DemoMode)
         {
-            _autoStartDone = true;
-            Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => StartRouting()), DispatcherPriority.ApplicationIdle);
+            return;
         }
+
+        _autoStartDone = true;
+        StartRouting();
     }
 
     private void OnCoreProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e) =>

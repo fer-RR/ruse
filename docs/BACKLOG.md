@@ -2,6 +2,38 @@
 
 Keep this short. Nothing is started unless noted.
 
+## Startup path and release 0.9.42 — 2026-12-16
+
+- [x] Request launch routing immediately after session restore, before catalog
+  refresh, device watchers, MIDI setup and the first UI publish. The engine no
+  longer waits for WebView2 or the dispatcher; launch routing no longer uses an
+  `ApplicationIdle` gate (startup yield is `Background`, routing starts
+  directly). Warm launch: ~1.52 s to graph rate, ~1.95 s to ASIO running (was
+  ~1.7 s to graph rate).
+- [x] Added `[startup]` log traces for controller construction, WebView2
+  environment/control ready, UI ready wait, libraries, session restore,
+  routing request, catalog refresh, watchdogs, MIDI, UI publish and control
+  server. Used to trace the 2026-12-16 slow launch (12.2 s after logon, an
+  11.25 s gap between ASIO warm-up and graph start).
+- [x] Cleaned Windows autostart on the test machine (not app code): emptied
+  HKCU Run, disabled one iTunesHelper HKLM entry, NVIDIA/OneDrive update tasks,
+  three SoftLanding tasks and all Edge/Chrome helper tasks; backups under
+  `%TEMP%\opencode\startup*-backup-2026-12-16.reg`. One SoftLanding task under
+  SID `-1003` remains enabled (access denied even elevated); PowerToys Autorun
+  stays enabled.
+- [ ] Validate the startup path after a real cold logon: confirm graph rate is
+  reached in ~2 s and no logon burst holds up routing.
+- [ ] Add an automated convergence and no-overshoot test for the capture-ring
+  servo (extract the controller logic behind `SourceNode.Servo.cs`).
+- [ ] Reduce output-clock estimate wobble (±80–150 ppm on this machine); the
+  capture servo absorbs it with <0.2 cent pitch wobble, but the estimate should
+  be steadier and is worth a dedicated look.
+- [ ] Tighten render-gap logging so normal renderer idle pauses while the
+  output ring is full (`Graph renderer paused ~6 ms` every ~5 s) do not spam
+  the log; only log true stalls.
+- Validation for 0.9.42: Release/Debug builds 0/0, typecheck/locale/build
+  clean, `--web-test` PASS (no package built yet; tag `v0.9.42` builds it).
+
 ## Latency, capture clock and VST isolation — 2026-12-14
 
 - [x] Automatic ASIO profile runs the graph at the device buffer (128 frames /
@@ -835,8 +867,10 @@ Full plan, evidence and open-source comparison:
   library rows use group semantics instead of nested buttons; telemetry keeps
   stable snapshot/meter identities when values are unchanged; control rate
   limiting now has separate pre-auth and token-scoped buckets.
-- [ ] Add a general PR CI workflow (the release workflow is SignPath-ready but
-  only runs on tags/manual dispatch).
+- [x] Add a general PR CI workflow: `.github/workflows/pr.yml` runs web
+  typecheck/build/tests and Windows .NET analyzer build plus NuGet dependency
+  audit on pull requests and pushes to `main` (the release workflow still
+  handles tags/manual dispatch).
 
 ## Effects quality pass - 2026-11-25
 

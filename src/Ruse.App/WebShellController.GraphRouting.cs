@@ -28,6 +28,7 @@ internal sealed partial class WebShellController
 
     private void StartRouting(IReadOnlySet<string>? fileIds)
     {
+        StartupTrace("StartRouting enter");
         EnsureAppCatalogForRouting();
         if (_routingStopTask is { IsCompleted: false })
         {

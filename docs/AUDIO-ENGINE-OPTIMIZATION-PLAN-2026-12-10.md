@@ -68,6 +68,9 @@ Release benchmark (unpaced, 24 logical CPUs):
 | P1 | Measured adaptive output headroom | Fewer starves without giving every route latency | Medium | Medium | Implemented 2026-12-12 |
 | P1 | Configurable graph rate / non-48k ASIO | High-res playback and ASIO compatibility | High | High | Phase 1 implemented 2026-12-13 |
 | P1 | Optional TPDF dither at 16-bit output | Better low-level linearity | Low | Low | Implemented 2026-12-13 |
+| P1 | Capture-ring servo | Holds live capture rings at target without audible wander | Low | Low | Implemented 2026-12-14 |
+| P1 | Pre-audio full GC and deferred anomaly logs | Removes the ~11 ms gen1 pause and exposes real stalls | Low | Low | Implemented 2026-12-14 |
+| P2 | Start routing before UI/catalog/watchers | Prevents slow startup or logon bursts from delaying audio | Low | Low | Implemented 2026-12-16 |
 | P2 | Parallel branch processing | Heavy VST graphs only | High | High | Research |
 | P2 | Compile/swap graph off the UI thread | Fewer graph-change stalls | Medium | Medium | Planned |
 | P2 | WaveRT/virtual driver endpoint | Sub-5 ms system-wide latency | Very high | Very high | Not recommended now |
