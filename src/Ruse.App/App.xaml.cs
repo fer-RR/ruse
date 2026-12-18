@@ -42,7 +42,7 @@ public partial class App : Application
         "--fanout-test", "--sessions", "--delay-test", "--latency-test",
         "--record-test", "--web-test", "--chat-test", "--selftest", "--bench",
         "--asio-test",
-        "--vst3-bench-test", "--vst3-editor-test", "--vst3-isolated-test",
+        "--vst3-bench-test", "--vst3-hosting-test", "--vst3-editor-test", "--vst3-isolated-test",
         "--vst3-route-test", "--vst3-scan-test", "--vst3-test", "--vst3-instrument-test",
         "--vst3-offline-test",
         "--transcription-test", "--translation-e2e-test", "--cable-test",
@@ -423,15 +423,43 @@ public partial class App : Application
         {
             try
             {
+                double handoffMs = GetDoubleArg(
+                    e.Args, "--handoff-ms", IsolatedVst3Processor.DefaultHandoffTargetMs);
+                if (e.Args.Any(arg => arg.Equals("--handoff-ms", StringComparison.OrdinalIgnoreCase)))
+                {
+                    IsolatedVst3Processor.HandoffTargetMs = handoffMs;
+                }
+
                 string line = Vst3SelfTest.Benchmark(
                     e.Args[vst3BenchIndex + 1],
-                    GetIntArg(e.Args, "--blocks", 2000));
+                    GetIntArg(e.Args, "--blocks", 2000),
+                    GetIntArg(e.Args, "--warmup", 200),
+                    timeoutSeconds: 60,
+                    frames: GetIntArg(e.Args, "--block-frames", 240));
                 File.WriteAllText(e.Args[vst3BenchIndex + 2], line);
                 Environment.Exit(0);
             }
             catch (Exception ex)
             {
                 File.WriteAllText(e.Args[vst3BenchIndex + 2], "FAILED: " + ex);
+                Environment.Exit(3);
+            }
+        }
+
+        int vst3HostingIndex = Array.FindIndex(e.Args, a => a.Equals("--vst3-hosting-test", StringComparison.OrdinalIgnoreCase));
+        if (vst3HostingIndex >= 0 && vst3HostingIndex + 2 < e.Args.Length)
+        {
+            try
+            {
+                string line = Vst3SelfTest.BenchmarkHosting(
+                    e.Args[vst3HostingIndex + 1],
+                    GetIntArg(e.Args, "--instances", 4));
+                File.WriteAllText(e.Args[vst3HostingIndex + 2], line);
+                Environment.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(e.Args[vst3HostingIndex + 2], "FAILED: " + ex);
                 Environment.Exit(3);
             }
         }

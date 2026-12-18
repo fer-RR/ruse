@@ -510,6 +510,7 @@ internal sealed partial class GraphEngine : IDisposable
                     continue;
                 }
 
+                _compiled?.MarkIdleWait();
                 long waitStart = Stopwatch.GetTimestamp();
                 bool signaled = _wake.WaitOne(waitMs);
                 ReportWakeWait(waitStart, signaled);

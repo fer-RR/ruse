@@ -1471,7 +1471,7 @@ export const ko: Record<string, string> = {
   "Also create karaoke": "가라오케도 생성",
   "Stem output": "스템 출력",
   "Adds a Karaoke stem by summing the non-vocal stems.": "보컬이 아닌 스템을 합산하여 가라오케 스템을 추가합니다.",
-  "The player resamples to 48 kHz when needed; exporting at 48 kHz avoids that step.": "플레이어는 필요 시 48kHz로 리샘플링합니다. 48kHz로 내보내면 이 단계를 생략할 수 있습니다.",
+  "The player resamples to the graph sample rate when needed; exporting at a matching rate avoids that step.": "플레이어는 필요 시 그래프 샘플 레이트로 리샘플링합니다. 같은 레이트로 내보내면 이 단계를 생략할 수 있습니다.",
   "Output format": "출력 형식",
   "FLAC is lossless and usually smaller than float WAV.": "FLAC은 무손실이며 일반적으로 float WAV보다 작습니다.",
   "WAV (32-bit float)": "WAV (32비트 float)",

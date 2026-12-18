@@ -9,15 +9,18 @@ namespace Ruse.App.Audio;
 /// </summary>
 public sealed class ScorePitchWorker : IDisposable
 {
-    private const int BlockFrames = 960; // 20 ms at 48 kHz.
     private readonly SourceNode.Subscription _subscription;
-    private readonly NotePitchTracker _tracker = new(highResolution: true);
+    private readonly int _blockFrames;
+    private readonly NotePitchTracker _tracker;
     private readonly Thread _thread;
     private volatile bool _running = true;
 
     public ScorePitchWorker(SourceNode.Subscription subscription)
     {
         _subscription = subscription;
+        int sampleRate = AudioEngineConfig.SampleRate;
+        _blockFrames = Math.Max(2, (int)Math.Round(sampleRate * 0.020));
+        _tracker = new NotePitchTracker(highResolution: true, sampleRate);
         _thread = new Thread(Loop)
         {
             IsBackground = true,
@@ -45,7 +48,7 @@ public sealed class ScorePitchWorker : IDisposable
 
     private void Loop()
     {
-        var block = new float[BlockFrames * 2];
+        var block = new float[_blockFrames * 2];
         while (_running)
         {
             int read = _subscription.Read(block);

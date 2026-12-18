@@ -146,7 +146,7 @@ public sealed partial class SourceNode : IDisposable
 
         double outputPpm = double.IsNaN(_outputClockPpm) ? 0.0 : _outputClockPpm;
         double correction = Math.Clamp(
-            _driftPpm - outputPpm + _servoPpm, -500.0, 500.0);
+            _driftPpm - outputPpm + _servo.Ppm, -500.0, 500.0);
         _converter?.SetDriftPpm(correction);
     }
 

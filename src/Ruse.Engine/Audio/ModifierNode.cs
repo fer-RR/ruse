@@ -79,8 +79,9 @@ public sealed class ModifierNode : IDisposable
     public void UpdateOutputLevel(float peak, int blockFrames)
     {
         float next = float.IsFinite(peak) ? Math.Clamp(peak, 0f, 4f) : 0f;
+        float decayFrames = Math.Max(1f, AudioEngineConfig.SampleRate * 0.01f);
         float decay = blockFrames > 0
-            ? MathF.Pow(0.9f, blockFrames / 480f)
+            ? MathF.Pow(0.9f, blockFrames / decayFrames)
             : 1f;
         _outputPeak = Math.Max(next, _outputPeak * decay);
         Interlocked.Exchange(ref _outputPeakTick, Environment.TickCount64);

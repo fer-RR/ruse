@@ -12,24 +12,30 @@ namespace Ruse.App.Audio;
 public sealed record StreamedClipInfo(string CachePath, int FrameCount);
 
 /// <summary>
-/// Builds and reuses a 48 kHz stereo float PCM cache for long source files.
+/// Builds and reuses a graph-rate stereo float PCM cache for long source files.
 /// Short files still decode into memory; long files stay on disk and are read
 /// through <see cref="StreamingAudioStore"/>.
 /// </summary>
 internal static class StreamingAudioCache
 {
     public const int BlockFrames = 4096;
-    public const int HeaderBytes = 8 + 4 + 4 + 4 + (512 * 4);
+    public const int HeaderBytes = 8 + 4 + 4 + 4 + 4 + (512 * 4);
     public const int Peaks = 512;
 
+    private static int? _streamingThresholdFrames;
+
     /// <summary>Clips longer than this are cached on disk instead of held in RAM.</summary>
-    public static int StreamingThresholdFrames { get; set; } = 48_000 * 30;
+    public static int StreamingThresholdFrames
+    {
+        get => _streamingThresholdFrames ?? AudioEngineConfig.SampleRate * 30;
+        set => _streamingThresholdFrames = Math.Max(1, value);
+    }
 
     /// <summary>Best-effort cap for the shared PCM cache.</summary>
     public static long MaxCacheBytes { get; set; } = 2L * 1024 * 1024 * 1024;
 
-    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("RUSEPCM1");
-    private const int Version = 1;
+    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("RUSEPCM2");
+    private const int Version = 2;
 
     public static string Root => Path.Combine(Path.GetTempPath(), "Ruse", "audio-cache");
 
@@ -198,6 +204,7 @@ internal static class StreamingAudioCache
                 using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
                 writer.Write(Magic);
                 writer.Write(Version);
+                writer.Write(AudioEngineConfig.SampleRate);
                 writer.Write(framesWritten);
                 writer.Write(Peaks);
                 for (int i = 0; i < Peaks; i++)
@@ -248,6 +255,12 @@ internal static class StreamingAudioCache
                 return false;
             }
 
+            int cachedRate = reader.ReadInt32();
+            if (cachedRate != AudioEngineConfig.SampleRate)
+            {
+                return false;
+            }
+
             frames = reader.ReadInt32();
             int peakCount = reader.ReadInt32();
             if (frames <= 0 || frames > TimelineService.MaxClipSamples ||
@@ -271,10 +284,11 @@ internal static class StreamingAudioCache
         }
     }
 
-    private static string CachePathFor(string path)
+    internal static string CachePathFor(string path)
     {
         var info = new FileInfo(path);
-        string key = $"{Path.GetFullPath(path)}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        string key = $"{Path.GetFullPath(path)}|{info.Length}|{info.LastWriteTimeUtc.Ticks}" +
+                     $"|{AudioEngineConfig.SampleRate}|{Version}";
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
         return Path.Combine(Root, Convert.ToHexString(hash.AsSpan(0, 8)).ToLowerInvariant() + ".pcm");
     }

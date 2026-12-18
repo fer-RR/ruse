@@ -140,10 +140,13 @@ public sealed class NoteDetectorProcessor : IAudioProcessor, IParameterizedProce
             public NoteReading Reading { get; }
         }
 
+        private int _sampleRate;
+
         public NoteState(PitchTrackerMode mode)
         {
             _mode = mode;
-            _detector = PitchTrackerFactory.Create(mode, highResolution: true);
+            _sampleRate = AudioEngineConfig.SampleRate;
+            _detector = PitchTrackerFactory.Create(mode, highResolution: true, _sampleRate);
         }
 
         public void SetTrackerMode(PitchTrackerMode mode)
@@ -154,7 +157,8 @@ public sealed class NoteDetectorProcessor : IAudioProcessor, IParameterizedProce
             }
 
             _mode = mode;
-            _detector = PitchTrackerFactory.Create(mode, highResolution: true);
+            _sampleRate = AudioEngineConfig.SampleRate;
+            _detector = PitchTrackerFactory.Create(mode, highResolution: true, _sampleRate);
             lock (_sync)
             {
                 _candidateMidi = -1;
@@ -167,6 +171,21 @@ public sealed class NoteDetectorProcessor : IAudioProcessor, IParameterizedProce
 
         public void Write(ReadOnlySpan<float> samples, int frames)
         {
+            int sampleRate = AudioEngineConfig.SampleRate;
+            if (_sampleRate != sampleRate)
+            {
+                _sampleRate = sampleRate;
+                _detector = PitchTrackerFactory.Create(_mode, highResolution: true, sampleRate);
+                lock (_sync)
+                {
+                    _candidateMidi = -1;
+                    _candidateConfidence = 0;
+                    _stable = 0;
+                    _silence = 0;
+                    Volatile.Write(ref _published, null);
+                }
+            }
+
             IPitchTracker detector = _detector;
             detector.Add(samples, frames);
             if (!detector.TryGetPitch(out float hz) || detector.Confidence < MinConfidence)
@@ -265,7 +284,7 @@ public sealed class NoteDetectorProcessor : IAudioProcessor, IParameterizedProce
 /// <summary>Normalized autocorrelation tracker tuned for a stable sung note.</summary>
 internal sealed class NotePitchTracker : IPitchTracker
 {
-    private readonly int _sampleRate;
+    private readonly double _sampleRate;
     private readonly int _decimation;
     private readonly int _windowSize;
     private readonly int _hop;
@@ -284,14 +303,15 @@ internal sealed class NotePitchTracker : IPitchTracker
     private float _confidence;
     private bool _hasPitch;
 
-    public NotePitchTracker(bool highResolution = true)
+    public NotePitchTracker(bool highResolution = true, int sampleRate = 0)
     {
-        _sampleRate = highResolution ? 24000 : 12000;
-        _decimation = highResolution ? 2 : 4;
-        _windowSize = highResolution ? 2048 : 1024;
-        _hop = highResolution ? 480 : 240;
-        _minLag = highResolution ? 20 : 10;
-        _maxLag = highResolution ? 1200 : 600;
+        var spec = PitchTrackerSpec.Create(highResolution, sampleRate);
+        _sampleRate = spec.InternalSampleRate;
+        _decimation = spec.Decimation;
+        _windowSize = spec.WindowSize;
+        _hop = spec.Hop;
+        _minLag = spec.MinLag;
+        _maxLag = spec.MaxLag;
         _ring = new float[_windowSize];
         _window = new float[_windowSize];
         _correlation = new double[_maxLag + 1];

@@ -112,14 +112,8 @@ public sealed partial class OutputNode : IDisposable
         Interlocked.Exchange(ref _engineSubmittedFrames, 0);
         Interlocked.Exchange(ref _recorderPumpBlocks, 0);
         Interlocked.Exchange(ref _recorderWaitTicks, 0);
-        _outputPpm = 0;
-        _outputPpmReady = false;
-        _outputPpmWarmup = 0;
         _renderedOnce = false;
-        _outputClock.Restart();
-        _outputClockFrames = 0;
-        _outputClockLastTicks = 0;
-        _outputClockPrimed = false;
+        ResetOutputClock(pumpRate, 8);
         _startedAt = Environment.TickCount64;
         _lastUnderrunTick = 0;
         _lastPenaltyDecayTick = 0;
@@ -203,6 +197,7 @@ public sealed partial class OutputNode : IDisposable
                     pumpChannels,
                     unchecked((int)multichannelSource.ChannelLayout.SpeakerMask))
                 : WaveFormat.CreateIeeeFloatWaveFormat(pumpRate, pumpChannels);
+            _clockBlockAlign = format.BlockAlign;
             bool direct = DirectGraphOutput && UseGraphEngine && _nativeSource == null;
             IWaveProvider provider;
 
@@ -284,7 +279,7 @@ public sealed partial class OutputNode : IDisposable
                 // In standard shared mode NAudio reports the source format as
                 // OutputWaveFormat even when Windows resamples to the endpoint
                 // mix. Report the real endpoint rate and whether Ruse is being
-                // resampled instead of claiming 48 kHz.
+                // resampled instead of reporting the graph rate as the endpoint rate.
                 _endpointResampling =
                     !_lowLatency &&
                     !_exclusiveStream &&

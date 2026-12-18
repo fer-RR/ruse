@@ -62,7 +62,7 @@ public sealed partial class SourceNode : IDisposable
     private readonly object _nativeSubscriptionLock = new();
     private NativeSubscription[] _nativeSnapshot = Array.Empty<NativeSubscription>();
 
-    // Everything is normalized to the mixer's 48 kHz stereo format before it
+    // Everything is normalized to the graph-rate stereo format before it
     // reaches the subscribers, so mixed sources never drift out of pitch/channel.
     private FormatConverter? _converter;
     private readonly List<float> _convertScratch = new(16384);

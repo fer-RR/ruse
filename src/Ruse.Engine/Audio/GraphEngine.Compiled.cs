@@ -789,7 +789,8 @@ internal sealed partial class GraphEngine : IDisposable
                 if (timelineGate != Nodes[i].SmoothedTimelineGate)
                 {
                     float gate = Nodes[i].SmoothedTimelineGate;
-                    const float gateAlpha = 0.0104f; // ~2 ms at 48 kHz
+                    float gateAlpha = Math.Clamp(
+                        1f - MathF.Exp(-1f / (0.002f * SampleRate)), 0.0001f, 0.5f);
                     for (int s = 0; s < block.Length; s++)
                     {
                         gate += (timelineGate - gate) * gateAlpha;
@@ -863,6 +864,13 @@ internal sealed partial class GraphEngine : IDisposable
         }
 
         private long _lastSlowRenderLog;
+        private int _skipNextGapLog;
+
+        /// <summary>
+        /// The renderer is about to sleep because no output needs data. The
+        /// next gap is an intentional idle wait, not a stall.
+        /// </summary>
+        public void MarkIdleWait() => Volatile.Write(ref _skipNextGapLog, 1);
 
         /// <summary>
         /// The output ring can only starve if the renderer stops for longer
@@ -876,13 +884,14 @@ internal sealed partial class GraphEngine : IDisposable
             _lastGcPause = pause;
 
             long previous = Interlocked.Exchange(ref _lastRenderTicks, now);
+            bool intentionalIdle = Interlocked.Exchange(ref _skipNextGapLog, 0) != 0;
             if (previous == 0 || !HasRunningOutputs)
             {
                 return;
             }
 
             double gapMs = (now - previous) * 1000.0 / Stopwatch.Frequency;
-            if (gapMs <= 6.0)
+            if (gapMs <= 6.0 || intentionalIdle)
             {
                 return;
             }

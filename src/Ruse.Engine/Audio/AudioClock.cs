@@ -1,9 +1,9 @@
 namespace Ruse.App.Audio;
 
 /// <summary>
-/// Shared estimate of the output device clock relative to the 48 kHz engine.
+/// Shared estimate of the output device clock relative to the graph sample rate.
 /// Source converters use it to aim at the device that is actually consuming
-/// audio instead of assuming every clock is exactly 48 kHz.
+/// audio instead of assuming every clock runs at exactly the graph rate.
 /// </summary>
 internal static class AudioClock
 {

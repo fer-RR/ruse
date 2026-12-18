@@ -1,8 +1,8 @@
 namespace Ruse.App.Audio;
 
 /// <summary>
-/// Passes 48 kHz stereo audio to a 16 kHz mono tap for the offline translator.
-/// It shares the tap buffer implementation with the transcriber.
+/// Passes stereo graph audio to the shared speech tap for the offline
+/// translator. It shares the tap buffer implementation with the transcriber.
 /// </summary>
 public sealed class TranslatorProcessor : IAudioProcessor, IParameterizedProcessor, ITapProcessor
 {

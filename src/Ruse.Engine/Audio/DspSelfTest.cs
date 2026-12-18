@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NAudio.Dsp;
 using NAudio.Wave;
 using System.Runtime.InteropServices;
@@ -333,6 +334,9 @@ public static partial class DspSelfTest
 
         RunEffectFollowUpChecks(Check);
         RunGraphRateChecks(Check);
+        RunCrossRateDspChecks(Check);
+        RunCaptureServoChecks(Check);
+        RunDeviceClockChecks(Check);
         RunChannelLayoutChecks(Check);
 
         var tail = new BiquadProcessor(
@@ -1385,6 +1389,402 @@ public static partial class DspSelfTest
                 AudioEngineConfig.SetSampleRate(48000);
             }
         }
+    }
+
+    private static void RunCrossRateDspChecks(Action<string, bool, string> check)
+    {
+        var loudnessByRate = new Dictionary<int, double>();
+        foreach (int rate in new[] { 44100, 48000, 96000 })
+        {
+            AudioEngineConfig.SetSampleRate(rate);
+            try
+            {
+                int blockFrames = Math.Max(1, rate / 100);
+
+                // Loudness K-weighting must read the same 1 kHz tone identically
+                // at every supported graph rate.
+                var loudness = new LoudnessProcessor();
+                int loudnessTap = LoudnessProcessor.NextTapId();
+                loudness.SetTapId(loudnessTap);
+                try
+                {
+                    var block = new float[blockFrames * Channels];
+                    for (int pass = 0; pass < 200; pass++)
+                    {
+                        for (int frame = 0; frame < blockFrames; frame++)
+                        {
+                            double t = ((long)pass * blockFrames + frame) / (double)rate;
+                            float sample = (float)(0.25 * Math.Sin(2.0 * Math.PI * 1000.0 * t));
+                            block[frame * 2] = sample;
+                            block[frame * 2 + 1] = sample;
+                        }
+
+                        loudness.Process(block, blockFrames);
+                    }
+
+                    loudnessByRate[rate] = LoudnessProcessor.GetIntegratedLufs(loudnessTap);
+                }
+                finally
+                {
+                    LoudnessProcessor.RemoveTap(loudnessTap);
+                }
+
+                // Speech tap must produce 16 kHz audio at every graph rate.
+                var speech = new SpeechTap();
+                var speechBlock = new float[blockFrames * Channels];
+                for (int pass = 0; pass < 100; pass++)
+                {
+                    for (int frame = 0; frame < blockFrames; frame++)
+                    {
+                        double t = ((long)pass * blockFrames + frame) / (double)rate;
+                        float sample = (float)(0.25 * Math.Sin(2.0 * Math.PI * 1000.0 * t));
+                        speechBlock[frame * 2] = sample;
+                        speechBlock[frame * 2 + 1] = sample;
+                    }
+
+                    speech.Write(speechBlock, blockFrames);
+                }
+
+                var speechOutput = new float[20000];
+                int speechSamples = speech.Read(speechOutput);
+                double speechEnergy = 0;
+                for (int i = 0; i < speechSamples; i++)
+                {
+                    speechEnergy += speechOutput[i] * speechOutput[i];
+                }
+
+                double speechRms = speechSamples > 0
+                    ? Math.Sqrt(speechEnergy / speechSamples)
+                    : 0;
+                check($"rate {rate} speech tap",
+                    speechSamples is > 15600 and < 16300 && speechRms > 0.05,
+                    $"{speechSamples} samples, RMS {speechRms:0.###}");
+
+                // Both pitch trackers must agree with the graph sample rate.
+                var autocorrelation = new NotePitchTracker(highResolution: true, rate);
+                var amdf = new AmdfPitchTracker(highResolution: true, rate);
+                var pitchBlock = new float[blockFrames * Channels];
+                for (int pass = 0; pass < 100; pass++)
+                {
+                    for (int frame = 0; frame < blockFrames; frame++)
+                    {
+                        double t = ((long)pass * blockFrames + frame) / (double)rate;
+                        float sample = (float)(0.2 * Math.Sin(2.0 * Math.PI * 220.0 * t));
+                        pitchBlock[frame * 2] = sample;
+                        pitchBlock[frame * 2 + 1] = sample;
+                    }
+
+                    autocorrelation.Add(pitchBlock, blockFrames);
+                    amdf.Add(pitchBlock, blockFrames);
+                }
+
+                bool autoPitch = autocorrelation.TryGetPitch(out float autoHz) &&
+                                 Math.Abs(autoHz - 220f) < 5f &&
+                                 autocorrelation.Confidence > 0.3f;
+                bool amdfPitch = amdf.TryGetPitch(out float amdfHz) &&
+                                 Math.Abs(amdfHz - 220f) < 5f &&
+                                 amdf.Confidence > 0.3f;
+                check($"rate {rate} pitch trackers", autoPitch && amdfPitch,
+                    $"autocorrelation {autoHz:0.#} Hz, AMDF {amdfHz:0.#} Hz");
+
+                int noteTap = NoteDetectorProcessor.NextTapId();
+                NoteDetectorProcessor.EnsureTap(noteTap);
+                try
+                {
+                    for (int pass = 0; pass < 100; pass++)
+                    {
+                        for (int frame = 0; frame < blockFrames; frame++)
+                        {
+                            double t = ((long)pass * blockFrames + frame) / (double)rate;
+                            float sample = (float)(0.2 * Math.Sin(2.0 * Math.PI * 440.0 * t));
+                            pitchBlock[frame * 2] = sample;
+                            pitchBlock[frame * 2 + 1] = sample;
+                        }
+
+                        NoteDetectorProcessor.WriteTap(noteTap, pitchBlock, blockFrames);
+                    }
+
+                    bool noteOk = NoteDetectorProcessor.TryGetReading(noteTap, out var reading) &&
+                                  reading.Midi == 69 &&
+                                  Math.Abs(reading.Cents) < 15f;
+                    check($"rate {rate} note detector", noteOk,
+                        $"reading midi {reading.Midi}, cents {reading.Cents:0.0}");
+                }
+                finally
+                {
+                    NoteDetectorProcessor.RemoveTap(noteTap);
+                }
+
+                using (var worker = new PitchAnalysisWorker(
+                    highResolution: true, PitchTrackerMode.Autocorrelation))
+                {
+                    worker.UseSynchronousAnalysis();
+                    for (int pass = 0; pass < 100; pass++)
+                    {
+                        for (int frame = 0; frame < blockFrames; frame++)
+                        {
+                            double t = ((long)pass * blockFrames + frame) / (double)rate;
+                            float sample = (float)(0.2 * Math.Sin(2.0 * Math.PI * 440.0 * t));
+                            pitchBlock[frame * 2] = sample;
+                            pitchBlock[frame * 2 + 1] = sample;
+                        }
+
+                        worker.Submit(pitchBlock, blockFrames);
+                    }
+
+                    bool workerPitch = worker.TryGetPitch(out float workerHz, out _);
+                    check($"rate {rate} pitch analysis worker",
+                        workerPitch && Math.Abs(workerHz - 440f) < 10f,
+                        $"detected {workerHz:0.#} Hz");
+                }
+
+                var compressor = new CompressorProcessor();
+                Set(compressor, "Lookahead", 10f);
+                int expectedLookahead = (int)MathF.Round(rate * 0.010f);
+                check($"rate {rate} compressor lookahead",
+                    Math.Abs(compressor.LatencySamples - expectedLookahead) <= 1,
+                    $"latency {compressor.LatencySamples}, expected {expectedLookahead}");
+
+                using (var rnnoise = new RnnoiseProcessor())
+                {
+                    bool finite = true;
+                    for (int pass = 0; pass < 50; pass++)
+                    {
+                        for (int frame = 0; frame < blockFrames; frame++)
+                        {
+                            double t = ((long)pass * blockFrames + frame) / (double)rate;
+                            float sample = (float)(0.1 * Math.Sin(2.0 * Math.PI * 440.0 * t));
+                            pitchBlock[frame * 2] = sample;
+                            pitchBlock[frame * 2 + 1] = sample;
+                        }
+
+                        rnnoise.Process(pitchBlock, blockFrames);
+                        for (int i = 0; i < pitchBlock.Length; i++)
+                        {
+                            if (!float.IsFinite(pitchBlock[i]))
+                            {
+                                finite = false;
+                                break;
+                            }
+                        }
+
+                        if (!finite) break;
+                    }
+
+                    int frameLatency = (int)Math.Round(480.0 * rate / 48000.0);
+                    check($"rate {rate} rnnoise bridge",
+                        finite && rnnoise.LatencySamples >= frameLatency,
+                        $"finite {finite}, latency {rnnoise.LatencySamples}, core {frameLatency}");
+                }
+
+                using (var deepFilter = new DeepFilterNetProcessor())
+                {
+                    if (deepFilter.IsAvailable)
+                    {
+                        bool finite = true;
+                        for (int pass = 0; pass < 60; pass++)
+                        {
+                            for (int frame = 0; frame < blockFrames; frame++)
+                            {
+                                double t = ((long)pass * blockFrames + frame) / (double)rate;
+                                float sample = (float)(0.1 * Math.Sin(2.0 * Math.PI * 440.0 * t));
+                                pitchBlock[frame * 2] = sample;
+                                pitchBlock[frame * 2 + 1] = sample;
+                            }
+
+                            deepFilter.Process(pitchBlock, blockFrames);
+                            for (int i = 0; i < pitchBlock.Length; i++)
+                            {
+                                if (!float.IsFinite(pitchBlock[i]))
+                                {
+                                    finite = false;
+                                    break;
+                                }
+                            }
+
+                            if (!finite) break;
+                        }
+
+                        int frameLatency = (int)Math.Round(1920.0 * rate / 48000.0);
+                        check($"rate {rate} deepfilternet bridge",
+                            finite && deepFilter.LatencySamples >= frameLatency,
+                            $"finite {finite}, latency {deepFilter.LatencySamples}, core {frameLatency}");
+                    }
+                }
+            }
+            finally
+            {
+                AudioEngineConfig.SetSampleRate(48000);
+            }
+        }
+
+        if (loudnessByRate.TryGetValue(48000, out double referenceLufs))
+        {
+            foreach (var pair in loudnessByRate)
+            {
+                check($"rate {pair.Key} loudness weighting",
+                    double.IsFinite(pair.Value) &&
+                    Math.Abs(pair.Value - referenceLufs) < 0.4,
+                    $"{pair.Value:0.00} LUFS, reference {referenceLufs:0.00} LUFS");
+            }
+        }
+
+        // Streamed PCM caches must be keyed by graph sample rate.
+        string cacheProbe = Path.Combine(
+            Path.GetTempPath(), $"ruse-cache-key-{Guid.NewGuid():N}.wav");
+        try
+        {
+            File.WriteAllBytes(cacheProbe, new byte[64]);
+            AudioEngineConfig.SetSampleRate(48000);
+            string path48 = StreamingAudioCache.CachePathFor(cacheProbe);
+            AudioEngineConfig.SetSampleRate(96000);
+            string path96 = StreamingAudioCache.CachePathFor(cacheProbe);
+            check("stream cache graph rate key",
+                !string.Equals(path48, path96, StringComparison.OrdinalIgnoreCase) &&
+                path48.EndsWith(".pcm", StringComparison.OrdinalIgnoreCase) &&
+                path96.EndsWith(".pcm", StringComparison.OrdinalIgnoreCase),
+                $"{Path.GetFileName(path48)} vs {Path.GetFileName(path96)}");
+        }
+        finally
+        {
+            AudioEngineConfig.SetSampleRate(48000);
+            try { File.Delete(cacheProbe); } catch { }
+        }
+
+        double previousHandoffMs = IsolatedVst3Processor.HandoffTargetMs;
+        try
+        {
+            IsolatedVst3Processor.HandoffTargetMs = IsolatedVst3Processor.DefaultHandoffTargetMs;
+            int block240 = IsolatedVst3Processor.HandoffBlocksFor(240, 12, 48000);
+            int block128 = IsolatedVst3Processor.HandoffBlocksFor(128, 12, 48000);
+            int block96k = IsolatedVst3Processor.HandoffBlocksFor(240, 12, 96000);
+            int clampedLow = IsolatedVst3Processor.HandoffBlocksFor(240, 1, 48000);
+            int clampedHigh = IsolatedVst3Processor.HandoffBlocksFor(240, 500, 48000);
+            check("isolated vst3 handoff latency",
+                block240 == 3 &&
+                block128 == 5 &&
+                block96k == 5 &&
+                clampedLow == IsolatedVst3Processor.MinHandoffBlocks &&
+                clampedHigh == IsolatedVst3Processor.MaxHandoffBlocks &&
+                IsolatedVst3Processor.HandoffLatencyFrames(240, offline: false) == 3 * 240 &&
+                IsolatedVst3Processor.HandoffLatencyFrames(240, offline: true) == 0,
+                $"240@48k={block240}, 128@48k={block128}, 240@96k={block96k}, clamp={clampedLow}/{clampedHigh}");
+        }
+        finally
+        {
+            IsolatedVst3Processor.HandoffTargetMs = previousHandoffMs;
+        }
+    }
+
+    private static void RunCaptureServoChecks(Action<string, bool, string> check)
+    {
+        var high = new CaptureServoController { TargetMs = 20.0 };
+        high.Prime(30.0);
+        double fillHigh = 30.0;
+        double minimumHigh = fillHigh;
+        for (int step = 0; step < 2400; step++) // 240 seconds of simulated 10 Hz ticks
+        {
+            high.Update(fillHigh, CaptureServoController.IntervalSeconds);
+            // A positive servo ppm speeds the resampler and drains the ring.
+            fillHigh -= high.Ppm * 1e-6 * 1000.0 * CaptureServoController.IntervalSeconds;
+            minimumHigh = Math.Min(minimumHigh, fillHigh);
+        }
+
+        bool convergedHigh = Math.Abs(fillHigh - 20.0) < 0.5;
+        bool noOvershootHigh = minimumHigh >= 19.5;
+        check("capture servo high convergence",
+            convergedHigh && noOvershootHigh,
+            $"fill {fillHigh:0.00} ms, min {minimumHigh:0.00} ms, ppm {high.Ppm:0.0}");
+
+        var low = new CaptureServoController { TargetMs = 20.0 };
+        low.Prime(8.0);
+        double fillLow = 8.0;
+        double maximumLow = fillLow;
+        for (int step = 0; step < 2400; step++)
+        {
+            low.Update(fillLow, CaptureServoController.IntervalSeconds);
+            fillLow -= low.Ppm * 1e-6 * 1000.0 * CaptureServoController.IntervalSeconds;
+            maximumLow = Math.Max(maximumLow, fillLow);
+        }
+
+        bool convergedLow = Math.Abs(fillLow - 20.0) < 0.5;
+        bool noOvershootLow = maximumLow <= 20.5;
+        check("capture servo low convergence",
+            convergedLow && noOvershootLow,
+            $"fill {fillLow:0.00} ms, max {maximumLow:0.00} ms, ppm {low.Ppm:0.0}");
+
+        var app = new SourceNode("servo app", SourceKind.Application);
+        var system = new SourceNode("servo system", SourceKind.SystemLoopback);
+        var device = new SourceNode("servo device", SourceKind.Device);
+        try
+        {
+            app.CaptureBufferMs = 30;
+            system.CaptureBufferMs = 15;
+            device.CaptureBufferMs = 15;
+            bool targetsOk = Math.Abs(app.ServoTargetMs - 30.0) < 0.01 &&
+                             Math.Abs(system.ServoTargetMs - 20.0) < 0.01 &&
+                             Math.Abs(device.ServoTargetMs - 15.0) < 0.01;
+            check("capture servo target policy", targetsOk,
+                $"app {app.ServoTargetMs:0.#}, system {system.ServoTargetMs:0.#}, " +
+                $"device {device.ServoTargetMs:0.#}");
+        }
+        finally
+        {
+            app.Dispose();
+            system.Dispose();
+            device.Dispose();
+        }
+    }
+
+    private static void RunDeviceClockChecks(Action<string, bool, string> check)
+    {
+        const int streamRate = 48000;
+        const double truePpm = 45.0;
+        var estimator = new DeviceClockEstimator { StreamRate = streamRate };
+        long start = 10_000_000;
+        double trueRate = streamRate * (1.0 + (truePpm * 1e-6));
+        double trueFrames = 0;
+        double minPpm = double.MaxValue;
+        double maxPpm = double.MinValue;
+        for (int sample = 0; sample < 160; sample++) // 40 s at 4 Hz
+        {
+            long ticks = start + (long)Math.Round(
+                sample * 0.25 * Stopwatch.Frequency);
+            // Device position is reported in whole frames, adding realistic
+            // sub-frame quantisation; timestamps wobble by a few microseconds.
+            trueFrames += trueRate * 0.25;
+            long reportedFrames = (long)Math.Round(trueFrames);
+            if (sample % 2 == 1)
+            {
+                ticks += 37; // ~10 us at 3.6 MHz QPC
+            }
+
+            estimator.AddSample(ticks, reportedFrames);
+            if (estimator.Ready && sample > 120)
+            {
+                minPpm = Math.Min(minPpm, estimator.Ppm);
+                maxPpm = Math.Max(maxPpm, estimator.Ppm);
+            }
+        }
+
+        // Pure regression over the long window should recover the simulated
+        // clock and hold steady instead of wandering by hundreds of ppm.
+        double minExpected = truePpm - 0.5;
+        double maxExpected = truePpm + 0.5;
+        check("output device clock estimate",
+            estimator.Ready &&
+            estimator.Ppm >= minExpected &&
+            estimator.Ppm <= maxExpected &&
+            (maxPpm - minPpm) < 3.0,
+            $"ppm {estimator.Ppm:0.00}, range {minPpm:0.00}..{maxPpm:0.00}");
+
+        var reset = new DeviceClockEstimator { StreamRate = streamRate };
+        reset.AddSample(start, 1);
+        reset.Reset();
+        bool resetOk = !reset.Ready && reset.Ppm == 0;
+        reset.AddSample(start + Stopwatch.Frequency, 48000 * 1.0);
+        check("output device clock reset", resetOk && !reset.Ready,
+            "reset left a published clock estimate");
     }
 
     private sealed class ConstantFloatProvider : IWaveProvider

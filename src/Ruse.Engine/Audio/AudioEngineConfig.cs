@@ -106,7 +106,7 @@ public static class AudioEngineConfig
         }
     }
 
-    /// <summary>Crossfade length in frames at 48 kHz.</summary>
+    /// <summary>Crossfade length in frames at the active graph sample rate.</summary>
     public static int CrossfadeFrames => Volatile.Read(ref _crossfadeFrames);
 
     public static bool ElasticRing

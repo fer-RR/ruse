@@ -14,12 +14,39 @@ internal interface IPitchTracker
     void Reset();
 }
 
+internal readonly record struct PitchTrackerSpec(
+    int InputSampleRate,
+    double InternalSampleRate,
+    int Decimation,
+    int WindowSize,
+    int Hop,
+    int MinLag,
+    int MaxLag)
+{
+    public static PitchTrackerSpec Create(bool highResolution, int sampleRate = 0)
+    {
+        int inputRate = sampleRate > 0 ? sampleRate : AudioEngineConfig.SampleRate;
+        int targetInternal = highResolution ? 24000 : 12000;
+        int decimation = Math.Max(1, (int)Math.Round(inputRate / (double)targetInternal));
+        double internalRate = inputRate / (double)decimation;
+        int window = (int)Math.Round(
+            (highResolution ? 2048.0 : 1024.0) * internalRate / targetInternal);
+        int hop = Math.Max(1, (int)Math.Round(internalRate * 0.020));
+        int minLag = Math.Max(2, (int)Math.Round(internalRate / 1200.0));
+        int maxLag = Math.Max(minLag + 2, (int)Math.Round(internalRate / 20.0));
+        window = Math.Max(window, maxLag * 2);
+        return new PitchTrackerSpec(
+            inputRate, internalRate, decimation, window, hop, minLag, maxLag);
+    }
+}
+
 internal static class PitchTrackerFactory
 {
-    public static IPitchTracker Create(PitchTrackerMode mode, bool highResolution) =>
+    public static IPitchTracker Create(
+        PitchTrackerMode mode, bool highResolution, int sampleRate = 0) =>
         mode == PitchTrackerMode.Amdf
-            ? new AmdfPitchTracker(highResolution)
-            : new NotePitchTracker(highResolution);
+            ? new AmdfPitchTracker(highResolution, sampleRate)
+            : new NotePitchTracker(highResolution, sampleRate);
 }
 
 /// <summary>
@@ -29,7 +56,7 @@ internal static class PitchTrackerFactory
 /// </summary>
 internal sealed class AmdfPitchTracker : IPitchTracker
 {
-    private readonly int _sampleRate;
+    private readonly double _sampleRate;
     private readonly int _decimation;
     private readonly int _windowSize;
     private readonly int _hop;
@@ -47,14 +74,18 @@ internal sealed class AmdfPitchTracker : IPitchTracker
     private float _confidence;
     private bool _hasPitch;
 
-    public AmdfPitchTracker(bool highResolution = true)
+    public AmdfPitchTracker(bool highResolution = true, int sampleRate = 0)
     {
-        _sampleRate = highResolution ? 24000 : 12000;
-        _decimation = highResolution ? 2 : 4;
-        _windowSize = highResolution ? 1536 : 768;
-        _hop = highResolution ? 480 : 240;
-        _minLag = highResolution ? 24 : 12;
-        _maxLag = highResolution ? 600 : 300;
+        var spec = PitchTrackerSpec.Create(highResolution, sampleRate);
+        _sampleRate = spec.InternalSampleRate;
+        _decimation = spec.Decimation;
+        // Preserve the historical AMDF timing at 24/12 kHz internal rates:
+        // 64 ms window, 20 ms hop, 1 kHz max pitch and 40 Hz min pitch.
+        _windowSize = Math.Max(64, (int)Math.Round(_sampleRate * 0.064));
+        _hop = Math.Max(1, (int)Math.Round(_sampleRate * 0.020));
+        _minLag = Math.Max(2, (int)Math.Round(_sampleRate / 1000.0));
+        _maxLag = Math.Max(_minLag + 2, (int)Math.Round(_sampleRate / 40.0));
+        _windowSize = Math.Max(_windowSize, _maxLag * 2);
         _ring = new float[_windowSize];
         _window = new float[_windowSize];
         _difference = new double[_maxLag + 1];

@@ -99,7 +99,10 @@ internal sealed class TranscriptionSession : IDisposable
             _detectedLanguage = null;
             _segments.Clear();
             _processing = false;
-            _baseStatus = "Listening";
+            if (_modelReady)
+            {
+                _baseStatus = "Listening";
+            }
         }
     }
 
@@ -181,12 +184,6 @@ internal sealed class TranscriptionSession : IDisposable
 
     private async Task RunRecognitionAsync(WhisperProcessor processor)
     {
-        long generation;
-        lock (_textLock)
-        {
-            generation = _generation;
-        }
-
         using var vad = new VadSegmenter(_tapId, SileroVad.TryCreate());
         using var vosk = StreamingAsrOptions.SupportsEnglishPartials(ModelId) ? VoskStreamingRecognizer.TryCreate() : null;
         int partialFrames = 0;
@@ -204,25 +201,45 @@ internal sealed class TranscriptionSession : IDisposable
             if (++partialFrames < 15) return;
             partialFrames = 0;
             string partial = vosk.Partial();
-            if (partial.Length > 0) SetPartial(partial, generation);
+            if (partial.Length > 0) SetPartial(partial);
         };
 
         // Keep reading the tap while Whisper is inferring. A blocked VAD loop
-        // lets the shared 20 s tap overflow and silently drops speech.
-        var segments = Channel.CreateBounded<SpeechSegment>(new BoundedChannelOptions(4)
-        {
-            SingleReader = true,
-            SingleWriter = true,
-            FullMode = BoundedChannelFullMode.DropOldest,
-        });
+        // lets the shared 20 s tap overflow and silently drops speech. Each
+        // queued segment carries the clear generation it was captured under,
+        // so Clear discards old audio without stopping later speech.
+        var segments = Channel.CreateBounded<(SpeechSegment Segment, long Generation)>(
+            new BoundedChannelOptions(4)
+            {
+                SingleReader = true,
+                SingleWriter = true,
+                FullMode = BoundedChannelFullMode.DropOldest,
+            });
 
         async Task ConsumeAsync()
         {
             try
             {
-                await foreach (var segment in segments.Reader.ReadAllAsync(_cancel.Token))
+                await foreach (var item in segments.Reader.ReadAllAsync(_cancel.Token))
                 {
-                    await TranscribeAsync(processor, segment.Samples, segment.StartSeconds, generation);
+                    try
+                    {
+                        await TranscribeAsync(
+                            processor,
+                            item.Segment.Samples,
+                            item.Segment.StartSeconds,
+                            item.Generation);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        // One bad chunk must not kill the consumer for the rest of
+                        // the session; keep listening for the next utterance.
+                        AppLog.Error("Speech chunk consumer failed.", ex);
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -242,7 +259,13 @@ internal sealed class TranscriptionSession : IDisposable
                 var segment = await vad.ReadAsync(_cancel.Token);
                 if (segment != null)
                 {
-                    segments.Writer.TryWrite(segment);
+                    long generation;
+                    lock (_textLock)
+                    {
+                        generation = _generation;
+                    }
+
+                    segments.Writer.TryWrite((segment, generation));
                 }
             }
         }
@@ -271,6 +294,7 @@ internal sealed class TranscriptionSession : IDisposable
             _processing = true;
             _partial = "\u2026";
             _baseStatus = "Transcribing";
+            _error = null;
         }
 
         SpeechAudio.Normalize(chunk);
@@ -278,6 +302,7 @@ internal sealed class TranscriptionSession : IDisposable
         var cues = new List<SubtitleCue>();
         string? detected = null;
         string? previousValue = null;
+        bool failed = false;
         long asrStarted = Environment.TickCount64;
         try
         {
@@ -311,6 +336,23 @@ internal sealed class TranscriptionSession : IDisposable
                 text.Append(value);
             }
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            failed = true;
+            lock (_textLock)
+            {
+                if (generation == _generation)
+                {
+                    _error = "Transcription failed: " + ex.Message;
+                }
+            }
+
+            AppLog.Error("Speech chunk transcription failed.", ex);
+        }
         finally
         {
             lock (_textLock)
@@ -324,6 +366,11 @@ internal sealed class TranscriptionSession : IDisposable
             }
         }
 
+        if (failed)
+        {
+            return;
+        }
+
         AppendFinal(text.ToString(), cues, detected, generation);
         if (text.Length > 0)
         {
@@ -335,14 +382,11 @@ internal sealed class TranscriptionSession : IDisposable
         }
     }
 
-    private void SetPartial(string text, long generation)
+    private void SetPartial(string text)
     {
         lock (_textLock)
         {
-            if (generation == _generation)
-            {
-                _partial = text;
-            }
+            _partial = text;
         }
     }
 

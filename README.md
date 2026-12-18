@@ -16,7 +16,8 @@ Ruse is a desktop audio router for Windows 10 and 11. Build a routing graph by
 dragging sources, effects and destinations onto a canvas and connecting them
 with cables. It is **not** a DAW and does **not** install a kernel driver. ASIO
 output and input are supported through the interface's own ASIO driver; ASIO is
-exclusive and Ruse currently runs it at 48 kHz. It uses the audio devices you
+exclusive and currently runs at 48 kHz. The graph sample rate can be set to
+44.1, 48 or 96 kHz for other outputs. It uses the audio devices you
 already have, including virtual cables such as VB-CABLE and Voicemeeter.
 
 Everything runs on your PC. Ruse never uploads your audio. Optional
@@ -162,8 +163,12 @@ Ruse keeps user content together in `Documents\Ruse`:
 - `Presets` — saved routing presets.
 - `Recordings` — recorder and timeline recordings.
 - `Samples` — imported samples and media.
+- `Stems` — separated stem files and their metadata.
+- `Voices` — imported reference voices for TTS.
 - `Exports` — timeline bounces, consolidated clips and transcript exports.
 - `Notes` — saved text notes.
+- `Lyrics` — saved local lyric files.
+- `Scores` — imported karaoke score references.
 - `Support` — exported support bundles.
 
 Settings, sessions, chains, templates, logs and downloaded models stay in
@@ -233,7 +238,7 @@ powershell -ExecutionPolicy Bypass -File scripts\audit-licenses.ps1
 - [Control API](docs/CONTROL-API.md)
 - [Privacy](PRIVACY.md)
 - [Code signing policy](docs/CODE-SIGNING.md)
-- [Release notes](docs/RELEASE-0.9.42.md)
+- [Release notes](docs/RELEASE-0.9.43.md)
 - [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 ## Contributing

@@ -21,7 +21,7 @@ public sealed class DopplerProcessor : IAudioProcessor, IParameterizedProcessor
     private static int BaseDelayFrames => SampleRate * BaseDelayMs / 1000;
     private const float SpeedOfSound = 343f;
     private const float InvSpeedOfSound = 1f / SpeedOfSound;
-    private const float FadeStep = 1f / 480f; // 10 ms at 48 kHz
+    private static float FadeStep => 1f / Math.Max(1f, 0.010f * SampleRate); // 10 ms at the graph rate
     private const float MinClosest = 0.5f;
     private const float MaxClosest = 20f;
 

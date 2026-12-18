@@ -189,7 +189,7 @@ public sealed partial class OutputNode : IDisposable
     /// </summary>
     public int AsioAlignedBlockFrames { get; set; }
 
-    /// <summary>File sample rate used by this recorder; 48 kHz by default.</summary>
+    /// <summary>File sample rate used by this recorder; defaults to 48 kHz and accepts 44.1, 48 or 96 kHz.</summary>
     public int RecorderSampleRate => _recorderSampleRate;
 
     public void SetRecorderSampleRate(int sampleRate)
@@ -680,7 +680,7 @@ public sealed partial class OutputNode : IDisposable
     }
 
     /// <summary>
-    /// Checks whether a source can bypass the 48 kHz graph and feed this
+    /// Checks whether a source can bypass the graph and feed this
     /// endpoint at its native rate. Channel adaptation inside the driver is
     /// allowed, but sample-rate conversion is not.
     /// </summary>
@@ -792,7 +792,7 @@ public sealed partial class OutputNode : IDisposable
     /// <summary>Rate the endpoint renders at.</summary>
     public int EndpointSampleRate => _outputSampleRate > 0 ? _outputSampleRate : AudioEngineConfig.SampleRate;
 
-    /// <summary>True when the 48 kHz graph is being converted for the endpoint.</summary>
+    /// <summary>True when the graph output is being resampled for the endpoint.</summary>
     public bool IsEndpointResampling =>
         !IsNativePassthrough && !IsFileRecorder && _endpointResampling;
 

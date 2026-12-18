@@ -1,4 +1,5 @@
 using Ruse.App.Audio;
+using Ruse.App.Diagnostics;
 
 namespace Ruse.App;
 
@@ -33,6 +34,7 @@ internal sealed class VadSegmenter : IDisposable
     private int _silentFrames;
     private int _idleReads;
     private bool _speaking;
+    private bool _sileroFailed;
     private float _noiseFloor = 0.0001f;
     private long _tapGeneration;
     private long _lastDroppedSamples;
@@ -56,8 +58,11 @@ internal sealed class VadSegmenter : IDisposable
         {
             if (_tap.Generation != _tapGeneration)
             {
+                // The tap was cleared: drop buffered audio and notify listeners
+                // so streaming ASR partial state and barge-in are reset too.
                 _tapGeneration = _tap.Generation;
                 Reset();
+                SpeechEnded?.Invoke();
             }
 
             long dropped = _tap.DroppedSamples;
@@ -159,10 +164,22 @@ internal sealed class VadSegmenter : IDisposable
 
     private bool IsVoiced(ReadOnlySpan<float> frame)
     {
-        if (_silero != null)
+        if (_silero != null && !_sileroFailed)
         {
-            float probability = _silero.Process(frame);
-            return _speaking ? probability >= EndProbability : probability >= StartProbability;
+            try
+            {
+                float probability = _silero.Process(frame);
+                return _speaking ? probability >= EndProbability : probability >= StartProbability;
+            }
+            catch (Exception ex)
+            {
+                // A VAD backend fault must not kill the speech worker; fall back
+                // to the energy gate for the rest of this segmenter's lifetime.
+                _sileroFailed = true;
+                AppLog.Warning(
+                    "Silero VAD failed; falling back to energy VAD. " +
+                    ex.GetBaseException().Message);
+            }
         }
 
         double energy = 0;

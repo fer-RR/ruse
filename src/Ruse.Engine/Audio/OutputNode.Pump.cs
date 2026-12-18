@@ -201,6 +201,15 @@ public sealed partial class OutputNode : IDisposable
     private long _outputClockLastTicks;
     private bool _outputClockPrimed;
     private int _outputPpmWarmup;
+
+    // Device-clock estimator (WasapiPlayer.GetPosition is driven by IAudioClock).
+    // Samples are timestamped against QPC and fitted over a long window so one
+    // callback's quantisation cannot move the estimate by hundreds of ppm.
+    private const double ClockSampleIntervalSeconds = 0.25;
+    private readonly DeviceClockEstimator _deviceClock = new();
+    private long _clockLastSampleTicks;
+    private int _clockStreamRate = 48000;
+    private int _clockBlockAlign = 8;
     private long _startedAt;
     private long _lastUnderrunTick;
     private long _lastPenaltyDecayTick;
@@ -905,6 +914,22 @@ public sealed partial class OutputNode : IDisposable
         }
     }
 
+    private void ResetOutputClock(int streamRate, int blockAlign)
+    {
+        _outputPpm = 0;
+        _outputPpmReady = false;
+        _outputPpmWarmup = 0;
+        _outputClock.Reset();
+        _outputClockFrames = 0;
+        _outputClockLastTicks = 0;
+        _outputClockPrimed = false;
+        _clockStreamRate = streamRate > 0 ? streamRate : 48000;
+        _clockBlockAlign = blockAlign > 0 ? blockAlign : 8;
+        _clockLastSampleTicks = 0;
+        _deviceClock.Reset();
+        _deviceClock.StreamRate = _clockStreamRate;
+    }
+
     private void ReportOutputClock(int bytes, int channels)
     {
         if (_nativeSource != null || IsFileRecorder || _testSink != null || _outputSampleRate <= 0)
@@ -912,14 +937,17 @@ public sealed partial class OutputNode : IDisposable
             return;
         }
 
+        if (_wasapiOut != null)
+        {
+            SampleDeviceClock();
+            return;
+        }
+
+        // ASIO and synthetic outputs expose frames through callbacks rather
+        // than a WASAPI endpoint clock. Keep the write/callback estimator here.
         int frames = bytes / Math.Max(1, channels * sizeof(float));
         if (!_outputClockPrimed)
         {
-            // Start the window on the first real callback, not at output
-            // start (the device-open gap would read as a huge clock error),
-            // and skip that callback's frames: they belong to the period
-            // before the window. Counting them biases the rate by one period
-            // per window (hundreds of ppm).
             _outputClockPrimed = true;
             _outputClock.Restart();
             _outputClockFrames = 0;
@@ -942,17 +970,10 @@ public sealed partial class OutputNode : IDisposable
         }
 
         double rate = _outputClockFrames / seconds;
-        int bufferRate = _buffer?.WaveFormat.SampleRate ?? AudioEngineConfig.SampleRate;
+        int bufferRate = _buffer?.WaveFormat.SampleRate ??
+                         (_clockStreamRate > 0 ? _clockStreamRate : AudioEngineConfig.SampleRate);
         double ppm = (rate / Math.Max(1, bufferRate) - 1.0) * 1_000_000.0;
-
-        // A real device clock is within a few hundred ppm. A larger reading is
-        // a startup artifact (the clock window caught the device opening), and
-        // feeding it to the source converters would bend them for minutes.
         ppm = Math.Clamp(ppm, -200.0, 200.0);
-
-        // Skip the first two windows outright: the first can include the
-        // device-open gap and the second its smoothing tail. Ten seconds in,
-        // the estimate is clean and the sources start compensating.
         if (!_outputPpmReady && _outputPpmWarmup < 2)
         {
             _outputPpmWarmup++;
@@ -968,6 +989,57 @@ public sealed partial class OutputNode : IDisposable
         _outputClock.Restart();
         _outputClockFrames = 0;
         _outputClockLastTicks = 0;
+    }
+
+    private void SampleDeviceClock()
+    {
+        var player = _wasapiOut;
+        if (player == null || _clockStreamRate <= 0 || _clockBlockAlign <= 0)
+        {
+            return;
+        }
+
+        long before = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_clockLastSampleTicks != 0)
+        {
+            double sinceSample = (before - _clockLastSampleTicks) /
+                                 (double)System.Diagnostics.Stopwatch.Frequency;
+            if (sinceSample < ClockSampleIntervalSeconds)
+            {
+                return;
+            }
+        }
+
+        long bytes;
+        try
+        {
+            bytes = player.GetPosition();
+        }
+        catch
+        {
+            return;
+        }
+
+        long after = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (bytes < 0)
+        {
+            return;
+        }
+
+        long sampleTicks = before + ((after - before) / 2);
+        _clockLastSampleTicks = sampleTicks;
+        _deviceClock.StreamRate = _clockStreamRate;
+        if (_deviceClock.AddSample(sampleTicks, bytes / (double)_clockBlockAlign))
+        {
+            _outputPpm = _deviceClock.Ppm;
+            _outputPpmReady = true;
+            AudioClock.ReportOutputPpm(_outputPpm);
+        }
+        else if (_deviceClock.Ready)
+        {
+            _outputPpm = _deviceClock.Ppm;
+            _outputPpmReady = true;
+        }
     }
 
     /// <summary>Mixes and emits one pump chunk.</summary>

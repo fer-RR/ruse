@@ -39,18 +39,40 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     private double _tempo = 120.0;
     private bool _transportPlaying;
     private int _transportReset;
-    private const int AudioSlotCount = 16;
+    private const int AudioSlotCount = 24;
+
     /// <summary>
-    /// Blocks of handoff depth ahead of the worker. The isolated host crosses a
-    /// process boundary per block, so give it this many block periods of slack;
-    /// the delay is inaudible for instruments.
+    /// Default handoff time budget in milliseconds. The isolated host crosses a
+    /// process boundary per block, so the depth is derived from the block period
+    /// instead of a fixed block count: about 12 ms (at least two blocks, at most
+    /// twelve). That keeps a 5 ms block at three blocks instead of six and the
+    /// 2.67 ms ASIO block at five, while still covering process wake jitter.
     /// </summary>
-    private const int ReadyQueueDepth = 6;
+    public const double DefaultHandoffTargetMs = 12.0;
+    public const int MinHandoffBlocks = 2;
+    public const int MaxHandoffBlocks = 12;
+    private const double MinHandoffTargetMs = 2.0;
+    private const double MaxHandoffTargetMs = 50.0;
+    private static double _handoffTargetMs = DefaultHandoffTargetMs;
+
+    /// <summary>Target handoff time in milliseconds (2-50, default 12).</summary>
+    public static double HandoffTargetMs
+    {
+        get => Volatile.Read(ref _handoffTargetMs);
+        set => Volatile.Write(
+            ref _handoffTargetMs,
+            double.IsFinite(value)
+                ? Math.Clamp(value, MinHandoffTargetMs, MaxHandoffTargetMs)
+                : DefaultHandoffTargetMs);
+    }
+
     private readonly AudioSlot[] _audioSlots = CreateAudioSlots();
     private int _freeAudioSlots = (1 << AudioSlotCount) - 1;
     private AudioSlot? _audioPending;
     private readonly System.Collections.Concurrent.ConcurrentQueue<AudioSlot> _audioReady = new();
     private int _audioPrimed;
+    private int _handoffBlocks;
+    private int _primedFrames;
     private readonly AutoResetEvent _audioWake = new(false);
     private long _lastWakeDelayTicks;
     private long _missedBlocks;
@@ -108,6 +130,22 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     /// </summary>
     public static int ActiveCount => Volatile.Read(ref _activeCount);
 
+    /// <summary>Child host process id, or zero before it has started.</summary>
+    public int HostProcessId
+    {
+        get
+        {
+            try
+            {
+                return _process?.Id ?? 0;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+    }
+
     public event Action? Changed;
 
     public string TypeId => Vst3Processor.Id;
@@ -136,11 +174,45 @@ public sealed class IsolatedVst3Processor : IVst3Processor
 
     public bool HasEditor => _info?.HasEditor == true;
     public bool IsEditorOpen => _info?.IsEditorOpen == true;
-    // The host handoff depth is an implementation detail: reporting it as
-    // plugin latency would make the mixer delay every other route to match a
-    // generator that has nothing to align with. Only the plugin's own latency
-    // belongs in the graph's alignment.
-    public int LatencySamples => IsReady ? (_info?.LatencySamples ?? 0) : 0;
+    /// <summary>Blocks of handoff depth for a block size at the active graph rate.</summary>
+    public static int HandoffBlocksFor(int blockFrames) =>
+        HandoffBlocksFor(blockFrames, HandoffTargetMs, AudioEngineConfig.SampleRate);
+
+    internal static int HandoffBlocksFor(int blockFrames, double targetMs, int sampleRate)
+    {
+        int frames = Math.Max(1, blockFrames);
+        int rate = sampleRate > 0 ? sampleRate : 48000;
+        double blockMs = frames * 1000.0 / rate;
+        double target = double.IsFinite(targetMs) && targetMs > 0
+            ? targetMs
+            : DefaultHandoffTargetMs;
+        int blocks = (int)Math.Ceiling(target / blockMs);
+        return Math.Clamp(blocks, MinHandoffBlocks, MaxHandoffBlocks);
+    }
+
+    internal static int HandoffLatencyFrames(int blockFrames, bool offline)
+    {
+        int frames = Math.Max(1, blockFrames);
+        return offline ? 0 : HandoffBlocksFor(frames) * frames;
+    }
+
+    /// <summary>Actual handoff depth primed for the current block geometry.</summary>
+    public int HandoffBlocks => Volatile.Read(ref _handoffBlocks);
+
+    /// <summary>Last measured host audio round trip, in milliseconds (diagnostics).</summary>
+    public double LastHostRoundTripMs => _sharedAudio?.LastRoundTripMs ?? 0;
+
+    /// <summary>Blocks where the worker missed the handoff deadline (diagnostics).</summary>
+    public long MissedBlocks => Interlocked.Read(ref _missedBlocks);
+
+    /// <summary>
+    /// Full live-path latency: the plugin's own reported latency plus the
+    /// isolated process handoff. Offline rendering bypasses the handoff.
+    /// </summary>
+    public int LatencySamples => IsReady
+        ? (_info?.LatencySamples ?? 0) +
+          HandoffLatencyFrames(AudioEngineConfig.BlockFrames, _offlineMode)
+        : 0;
 
     /// <summary>Renders synchronously for offline bounce/freeze instead of the slot handoff.</summary>
     public bool OfflineMode
@@ -149,7 +221,7 @@ public sealed class IsolatedVst3Processor : IVst3Processor
         set => _offlineMode = value;
     }
 
-    /// <summary>Plugin-reported latency without the live pipeline's block delay.</summary>
+    /// <summary>Plugin-reported latency without the live pipeline's handoff depth.</summary>
     public int OfflineLatencySamples => IsReady ? _info?.LatencySamples ?? 0 : 0;
     public IReadOnlyList<AudioParameter> Parameters => _parameters;
 
@@ -586,26 +658,26 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             return;
         }
 
+        EnsureHandoff(frames);
         long epoch = Volatile.Read(ref _audioEpoch);
 
         // Stage the dry input before consuming the previous block so a fast
         // worker can never make this block's output appear early.
         samples[..validSamples].CopyTo(_audioInput);
 
-        PrimeReadyQueue(frames);
-
         AudioSlot? ready = null;
         if (!_audioReady.TryDequeue(out ready))
         {
             // A renderer catch-up burst can produce blocks faster than the
             // worker crosses the process hop. Wait briefly for the result
-            // instead of punching a hole in the output.
-            var spin = new SpinWait();
+            // instead of punching a hole in the output. Do not use
+            // SpinWait.SpinOnce here: its sleep fallback is Thread.Sleep(1),
+            // which is a ~15.6 ms stall on the default timer resolution.
             long deadline = Stopwatch.GetTimestamp() + (Stopwatch.Frequency / 1000);
             while (!_audioReady.TryDequeue(out ready) &&
                    Stopwatch.GetTimestamp() < deadline)
             {
-                spin.SpinOnce();
+                Thread.Yield();
             }
         }
 
@@ -667,23 +739,36 @@ public sealed class IsolatedVst3Processor : IVst3Processor
     }
 
     /// <summary>
-    /// Seeds the handoff with two silent blocks on the first call so the
-    /// consumer always runs two blocks behind the worker.
+    /// Seeds the handoff with silent blocks on the first call so the consumer
+    /// always runs the configured depth behind the worker. A block-size change
+    /// (for example an ASIO realignment) re-primes at the new geometry.
     /// </summary>
-    private void PrimeReadyQueue(int frames)
+    private void EnsureHandoff(int frames)
     {
-        if (Interlocked.Exchange(ref _audioPrimed, 1) != 0)
+        int depth = HandoffBlocksFor(frames);
+        if (Volatile.Read(ref _audioPrimed) != 0 &&
+            _primedFrames == frames &&
+            _handoffBlocks == depth)
         {
             return;
         }
 
+        if (Volatile.Read(ref _audioPrimed) != 0)
+        {
+            // Drop stale in-flight blocks from the previous block geometry.
+            Interlocked.Increment(ref _audioEpoch);
+            ClearAudioBuffers();
+        }
+
+        _handoffBlocks = depth;
+        _primedFrames = frames;
         int samples = frames * Channels;
-        for (int i = 0; i < ReadyQueueDepth; i++)
+        for (int i = 0; i < depth; i++)
         {
             AudioSlot? slot = RentAudioSlot();
             if (slot == null)
             {
-                return;
+                break;
             }
 
             Array.Clear(slot.Samples, 0, samples);
@@ -691,6 +776,8 @@ public sealed class IsolatedVst3Processor : IVst3Processor
             slot.Epoch = Volatile.Read(ref _audioEpoch);
             _audioReady.Enqueue(slot);
         }
+
+        Interlocked.Exchange(ref _audioPrimed, 1);
     }
 
     private void AudioWorkerLoop()

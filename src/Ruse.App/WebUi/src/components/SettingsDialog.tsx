@@ -374,7 +374,7 @@ export const SettingsDialog = memo(function SettingsDialog({ settings, onChange,
                 onChange={value => onChange({ ...settings, stemKaraoke: value })}
               />
               <label className="setting-row">
-                <span><strong>{t('Sample rate')}</strong><small>{t('The player resamples to 48 kHz when needed; exporting at 48 kHz avoids that step.')}</small></span>
+                <span><strong>{t('Sample rate')}</strong><small>{t('The player resamples to the graph sample rate when needed; exporting at a matching rate avoids that step.')}</small></span>
                 <select value={settings.stemSampleRate ?? 48000} onChange={event => onChange({ ...settings, stemSampleRate: Number(event.target.value) })}>
                   <option value={44100}>44.1 kHz</option>
                   <option value={48000}>48 kHz</option>

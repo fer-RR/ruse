@@ -61,6 +61,7 @@ internal sealed class TranslationSession : IDisposable
     private bool _modelReady;
     private bool _gpuActive;
     private bool _processing;
+    private long _generation;
     private int _disposed;
 
     public TranslationSession(int tapId, string speechModelId, string translationModelId, string targetCode, string translationProvider = "qwen", Task? waitFor = null)
@@ -104,7 +105,7 @@ internal sealed class TranslationSession : IDisposable
 
             string status = !_modelReady
                 ? _baseStatus
-                : _processing ? _baseStatus : "Listening";
+                : _error != null ? "Error" : _processing ? _baseStatus : "Listening";
             return new TranslationSnapshot(
                 status,
                 _sourceText,
@@ -127,6 +128,7 @@ internal sealed class TranslationSession : IDisposable
         TranscriptionProcessor.ClearTap(_tapId);
         lock (_textLock)
         {
+            _generation++;
             _sourceText = "";
             _sourceTextBuilder.Clear();
             _sourceTextDirty = false;
@@ -141,6 +143,11 @@ internal sealed class TranslationSession : IDisposable
             _detectedLanguage = null;
             _sourceCues.Clear();
             _translatedCues.Clear();
+            _processing = false;
+            if (_modelReady)
+            {
+                _baseStatus = "Listening";
+            }
         }
     }
 
@@ -347,12 +354,13 @@ internal sealed class TranslationSession : IDisposable
             }
         };
 
-        var segments = Channel.CreateBounded<SpeechSegment>(new BoundedChannelOptions(4)
-        {
-            SingleReader = true,
-            SingleWriter = true,
-            FullMode = BoundedChannelFullMode.DropOldest,
-        });
+        var segments = Channel.CreateBounded<(SpeechSegment Segment, long Generation)>(
+            new BoundedChannelOptions(4)
+            {
+                SingleReader = true,
+                SingleWriter = true,
+                FullMode = BoundedChannelFullMode.DropOldest,
+            });
 
         async Task ConsumeAsync()
         {
@@ -360,7 +368,22 @@ internal sealed class TranslationSession : IDisposable
             {
                 await foreach (var item in segments.Reader.ReadAllAsync(_cancel.Token))
                 {
-                    await TranslateChunkAsync(processor, item.Samples, item.StartSeconds);
+                    try
+                    {
+                        await TranslateChunkAsync(
+                            processor,
+                            item.Segment.Samples,
+                            item.Segment.StartSeconds,
+                            item.Generation);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Error("Translation chunk consumer failed.", ex);
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -380,7 +403,13 @@ internal sealed class TranslationSession : IDisposable
                 var segment = await vad.ReadAsync(_cancel.Token);
                 if (segment != null)
                 {
-                    segments.Writer.TryWrite(segment);
+                    long generation;
+                    lock (_textLock)
+                    {
+                        generation = _generation;
+                    }
+
+                    segments.Writer.TryWrite((segment, generation));
                 }
             }
         }
@@ -397,19 +426,27 @@ internal sealed class TranslationSession : IDisposable
         }
     }
 
-    private async Task TranslateChunkAsync(WhisperProcessor processor, float[] chunk, double chunkStart)
+    private async Task TranslateChunkAsync(
+        WhisperProcessor processor, float[] chunk, double chunkStart, long generation)
     {
         lock (_textLock)
         {
+            if (generation != _generation)
+            {
+                return;
+            }
+
             _processing = true;
             _sourcePartial = "\u2026";
             _baseStatus = "Transcribing";
+            _error = null;
         }
 
         SpeechAudio.Normalize(chunk);
         var source = new StringBuilder();
         var sourceCues = new List<SubtitleCue>();
         string? detected = null;
+        bool transcriptionFailed = false;
         try
         {
             await foreach (var segment in processor.ProcessAsync(chunk, _cancel.Token))
@@ -433,38 +470,69 @@ internal sealed class TranslationSession : IDisposable
                 source.Append(value);
             }
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            transcriptionFailed = true;
+            lock (_textLock)
+            {
+                if (generation == _generation)
+                {
+                    _error = "Transcription failed: " + ex.Message;
+                }
+            }
+
+            AppLog.Error("Speech chunk transcription failed.", ex);
+        }
         finally
         {
             lock (_textLock)
             {
-                _sourcePartial = "";
+                if (generation == _generation)
+                {
+                    _sourcePartial = "";
+                }
             }
+        }
+
+        if (transcriptionFailed)
+        {
+            FinishChunk(generation);
+            return;
         }
 
         string text = source.ToString().Trim();
         if (text.Length == 0)
         {
-            lock (_textLock)
-            {
-                _processing = false;
-                _baseStatus = "Listening";
-            }
-
+            FinishChunk(generation);
             return;
         }
 
-        AppendSource(text, sourceCues, detected);
+        if (!AppendSource(text, sourceCues, detected, generation))
+        {
+            FinishChunk(generation);
+            return;
+        }
+
         long translationStarted = Environment.TickCount64;
 
         if ((_provider == "qwen" && _targetCode == TranslationLanguages.English) ||
             TranslationLanguages.MatchesSource(_targetCode, detected))
         {
-            AppendTranslation(text, sourceCues);
+            AppendTranslation(text, sourceCues, generation);
         }
         else if (_provider == "opus" && _opus != null && _targetCode is not "ja" and not "ko")
         {
             lock (_textLock)
             {
+                if (generation != _generation)
+                {
+                    return;
+                }
+
                 _baseStatus = "Translating";
                 _translatedPartial = "...";
             }
@@ -480,7 +548,7 @@ internal sealed class TranslationSession : IDisposable
                     TranslationMemory.Store(_provider, _translationModelId, _targetCode, detected, text, translated);
                 }
 
-                AppendTranslation(translated, SentenceSplitter.Align(sourceCues, translated));
+                AppendTranslation(translated, SentenceSplitter.Align(sourceCues, translated), generation);
             }
             catch (OperationCanceledException)
             {
@@ -490,7 +558,10 @@ internal sealed class TranslationSession : IDisposable
             {
                 lock (_textLock)
                 {
-                    _error = "Translation failed: " + ex.Message;
+                    if (generation == _generation)
+                    {
+                        _error = "Translation failed: " + ex.Message;
+                    }
                 }
 
                 AppLog.Error("OPUS-MT inference failed.", ex);
@@ -499,7 +570,10 @@ internal sealed class TranslationSession : IDisposable
             {
                 lock (_textLock)
                 {
-                    _translatedPartial = "";
+                    if (generation == _generation)
+                    {
+                        _translatedPartial = "";
+                    }
                 }
             }
         }
@@ -507,6 +581,11 @@ internal sealed class TranslationSession : IDisposable
         {
             lock (_textLock)
             {
+                if (generation != _generation)
+                {
+                    return;
+                }
+
                 _baseStatus = "Translating";
                 _translatedPartial = "\u2026";
             }
@@ -532,7 +611,10 @@ internal sealed class TranslationSession : IDisposable
                         {
                             lock (_textLock)
                             {
-                                _translatedPartial = partial;
+                                if (generation == _generation)
+                                {
+                                    _translatedPartial = partial;
+                                }
                             }
                         },
                         contextSource,
@@ -540,8 +622,8 @@ internal sealed class TranslationSession : IDisposable
                     TranslationMemory.Store(_provider, _translationModelId, _targetCode, detected, text, translated);
                 }
 
-                AppendTranslation(translated, SentenceSplitter.Align(sourceCues, translated));
-                RememberContext(text, translated);
+                AppendTranslation(translated, SentenceSplitter.Align(sourceCues, translated), generation);
+                RememberContext(text, translated, generation);
             }
             catch (OperationCanceledException)
             {
@@ -551,7 +633,10 @@ internal sealed class TranslationSession : IDisposable
             {
                 lock (_textLock)
                 {
-                    _error = "Translation failed: " + ex.Message;
+                    if (generation == _generation)
+                    {
+                        _error = "Translation failed: " + ex.Message;
+                    }
                 }
 
                 AppLog.Error("Offline translation inference failed.", ex);
@@ -560,19 +645,29 @@ internal sealed class TranslationSession : IDisposable
             {
                 lock (_textLock)
                 {
-                    _translatedPartial = "";
+                    if (generation == _generation)
+                    {
+                        _translatedPartial = "";
+                    }
                 }
             }
         }
 
-        lock (_textLock)
-        {
-            _processing = false;
-            _baseStatus = "Listening";
-        }
-
+        FinishChunk(generation);
         long translationMs = Environment.TickCount64 - translationStarted;
         AppLog.Info($"Speech MT {text.Length} chars in {translationMs} ms ({_provider} to {_targetCode}).");
+    }
+
+    private void FinishChunk(long generation)
+    {
+        lock (_textLock)
+        {
+            if (generation == _generation)
+            {
+                _processing = false;
+                _baseStatus = "Listening";
+            }
+        }
     }
 
     internal static async Task<string> TranslateTextAsync(
@@ -640,7 +735,7 @@ internal sealed class TranslationSession : IDisposable
                text;
     }
 
-    private void RememberContext(string source, string translation)
+    private void RememberContext(string source, string translation, long generation)
     {
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(translation))
         {
@@ -649,6 +744,11 @@ internal sealed class TranslationSession : IDisposable
 
         lock (_textLock)
         {
+            if (generation != _generation)
+            {
+                return;
+            }
+
             _lastContextSource = Tail(source.Trim(), 480);
             _lastContextTranslation = Tail(translation.Trim(), 960);
         }
@@ -693,10 +793,15 @@ internal sealed class TranslationSession : IDisposable
         return string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
-    private void AppendSource(string text, List<SubtitleCue> cues, string? detected)
+    private bool AppendSource(string text, List<SubtitleCue> cues, string? detected, long generation)
     {
         lock (_textLock)
         {
+            if (generation != _generation)
+            {
+                return false;
+            }
+
             if (_sourceTextBuilder.Length > 0) _sourceTextBuilder.Append(' ');
             _sourceTextBuilder.Append(text);
             _sourceTextDirty = true;
@@ -709,16 +814,23 @@ internal sealed class TranslationSession : IDisposable
             {
                 _detectedLanguage = detected;
             }
+
+            return true;
         }
     }
 
-    private void AppendTranslation(string text, List<SubtitleCue> cues)
+    private void AppendTranslation(string text, List<SubtitleCue> cues, long generation)
     {
         text = text.Trim();
         if (text.Length == 0) return;
 
         lock (_textLock)
         {
+            if (generation != _generation)
+            {
+                return;
+            }
+
             if (_translatedTextBuilder.Length > 0) _translatedTextBuilder.Append(' ');
             _translatedTextBuilder.Append(text);
             _translatedTextDirty = true;

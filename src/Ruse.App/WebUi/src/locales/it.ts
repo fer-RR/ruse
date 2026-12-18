@@ -1471,7 +1471,7 @@ export const it: Record<string, string> = {
   "Also create karaoke": "Crea anche il karaoke",
   "Stem output": "Uscita tracce",
   "Adds a Karaoke stem by summing the non-vocal stems.": "Aggiunge una traccia karaoke sommando le tracce non vocali.",
-  "The player resamples to 48 kHz when needed; exporting at 48 kHz avoids that step.": "Il player ricampiona a 48 kHz quando necessario; esportare a 48 kHz evita questo passaggio.",
+  "The player resamples to the graph sample rate when needed; exporting at a matching rate avoids that step.": "Il player ricampiona alla frequenza di campionamento del grafo quando necessario; esportare a una frequenza corrispondente evita questo passaggio.",
   "Output format": "Formato di uscita",
   "FLAC is lossless and usually smaller than float WAV.": "FLAC è senza perdita e di solito più piccolo del WAV float.",
   "WAV (32-bit float)": "WAV (float a 32 bit)",

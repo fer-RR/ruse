@@ -8,14 +8,15 @@ namespace Ruse.App.Audio;
 internal sealed class PitchAnalysisWorker : IDisposable
 {
     private static int SampleRate => AudioEngineConfig.SampleRate;
-    private const int MaxBlockFrames = 480;
     private const int StaleMs = 250;
 
-    private readonly FloatRingBuffer _ring = new(SampleRate * 2 * 2, 2);
+    private readonly int _sampleRate;
+    private readonly int _maxBlockFrames;
+    private readonly FloatRingBuffer _ring;
     private readonly AutoResetEvent _signal = new(false);
     private readonly Thread _thread;
     private readonly object _trackerLock = new();
-    private readonly float[] _scratch = new float[MaxBlockFrames * 2];
+    private readonly float[] _scratch;
     private readonly bool _highResolution;
     private IPitchTracker _syncTracker;
     private IPitchTracker _tracker;
@@ -30,8 +31,12 @@ internal sealed class PitchAnalysisWorker : IDisposable
     {
         _highResolution = highResolution;
         _mode = mode;
-        _tracker = PitchTrackerFactory.Create(mode, highResolution);
-        _syncTracker = PitchTrackerFactory.Create(mode, highResolution);
+        _sampleRate = Math.Max(8000, SampleRate);
+        _maxBlockFrames = Math.Max(480, (int)Math.Round(_sampleRate * 0.010));
+        _ring = new FloatRingBuffer(_sampleRate * 2 * 2, 2);
+        _scratch = new float[_maxBlockFrames * 2];
+        _tracker = PitchTrackerFactory.Create(mode, highResolution, _sampleRate);
+        _syncTracker = PitchTrackerFactory.Create(mode, highResolution, _sampleRate);
         _thread = new Thread(Run)
         {
             IsBackground = true,
@@ -55,7 +60,7 @@ internal sealed class PitchAnalysisWorker : IDisposable
             return;
         }
 
-        int floats = Math.Min(frames, MaxBlockFrames) * 2;
+        int floats = Math.Min(frames, _maxBlockFrames) * 2;
         if (samples.Length < floats)
         {
             return;
@@ -98,8 +103,8 @@ internal sealed class PitchAnalysisWorker : IDisposable
             }
 
             _mode = mode;
-            _tracker = PitchTrackerFactory.Create(mode, _highResolution);
-            _syncTracker = PitchTrackerFactory.Create(mode, _highResolution);
+            _tracker = PitchTrackerFactory.Create(mode, _highResolution, _sampleRate);
+            _syncTracker = PitchTrackerFactory.Create(mode, _highResolution, _sampleRate);
         }
     }
 

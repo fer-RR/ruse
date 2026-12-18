@@ -148,6 +148,8 @@ export interface ChainLayoutNode {
   kind: ChainLayoutKind;
   width?: number;
   height?: number;
+  x?: number;
+  y?: number;
 }
 
 export interface ChainLayoutLink {
@@ -318,4 +320,65 @@ export function chainLayout(nodes: ChainLayoutNode[], links: ChainLayoutLink[]):
     x: columnX.get(columnOf(node)) ?? LAYOUT_ORIGIN,
     y: rowY.get(rowForNode.get(node.id) ?? 0) ?? LAYOUT_ORIGIN,
   }));
+}
+
+export function nodeInFrame(
+  node: { x?: number; y?: number; width?: number; height?: number },
+  frame: FrameModel,
+): boolean {
+  if (node.x === undefined || node.y === undefined) return false;
+  const width = node.width ?? 204;
+  const height = node.height ?? 120;
+  const centerX = node.x + width / 2;
+  const centerY = node.y + height / 2;
+  return centerX >= frame.x && centerX <= frame.x + frame.width &&
+    centerY >= frame.y && centerY <= frame.y + frame.height;
+}
+
+/**
+ * Arranges the routing graph while leaving framed nodes where they are. If the
+ * tidy layout would land on a frame, the whole layout moves below the frames so
+ * unframed nodes are not pulled into a group.
+ */
+export function tidyGraphLayout(
+  nodes: ChainLayoutNode[],
+  links: ChainLayoutLink[],
+  frames: FrameModel[] = [],
+): ChainLayoutPosition[] {
+  const movable = frames.length === 0
+    ? nodes
+    : nodes.filter(node => !frames.some(frame => nodeInFrame(node, frame)));
+  if (movable.length === 0) return [];
+
+  const movableIds = new Set(movable.map(node => node.id));
+  const movableLinks = frames.length === 0
+    ? links
+    : links.filter(link => movableIds.has(link.from) && movableIds.has(link.to));
+  const positions = chainLayout(movable, movableLinks);
+  if (frames.length === 0) return positions;
+
+  const byId = new Map(movable.map(node => [node.id, node]));
+  const overlapsFrame = positions.some(position => {
+    const node = byId.get(position.id);
+    if (!node) return false;
+    const rect = {
+      id: position.id,
+      x: position.x,
+      y: position.y,
+      width: node.width ?? LAYOUT_COLUMN_MIN,
+      height: node.height ?? 140,
+    };
+    return frames.some(frame => intersects(rect, frame));
+  });
+  if (!overlapsFrame) return positions;
+
+  const fixed = nodes.filter(node => !movableIds.has(node.id));
+  const obstacleBottom = Math.max(
+    0,
+    ...frames.map(frame => frame.y + frame.height),
+    ...fixed.map(node => (node.y ?? 0) + (node.height ?? 140)),
+  );
+  const newOriginY = snap(obstacleBottom + LAYOUT_ORIGIN);
+  const deltaY = newOriginY - LAYOUT_ORIGIN;
+  return positions.map(position => ({ ...position, y: position.y + deltaY }));
 }

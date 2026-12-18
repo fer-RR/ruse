@@ -265,8 +265,8 @@ public sealed partial class SourceNode : IDisposable
         var capture = new ProcessLoopbackCapture(ProcessId!.Value);
 
         // The endpoint format is only known once the capture thread has
-        // initialized; 48 kHz 32-bit PCM is the provisional assumption and is
-        // corrected on the first packet. It has to be in place before the
+        // initialized; graph-rate 32-bit PCM is the provisional assumption and
+        // is corrected on the first packet. It has to be in place before the
         // capture starts, otherwise the first packet is decoded with a stale
         // converter. 32-bit avoids the 16-bit dither floor on silent apps.
         SetSourceFormat(2, FormatConverter.TargetSampleRate, isFloat: false, bitsPerSample: 32);
@@ -648,7 +648,7 @@ public sealed partial class SourceNode : IDisposable
             {
                 double outputPpm = double.IsNaN(_outputClockPpm) ? 0.0 : _outputClockPpm;
                 converter.SetDriftPpm(Math.Clamp(
-                    _driftPpm - outputPpm + _servoPpm, -500.0, 500.0));
+                    _driftPpm - outputPpm + _servo.Ppm, -500.0, 500.0));
             }
 
             _converter = converter;
@@ -871,7 +871,8 @@ public sealed partial class SourceNode : IDisposable
         if (timelineGate != _timelineGateSmoothed)
         {
             float gate = _timelineGateSmoothed;
-            const float gateAlpha = 0.0104f; // ~2 ms at 48 kHz
+            float gateAlpha = Math.Clamp(
+                1f - MathF.Exp(-1f / (0.002f * AudioEngineConfig.SampleRate)), 0.0001f, 0.5f);
             for (int index = 0; index < _convertScratch.Count; index++)
             {
                 gate += (timelineGate - gate) * gateAlpha;

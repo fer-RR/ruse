@@ -11,6 +11,10 @@ or text-to-speech output to the Ruse project or to any analytics service.
   is not end-to-end encrypted; use it only on a trusted network.
 - The optional local control API listens on loopback only and requires a token
   stored under `%APPDATA%\Ruse`.
+- Lyrics lookup is user-triggered: when no local lyrics file, tag or cache
+  exists, Ruse sends the track's title, artist, album and duration to
+  [LRCLIB](https://lrclib.net) to find a match. Nothing is sent in the
+  background and audio is never uploaded.
 
 ## Models
 

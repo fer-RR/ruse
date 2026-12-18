@@ -55,8 +55,8 @@ piano).
 ## Export
 
 - Sample rate: **48 kHz** by default, or 44.1 kHz. Demucs itself works at
-  44.1 kHz; exporting at 48 kHz avoids resampling when the file is played
-  through a 48 kHz output device.
+  44.1 kHz. Exporting at the active graph/output rate avoids resampling when
+  the file is played (the graph can run at 44.1, 48 or 96 kHz).
 - Format: **32-bit float WAV** or **24-bit FLAC** (lossless, usually smaller).
 - The output folder defaults to `Documents\Ruse\Stems` and can be changed in
   **Settings → Stems**. The same tab has **Open stems folder**.

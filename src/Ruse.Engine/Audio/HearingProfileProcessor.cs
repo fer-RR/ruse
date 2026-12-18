@@ -60,7 +60,8 @@ public sealed class HearingProfileProcessor : IAudioProcessor, IParameterizedPro
     private float _loudnessGainDb;
     private bool _limiterWasEnabled = true;
 
-    // K-weighting state, per channel. Coefficients match BS.1770 at 48 kHz.
+    // K-weighting state, per channel. Coefficients follow the active graph rate.
+    private BS1770KWeighting _kWeight = BS1770KWeighting.Create(AudioEngineConfig.SampleRate);
     private double _z1AL, _z2AL, _z1BL, _z2BL;
     private double _z1AR, _z2AR, _z1BR, _z2BR;
 
@@ -76,6 +77,7 @@ public sealed class HearingProfileProcessor : IAudioProcessor, IParameterizedPro
         _rightEqualizer.Mix = 1f;
         _leftEqualizer.Update();
         _rightEqualizer.Update();
+        _limiterGuard.ConfigureSampleRate(SampleRate);
         _limiterGuard.Configure(DbToLinear(_limiterCeilingDb), 1f, 180f);
 
         var parameters = new List<AudioParameter>
@@ -385,10 +387,19 @@ public sealed class HearingProfileProcessor : IAudioProcessor, IParameterizedPro
 
     private void MeasureLoudness(int frames)
     {
+        if (_kWeight.SampleRate != SampleRate)
+        {
+            _kWeight = BS1770KWeighting.Create(SampleRate);
+            _z1AL = _z2AL = _z1BL = _z2BL = 0;
+            _z1AR = _z2AR = _z1BR = _z2BR = 0;
+        }
+
         for (int frame = 0; frame < frames; frame++)
         {
-            double weightedLeft = KWeight(_left[frame], ref _z1AL, ref _z2AL, ref _z1BL, ref _z2BL);
-            double weightedRight = KWeight(_right[frame], ref _z1AR, ref _z2AR, ref _z1BR, ref _z2BR);
+            double weightedLeft = _kWeight.Process(
+                _left[frame], ref _z1AL, ref _z2AL, ref _z1BL, ref _z2BL);
+            double weightedRight = _kWeight.Process(
+                _right[frame], ref _z1AR, ref _z2AR, ref _z1BR, ref _z2BR);
             _sumL += weightedLeft * weightedLeft;
             _sumR += weightedRight * weightedRight;
         }
@@ -518,21 +529,4 @@ public sealed class HearingProfileProcessor : IAudioProcessor, IParameterizedPro
 
     private static float ToLufs(double power) =>
         power <= 1e-12 ? SilenceLufs : -0.691f + (float)(10.0 * Math.Log10(power));
-
-    private static double KWeight(
-        float input,
-        ref double z1A, ref double z2A,
-        ref double z1B, ref double z2B)
-    {
-        double x = input;
-        double y = (1.53512485958697 * x) + z1A;
-        z1A = (-2.69169618940638 * x) - (-1.69065929318241 * y) + z2A;
-        z2A = (1.19839281085285 * x) - (0.73248077421585 * y);
-
-        double z = y;
-        double output = z + z1B;
-        z1B = (-2.0 * z) - (-1.99004745483398 * output) + z2B;
-        z2B = z - (0.99007225036621 * output);
-        return output;
-    }
 }

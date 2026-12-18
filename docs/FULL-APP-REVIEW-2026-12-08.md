@@ -1,7 +1,9 @@
 # Full application review — 2026-12-08
 
-Status: complete. This is a read-only review plus five safe fixes made while
-reviewing. Revision: `88eb4c3`.
+Status: complete historical review (updated 2026-12-17). This was a read-only
+review plus five safe fixes made while reviewing, revision `88eb4c3`.
+Phase 0-2 fixes and later work landed in 0.9.39-0.9.43; remaining follow-ups
+are tracked in `docs/BACKLOG.md`.
 
 Scope: `Ruse.App`, `Ruse.Engine`, `Ruse.TtsHost`, the Web UI, build/CI,
 packaging and docs. Review methods: five parallel code deep dives, static

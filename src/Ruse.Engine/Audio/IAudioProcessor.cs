@@ -6,7 +6,7 @@ public interface IAudioProcessor
     string TypeId { get; }
     string DisplayName { get; }
 
-    /// <summary>Processes interleaved 48 kHz stereo in place.</summary>
+    /// <summary>Processes interleaved stereo at the active graph sample rate in place.</summary>
     void Process(Span<float> samples, int frames);
 
     void Reset();

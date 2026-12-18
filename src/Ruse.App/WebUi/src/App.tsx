@@ -9,7 +9,7 @@ import { createDemoTelemetry, demoCatalog, demoGraph } from './demo';
 import { I18nProvider, ensureLanguage, isLanguageLoaded, normalizeLanguage, translate } from './i18n';
 import { EMPTY_NODES, emptyCatalog, initialSettings, systemItem } from './appConfig';
 import type { CanvasMenu, FrameRemoval, RecorderRemoval, RenamePrompt } from './appConfig';
-import { chainLayout, nearestFreePosition, audioLinkDirection } from './layout';
+import { tidyGraphLayout, nearestFreePosition, audioLinkDirection } from './layout';
 import { handleGraphDrop } from './graphDrop';
 import { catalogKey } from './library';
 import {
@@ -1179,20 +1179,25 @@ export default function App() {
       .map(node => ({
         id: node.id,
         kind: node.data.kind,
-        width: node.measured?.width ?? 204,
-        height: node.measured?.height ?? 140,
+        width: node.measured?.width ?? node.data.width ?? 204,
+        height: node.measured?.height ?? node.data.height ?? 140,
+        x: node.position.x,
+        y: node.position.y,
       }));
-    const positions = chainLayout(
+    const positions = tidyGraphLayout(
       layoutNodes,
       graphRef.current.links.map(link => ({ from: link.from, to: link.to, kind: link.kind })),
+      framesRef.current,
     );
 
-    const byId = new Map(positions.map(position => [position.id, position]));
-    updateGraphNodes(current => current.map(node => {
-      const position = byId.get(node.id);
-      return position ? { ...node, position: { x: position.x, y: position.y } } : node;
-    }));
-    send('move-many', { positions });
+    if (positions.length > 0) {
+      const byId = new Map(positions.map(position => [position.id, position]));
+      updateGraphNodes(current => current.map(node => {
+        const position = byId.get(node.id);
+        return position ? { ...node, position: { x: position.x, y: position.y } } : node;
+      }));
+      send('move-many', { positions });
+    }
     setCanvasMenu(null);
   }, []);
 

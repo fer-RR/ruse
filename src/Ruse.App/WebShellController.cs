@@ -79,6 +79,8 @@ internal sealed partial class WebShellController : IDisposable
     private double _startupProgress = 0.08;
     private string _startupLabel = "Starting Ruse";
     private bool _postFailureLogged;
+    private int _webViewRenderFailures;
+    private long _lastWebViewRenderFailureAt;
     private long _lastTelemetryPublish;
     private string? _lastGpuFallbackReason;
     private string _statusText = "Native audio engine ready.";
@@ -251,6 +253,7 @@ internal sealed partial class WebShellController : IDisposable
         _core.WebMessageReceived += OnWebMessageReceived;
         _core.ProcessFailed += OnCoreProcessFailed;
         _core.NavigationStarting += OnCoreNavigationStarting;
+        _core.NavigationCompleted += OnCoreNavigationCompleted;
         _core.NewWindowRequested += OnCoreNewWindowRequested;
 
         string webRoot = Path.Combine(AppContext.BaseDirectory, "WebUi");
@@ -396,8 +399,120 @@ internal sealed partial class WebShellController : IDisposable
         StartRouting();
     }
 
-    private void OnCoreProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e) =>
-        ShowError("The WebView2 UI process failed. Restart Ruse to recover the interface.");
+    private void OnCoreProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        CoreWebView2ProcessFailedKind kind = e.ProcessFailedKind;
+        AppLog.Error(
+            $"WebView2 process failed: {kind} (reason={e.Reason}, exit code={e.ExitCode}).");
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = _window.Dispatcher.BeginInvoke(new Action(() => HandleWebViewProcessFailed(kind)));
+    }
+
+    private void HandleWebViewProcessFailed(CoreWebView2ProcessFailedKind kind)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        bool renderer = kind is CoreWebView2ProcessFailedKind.RenderProcessExited
+            or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
+            or CoreWebView2ProcessFailedKind.FrameRenderProcessExited;
+        if (!renderer)
+        {
+            ShowInterfaceFailure(
+                "The browser process behind Ruse's interface closed unexpectedly.",
+                "Close Ruse and start it again. Details were written to:\n" + AppLog.LogPath);
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        if (_lastWebViewRenderFailureAt == 0 || now - _lastWebViewRenderFailureAt > 60_000)
+        {
+            _webViewRenderFailures = 0;
+        }
+
+        _lastWebViewRenderFailureAt = now;
+        _webViewRenderFailures++;
+        if (_webViewRenderFailures <= 2 && TryReloadInterface())
+        {
+            AppLog.Warning(
+                $"Reloading the WebView2 interface after a renderer failure (attempt {_webViewRenderFailures}).");
+            return;
+        }
+
+        ShowInterfaceFailure(
+            "Ruse's interface stopped unexpectedly.",
+            "The audio engine is still running. Reload the interface, or close Ruse and start it again.\n" +
+            "Details were written to:\n" + AppLog.LogPath);
+    }
+
+    internal bool TryReloadInterface()
+    {
+        if (_disposed || _core == null)
+        {
+            return false;
+        }
+
+        try
+        {
+            _core.Reload();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Could not reload the WebView2 interface.", ex);
+            return false;
+        }
+    }
+
+    private void ShowInterfaceFailure(string message, string detail)
+    {
+        try
+        {
+            _window.ShowInterfaceFailure(message, detail);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Could not show the native recovery panel.", ex);
+        }
+    }
+
+    private void OnCoreNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        if (e.IsSuccess)
+        {
+            if (_webViewRenderFailures > 0)
+            {
+                AppLog.Info("WebView2 interface reloaded after a process failure.");
+            }
+
+            _webViewRenderFailures = 0;
+            _lastWebViewRenderFailureAt = 0;
+            return;
+        }
+
+        CoreWebView2WebErrorStatus status = e.WebErrorStatus;
+        AppLog.Warning($"WebView2 navigation failed: {status} (HTTP {e.HttpStatusCode}).");
+        if (status != CoreWebView2WebErrorStatus.OperationCanceled && !_disposed)
+        {
+            _window.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!_disposed)
+                {
+                    ShowInterfaceFailure(
+                        "Ruse could not load its interface (" + status + ").",
+                        "Reload the interface, or close Ruse and start it again.\n" +
+                        "Details were written to:\n" + AppLog.LogPath);
+                }
+            }));
+        }
+    }
 
     private void OnCoreNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
     {
@@ -1730,6 +1845,7 @@ internal sealed partial class WebShellController : IDisposable
             _core.WebMessageReceived -= OnWebMessageReceived;
             _core.ProcessFailed -= OnCoreProcessFailed;
             _core.NavigationStarting -= OnCoreNavigationStarting;
+            _core.NavigationCompleted -= OnCoreNavigationCompleted;
             _core.NewWindowRequested -= OnCoreNewWindowRequested;
         }
 

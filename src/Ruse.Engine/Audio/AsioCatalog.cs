@@ -145,6 +145,7 @@ public static class AsioCatalog
     private static readonly object ProbeGate = new();
     private static AsioDriverDescriptor[] _cache = Array.Empty<AsioDriverDescriptor>();
     private static long _cacheAt;
+    private static bool _cacheValid;
     private static int _probing;
     private const long CacheMs = 15_000;
 
@@ -165,8 +166,11 @@ public static class AsioCatalog
     {
         lock (CacheGate)
         {
+            // An empty result is still a valid cache entry: when no ASIO driver
+            // is installed, treating it as stale made every catalog build probe
+            // again, and Changed fed straight back into another catalog build.
             if (!refresh &&
-                _cache.Length > 0 &&
+                _cacheValid &&
                 Environment.TickCount64 - _cacheAt < CacheMs)
             {
                 return;
@@ -191,6 +195,7 @@ public static class AsioCatalog
                     {
                         _cache = list;
                         _cacheAt = Environment.TickCount64;
+                        _cacheValid = true;
                     }
                 }
 
@@ -218,7 +223,7 @@ public static class AsioCatalog
             lock (CacheGate)
             {
                 if (!refresh &&
-                    _cache.Length > 0 &&
+                    _cacheValid &&
                     Environment.TickCount64 - _cacheAt < CacheMs)
                 {
                     return _cache;
@@ -230,6 +235,7 @@ public static class AsioCatalog
             {
                 _cache = list;
                 _cacheAt = Environment.TickCount64;
+                _cacheValid = true;
             }
 
             return list;

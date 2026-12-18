@@ -102,8 +102,9 @@ internal sealed class LoudnessTap
     private readonly float[] _segments = new float[SegmentCapacity];
     private readonly float[] _blocks = new float[BlockCapacity];
     private readonly int[] _lraBins = new int[LraBins];
-    private readonly Oversampler _oversamplerL = new(4, SampleRate);
-    private readonly Oversampler _oversamplerR = new(4, SampleRate);
+    private Oversampler _oversamplerL = new(4, SampleRate);
+    private Oversampler _oversamplerR = new(4, SampleRate);
+    private BS1770KWeighting _kWeight = BS1770KWeighting.Create(AudioEngineConfig.SampleRate);
 
     private int _segmentFrames;
     private double _sumL;
@@ -120,8 +121,8 @@ internal sealed class LoudnessTap
     private float _loudnessRange;
     private float _truePeak;
 
-    // K-weighting filter state, per channel. The coefficients are the standard
-    // 48 kHz BS.1770 pre-filter and RLB high-pass.
+    // K-weighting filter state, per channel. Coefficients are generated for
+    // the active graph sample rate.
     private double _z1AL, _z2AL, _z1BL, _z2BL;
     private double _z1AR, _z2AR, _z1BR, _z2BR;
 
@@ -163,6 +164,15 @@ internal sealed class LoudnessTap
 
         lock (_lock)
         {
+            if (_kWeight.SampleRate != SampleRate)
+            {
+                _kWeight = BS1770KWeighting.Create(SampleRate);
+                _oversamplerL = new Oversampler(4, SampleRate);
+                _oversamplerR = new Oversampler(4, SampleRate);
+                _z1AL = _z2AL = _z1BL = _z2BL = 0;
+                _z1AR = _z2AR = _z1BR = _z2BR = 0;
+            }
+
             Span<float> upsampled = stackalloc float[4];
             for (int frame = 0; frame < frames; frame++)
             {
@@ -182,8 +192,8 @@ internal sealed class LoudnessTap
                     _truePeak = MathF.Max(_truePeak, MathF.Abs(upsampled[i]));
                 }
 
-                double weightedL = KWeight(left, ref _z1AL, ref _z2AL, ref _z1BL, ref _z2BL);
-                double weightedR = KWeight(right, ref _z1AR, ref _z2AR, ref _z1BR, ref _z2BR);
+                double weightedL = _kWeight.Process(left, ref _z1AL, ref _z2AL, ref _z1BL, ref _z2BL);
+                double weightedR = _kWeight.Process(right, ref _z1AR, ref _z2AR, ref _z1BR, ref _z2BR);
                 _sumL += weightedL * weightedL;
                 _sumR += weightedR * weightedR;
                 _segmentFrames++;
@@ -369,21 +379,4 @@ internal sealed class LoudnessTap
 
     private static float ToLufs(float power) =>
         power <= 1e-12f ? SilenceLufs : -0.691f + (10f * MathF.Log10(power));
-
-    private static double KWeight(
-        float input,
-        ref double z1A, ref double z2A,
-        ref double z1B, ref double z2B)
-    {
-        double x = input;
-        double y = (1.53512485958697 * x) + z1A;
-        z1A = (-2.69169618940638 * x) - (-1.69065929318241 * y) + z2A;
-        z2A = (1.19839281085285 * x) - (0.73248077421585 * y);
-
-        double z = y;
-        double output = z + z1B;
-        z1B = (-2.0 * z) - (-1.99004745483398 * output) + z2B;
-        z2B = z - (0.99007225036621 * output);
-        return output;
-    }
 }

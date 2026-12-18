@@ -158,7 +158,7 @@ public sealed partial class OutputNode : IDisposable
         {
             // Native taps and shared plugins stay attached to their owners;
             // ordinary processors get a private instance so native rate/state
-            // never leaks into the 48 kHz graph chain.
+            // never leaks into the graph chain.
             instances[i] = templates[i] is ISharedProcessor or ITapProcessor
                 ? templates[i]
                 : Route.Clone(templates[i]);

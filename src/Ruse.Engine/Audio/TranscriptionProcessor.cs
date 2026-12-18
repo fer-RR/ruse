@@ -1,6 +1,6 @@
 ﻿namespace Ruse.App.Audio;
 
-/// <summary>Passes 48 kHz stereo audio to the shared 16 kHz mono speech tap.</summary>
+/// <summary>Passes stereo graph audio to the shared speech tap.</summary>
 public sealed class TranscriptionProcessor : IAudioProcessor, IParameterizedProcessor, ITapProcessor
 {
     public const string Id = "transcriber";

@@ -1471,7 +1471,7 @@ export const ptBR: Record<string, string> = {
   "Also create karaoke": "Criar também karaokê",
   "Stem output": "Saída de stems",
   "Adds a Karaoke stem by summing the non-vocal stems.": "Adiciona um stem de karaokê somando os stems sem vocais.",
-  "The player resamples to 48 kHz when needed; exporting at 48 kHz avoids that step.": "O player reamostra para 48 kHz quando necessário; exportar em 48 kHz evita essa etapa.",
+  "The player resamples to the graph sample rate when needed; exporting at a matching rate avoids that step.": "O player reamostra para a taxa de amostragem do grafo quando necessário; exportar em uma taxa correspondente evita essa etapa.",
   "Output format": "Formato de saída",
   "FLAC is lossless and usually smaller than float WAV.": "FLAC é sem perdas e geralmente menor que WAV float.",
   "WAV (32-bit float)": "WAV (float de 32 bits)",

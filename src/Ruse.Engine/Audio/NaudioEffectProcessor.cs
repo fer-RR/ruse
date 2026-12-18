@@ -6,8 +6,8 @@ namespace Ruse.App.Audio;
 
 /// <summary>
 /// Adapts a NAudio <see cref="AudioEffect"/> (from NAudio.Effects, MIT) to the
-/// modifier pipeline. The effect is configured once for the mixer's normalized
-/// format (48 kHz, 32-bit float, stereo), and its own parameter list is mapped
+/// modifier pipeline. The effect is configured once for the graph's normalized
+/// format (active graph sample rate, 32-bit float, stereo), and its own parameter list is mapped
 /// onto <see cref="AudioParameter"/> so the generic modifier UI works unchanged.
 /// </summary>
 public sealed class NaudioEffectProcessor : IAudioProcessor, IParameterizedProcessor

@@ -17,7 +17,8 @@ public enum FormatConverterQuality
 
 /// <summary>
 /// Converts arbitrary interleaved float PCM (any channel count, any sample rate)
-/// into the mixer's canonical format: 48 kHz stereo interleaved float.
+/// into the active graph format: stereo interleaved float at
+/// <see cref="AudioEngineConfig.SampleRate"/>.
 ///
 /// Channel mapping:
 ///   mono    -> duplicated to L/R
@@ -307,6 +308,36 @@ public sealed class FormatConverter
     }
 
     /// <summary>
+    /// Resets streaming history and filter state without allocating. Used when
+    /// a processing chain is reset or restarted.
+    /// </summary>
+    public void Reset()
+    {
+        _position = _center;
+        _historyFrames = _center;
+        if (_history.Length > 0)
+        {
+            Array.Clear(_history);
+        }
+
+        if (_preRoll.Length > 0)
+        {
+            Array.Clear(_preRoll);
+        }
+
+        _preRollWrite = 0;
+        _preRollCount = 0;
+        _lastOutputLeft = 0f;
+        _lastOutputRight = 0f;
+        _modeCrossfade.Reset();
+        _lfeLowPass1 = 0f;
+        _lfeLowPass2 = 0f;
+        _driftActive = false;
+        _needsResample = _rateConversion;
+        _ratio = _nominalRatio;
+    }
+
+    /// <summary>
     /// Builds the resampler state ahead of time so the first drift correction
     /// does not allocate on the capture callback.
     /// </summary>
@@ -395,7 +426,7 @@ public sealed class FormatConverter
     }
 
     /// <summary>
-    /// Converts a block of interleaved source frames and appends the 48 kHz
+    /// Converts a block of interleaved source frames and appends the graph-rate
     /// stereo result to <paramref name="destination"/>. Returns frames written.
     /// </summary>
     public int Convert(ReadOnlySpan<float> source, List<float> destination)

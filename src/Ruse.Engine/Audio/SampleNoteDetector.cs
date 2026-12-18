@@ -50,7 +50,7 @@ public static class SampleNoteDetector
             }
 
             float[] monoSamples = Resample(mono, sourceRate);
-            var tracker = new NotePitchTracker(highResolution: true);
+            var tracker = new NotePitchTracker(highResolution: true, TargetRate);
             var stereo = new float[BlockFrames * 2];
             var pitches = new List<float>();
             float confidenceSum = 0;

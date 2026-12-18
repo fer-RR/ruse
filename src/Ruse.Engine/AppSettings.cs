@@ -60,7 +60,7 @@ public sealed class AppSettings
     /// <summary>Output device used when auto-adding a newly playing app.</summary>
     public string FollowOutputId { get; set; } = "";
 
-    /// <summary>UI language code; the engine and audio status stay English for now.</summary>
+    /// <summary>UI language code; engine and audio status strings stay English.</summary>
     public string UiLanguage { get; set; } = "en";
 
     /// <summary>Project media folders shown in the Media tab.</summary>

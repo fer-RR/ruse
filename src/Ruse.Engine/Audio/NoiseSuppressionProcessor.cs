@@ -38,6 +38,7 @@ public sealed class NoiseSuppressionProcessor : IAudioProcessor, IParameterizedP
     private float[]? _calibrationBuffer;
     private int _calibrationFrames;
     private int _calibrationTargetFrames;
+    private int _calibrationSampleRate = 48000;
     private int _calibrationActive;
     private int _calibrationCancelled;
     private Thread? _calibrationThread;
@@ -101,7 +102,11 @@ public sealed class NoiseSuppressionProcessor : IAudioProcessor, IParameterizedP
             return false;
         }
 
-        _calibrationTargetFrames = (int)(Math.Clamp(seconds, 1f, 10f) * 48000f);
+        _calibrationSampleRate = AudioEngineConfig.SampleRate > 0
+            ? AudioEngineConfig.SampleRate
+            : 48000;
+        _calibrationTargetFrames = (int)(Math.Clamp(seconds, 1f, 10f) *
+            _calibrationSampleRate);
         Interlocked.Exchange(ref _calibrationCancelled, 0);
         _calibrationFrames = 0;
         _calibrationBuffer = new float[_calibrationTargetFrames * 2];
@@ -139,7 +144,8 @@ public sealed class NoiseSuppressionProcessor : IAudioProcessor, IParameterizedP
                 return;
             }
 
-            float[] profile = NoiseProfileAnalyzer.AnalyzeSamples(buffer, frames, 2);
+            float[] profile = NoiseProfileAnalyzer.AnalyzeSamples(
+                buffer, frames, 2, _calibrationSampleRate);
             _profile = profile;
             _noiseProfilePath = null;
             _noiseProfileName = "Live calibration";
@@ -257,7 +263,8 @@ public sealed class NoiseSuppressionProcessor : IAudioProcessor, IParameterizedP
             return;
         }
 
-        float[] taps = NoiseProfileAnalyzer.BuildKernel(profile, _removePercent / 100f);
+        float[] taps = NoiseProfileAnalyzer.BuildKernel(
+            profile, _removePercent / 100f, AudioEngineConfig.SampleRate);
         var reversed = new float[taps.Length];
         for (int i = 0; i < taps.Length; i++)
         {
@@ -426,9 +433,20 @@ internal static class NoiseProfileAnalyzer
         return profile;
     }
 
-    internal static float[] AnalyzeSamples(float[] samples, int frames, int channels)
+    internal static float[] AnalyzeSamples(
+        float[] samples, int frames, int channels, int sampleRate = TargetSampleRate)
     {
         channels = Math.Max(1, channels);
+        if (sampleRate > 0 && sampleRate != TargetSampleRate && frames > 0)
+        {
+            var converter = new FormatConverter(channels, sampleRate, TargetSampleRate);
+            var converted = new List<float>(frames * 2);
+            converter.Convert(samples.AsSpan(0, frames * channels), converted);
+            samples = converted.ToArray();
+            frames = samples.Length / 2;
+            channels = 2;
+        }
+
         int usable = Math.Min(frames, TargetSampleRate * MaxSeconds);
         var window = BuildWindow(FftSize);
         var complex = new Complex[FftSize];
@@ -501,12 +519,30 @@ internal static class NoiseProfileAnalyzer
         return profile;
     }
 
-    internal static float[] BuildKernel(float[] profile, float remove)
+    internal static float[] BuildKernel(
+        float[] profile, float remove, int sampleRate = TargetSampleRate)
     {
+        int rate = sampleRate > 0 ? sampleRate : TargetSampleRate;
+        double binScale = rate / (double)TargetSampleRate;
         var response = new Complex[FftSize];
         for (int i = 0; i <= FftSize / 2; i++)
         {
-            float gain = Math.Clamp(1f - remove * profile[i], 0f, 1f);
+            double sourceIndex = i * binScale;
+            float profileValue;
+            if (sourceIndex > profile.Length - 1)
+            {
+                // Frequencies above the 24 kHz profile range are left alone.
+                profileValue = 0f;
+            }
+            else
+            {
+                int low = (int)Math.Floor(sourceIndex);
+                int high = Math.Min(profile.Length - 1, low + 1);
+                float fraction = (float)(sourceIndex - low);
+                profileValue = profile[low] + ((profile[high] - profile[low]) * fraction);
+            }
+
+            float gain = Math.Clamp(1f - remove * profileValue, 0f, 1f);
             response[i] = new Complex { X = gain, Y = 0f };
             if (i > 0 && i < FftSize / 2)
             {

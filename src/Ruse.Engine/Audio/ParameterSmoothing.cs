@@ -3,8 +3,8 @@
 /// <summary>Short linear glide used by effects whose parameters are edited live.</summary>
 internal static class ParameterSmoothing
 {
-    private const float Samples = 480f; // 10 ms at 48 kHz
-    private const float SlowSamples = 4800f; // 100 ms at 48 kHz
+    private const float Samples = 480f; // 10 ms at the default 48 kHz rate
+    private const float SlowSamples = 4800f; // 100 ms at the default 48 kHz rate
 
     /// <summary>Per-sample coefficient for a 10 ms one-pole glide.</summary>
     public const float FastAlpha = 0.002081f;

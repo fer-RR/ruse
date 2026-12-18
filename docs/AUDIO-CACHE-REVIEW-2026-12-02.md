@@ -1,5 +1,7 @@
 # Audio cache review — 2026-12-02
 
+Historical review; suggestions still open are tracked in `docs/BACKLOG.md`.
+
 Scope: how the real-time audio path uses L1/L2/L3 cache and main memory, and
 which changes could reduce cache misses without changing DSP behavior. This is
 a layout/working-set review; no hardware cache counters were available in this

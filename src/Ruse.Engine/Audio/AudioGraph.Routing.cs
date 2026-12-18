@@ -237,8 +237,8 @@ public sealed partial class AudioGraph : IDisposable
     }
 
     /// <summary>
-    /// Switches one output between the normal 48 kHz graph and a raw native
-    /// source stream. Returns null on success or a user-facing reason.
+    /// Switches one output between the normal graph and a raw native source
+    /// stream. Returns null on success or a user-facing reason.
     /// </summary>
     public string? SetNativePassthrough(
         OutputNode output, SourceNode source, bool enabled,

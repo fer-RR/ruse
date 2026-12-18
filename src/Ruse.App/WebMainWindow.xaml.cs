@@ -130,6 +130,45 @@ public partial class WebMainWindow : Window
         Application.Current.Shutdown();
     }
 
+    /// <summary>Shows a native recovery panel in place of a dead web view.</summary>
+    internal void ShowInterfaceFailure(string message, string detail)
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        RecoveryMessage.Text = message;
+        RecoveryDetail.Text = detail;
+        WebView.Visibility = Visibility.Collapsed;
+        RecoveryPanel.Visibility = Visibility.Visible;
+    }
+
+    private void OnRecoveryReload(object sender, RoutedEventArgs e)
+    {
+        RecoveryPanel.Visibility = Visibility.Collapsed;
+        WebView.Visibility = Visibility.Visible;
+        if (_controller.TryReloadInterface())
+        {
+            return;
+        }
+
+        ShowInterfaceFailure(
+            "Ruse could not reload its interface.",
+            "Close Ruse and start it again. Details were written to:\n" + AppLog.LogPath);
+    }
+
+    private void OnRecoveryOpenLog(object sender, RoutedEventArgs e) => AppLog.OpenLog();
+
+    private void OnRecoveryClose(object sender, RoutedEventArgs e)
+    {
+        _exitFromTray = true;
+        _closeConfirmed = true;
+        _controller.Shutdown();
+        Close();
+        Application.Current.Shutdown();
+    }
+
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chainLayout, clampPositionToRect, filePlayerIdsByFrame, audioLinkDirection, isAudioNode } from './layout';
+import { chainLayout, clampPositionToRect, filePlayerIdsByFrame, audioLinkDirection, isAudioNode, nodeInFrame, tidyGraphLayout } from './layout';
 import type { AudioLinkData, ChainLayoutLink, ChainLayoutNode } from './layout';
 import type { FrameModel, NodeModel } from './types';
 
@@ -55,6 +55,57 @@ describe('chainLayout', () => {
     expect(positions.get('effect2')?.x).toBe(positions.get('effect3')?.x);
     expect(positions.get('effect3')?.y).toBeGreaterThan(positions.get('effect2')?.y ?? 0);
     expect(positions.get('output')?.y).toBe(positions.get('mic')?.y);
+  });
+});
+
+describe('tidyGraphLayout', () => {
+  const frames: FrameModel[] = [
+    { id: 'group', name: 'Group 1', x: 0, y: 0, width: 600, height: 400 },
+  ];
+
+  it('leaves nodes whose center is inside a frame out of the tidy positions', () => {
+    const layoutNodes: ChainLayoutNode[] = [
+      { id: 'mic', kind: 'source', x: 100, y: 100, width: 200, height: 140 },
+      { id: 'effect', kind: 'modifier', x: 340, y: 100, width: 200, height: 140 },
+      { id: 'out', kind: 'output', x: 1200, y: 900, width: 200, height: 140 },
+    ];
+    const positions = new Map(
+      tidyGraphLayout(layoutNodes, [{ from: 'mic', to: 'effect' }, { from: 'effect', to: 'out' }], frames)
+        .map(position => [position.id, position]),
+    );
+
+    expect(positions.has('mic')).toBe(false);
+    expect(positions.has('effect')).toBe(false);
+    expect(positions.has('out')).toBe(true);
+  });
+
+  it('returns nothing when every node is inside a frame', () => {
+    const layoutNodes: ChainLayoutNode[] = [
+      { id: 'mic', kind: 'source', x: 100, y: 100, width: 200, height: 140 },
+      { id: 'effect', kind: 'modifier', x: 340, y: 100, width: 200, height: 140 },
+    ];
+
+    expect(tidyGraphLayout(layoutNodes, [{ from: 'mic', to: 'effect' }], frames)).toEqual([]);
+  });
+
+  it('moves the layout below frames instead of placing nodes inside them', () => {
+    const layoutNodes: ChainLayoutNode[] = [
+      { id: 'mic', kind: 'source', x: 100, y: 600, width: 200, height: 140 },
+      { id: 'out', kind: 'output', x: 100, y: 800, width: 200, height: 140 },
+    ];
+    const positions = tidyGraphLayout(layoutNodes, [{ from: 'mic', to: 'out' }], frames);
+
+    expect(positions).toHaveLength(2);
+    for (const position of positions) {
+      expect(position.y).toBeGreaterThanOrEqual(frames[0].y + frames[0].height);
+      const node = layoutNodes.find(item => item.id === position.id);
+      expect(nodeInFrame({ x: position.x, y: position.y, width: node?.width, height: node?.height }, frames[0])).toBe(false);
+    }
+  });
+
+  it('uses the node center for frame membership', () => {
+    expect(nodeInFrame({ x: -100, y: 100, width: 200, height: 140 }, frames[0])).toBe(true);
+    expect(nodeInFrame({ x: -101, y: 100, width: 200, height: 140 }, frames[0])).toBe(false);
   });
 });
 

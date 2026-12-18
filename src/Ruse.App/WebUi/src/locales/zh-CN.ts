@@ -1471,7 +1471,7 @@ export const zhCN: Record<string, string> = {
   "Also create karaoke": "同时创建卡拉OK",
   "Stem output": "分轨输出",
   "Adds a Karaoke stem by summing the non-vocal stems.": "通过汇总非人声分轨来添加卡拉OK分轨。",
-  "The player resamples to 48 kHz when needed; exporting at 48 kHz avoids that step.": "播放器在需要时会重采样到 48 kHz；以 48 kHz 导出可避免此步骤。",
+  "The player resamples to the graph sample rate when needed; exporting at a matching rate avoids that step.": "播放器在需要时会重采样到图中采样率；以相同的采样率导出可避免此步骤。",
   "Output format": "输出格式",
   "FLAC is lossless and usually smaller than float WAV.": "FLAC 为无损格式，通常比浮点 WAV 更小。",
   "WAV (32-bit float)": "WAV（32 位浮点）",

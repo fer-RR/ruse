@@ -16,7 +16,7 @@ public sealed partial class TimelineService : IDisposable
     public const string ClipPitchAutomationPrefix = "clip:";
     public const float MaxClipPitchSemitones = 24f;
 
-    internal const int MaxClipSamples = 48_000 * 60 * 10;
+    internal static int MaxClipSamples => AudioEngineConfig.SampleRate * 60 * 10;
     private const int MaxMidiNotesPerClip = 20_000;
     public static int StreamingThresholdFrames
     {

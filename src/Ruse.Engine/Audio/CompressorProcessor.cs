@@ -10,11 +10,10 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
     public const string Id = "compressor";
 
     private static int SampleRate => AudioEngineConfig.SampleRate;
-    private const int MaxLookahead = 480; // 10 ms
-    private const int DelayLength = MaxLookahead + 4;
-
-    private readonly float[] _delayLeft = new float[DelayLength];
-    private readonly float[] _delayRight = new float[DelayLength];
+    private readonly int _maxLookaheadFrames;
+    private readonly int _delayLength;
+    private readonly float[] _delayLeft;
+    private readonly float[] _delayRight;
     private readonly AudioParameter[] _parameters;
 
     private volatile float _thresholdDb = -18f;
@@ -49,6 +48,10 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
 
     public CompressorProcessor()
     {
+        _maxLookaheadFrames = Math.Max(1, (int)MathF.Round(SampleRate * 0.010f));
+        _delayLength = _maxLookaheadFrames + 4;
+        _delayLeft = new float[_delayLength];
+        _delayRight = new float[_delayLength];
         _parameters =
         [
             new AudioParameter
@@ -165,7 +168,7 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
     public int LatencySamples => LookaheadSamples;
 
     private int LookaheadSamples =>
-        Math.Clamp((int)MathF.Round(_lookaheadMs * SampleRate / 1000f), 0, MaxLookahead);
+        Math.Clamp((int)MathF.Round(_lookaheadMs * SampleRate / 1000f), 0, _maxLookaheadFrames);
 
     public void Process(Span<float> samples, int frames)
     {
@@ -235,13 +238,13 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
             double read = _delayPosition - _activeLookaheadFrames;
             while (read < 0.0)
             {
-                read += DelayLength;
+                read += _delayLength;
             }
 
             int first = (int)read;
             float fraction = (float)(read - first);
             int second = first + 1;
-            if (second >= DelayLength) second -= DelayLength;
+            if (second >= _delayLength) second -= _delayLength;
             float delayedLeft = _delayLeft[first] +
                 ((_delayLeft[second] - _delayLeft[first]) * fraction);
             float delayedRight = _delayRight[first] +
@@ -252,13 +255,13 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
                 double previousRead = _delayPosition - _previousLookaheadFrames;
                 while (previousRead < 0.0)
                 {
-                    previousRead += DelayLength;
+                    previousRead += _delayLength;
                 }
 
                 int previousFirst = (int)previousRead;
                 float previousFraction = (float)(previousRead - previousFirst);
                 int previousSecond = previousFirst + 1;
-                if (previousSecond >= DelayLength) previousSecond -= DelayLength;
+                if (previousSecond >= _delayLength) previousSecond -= _delayLength;
                 float previousLeft = _delayLeft[previousFirst] +
                     ((_delayLeft[previousSecond] - _delayLeft[previousFirst]) * previousFraction);
                 float previousRight = _delayRight[previousFirst] +
@@ -323,7 +326,7 @@ public sealed class CompressorProcessor : IAudioProcessor, IParameterizedProcess
             samples[index + 1] = (delayedRight * dry) + (wetRight * _currentMix);
 
             _delayPosition++;
-            if (_delayPosition >= DelayLength)
+            if (_delayPosition >= _delayLength)
             {
                 _delayPosition = 0;
             }

@@ -1,10 +1,14 @@
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 
 namespace Ruse.App.Audio;
 
 /// <summary>
-/// Shared 16 kHz mono speech stream. The audio thread writes 48 kHz interleaved
-/// blocks; VAD/ASR workers read 16 kHz mono samples with timestamps preserved.
+/// Shared 16 kHz mono speech stream. The tap worker writes interleaved stereo
+/// graph blocks; VAD/ASR workers read 16 kHz mono samples with timestamps
+/// preserved. The 48 kHz path keeps the original low-pass + 3:1 decimator; other
+/// graph rates use the windowed-sinc converter so speech stays rate-correct at
+/// 44.1 and 96 kHz.
 /// </summary>
 public sealed class SpeechTap
 {
@@ -18,6 +22,10 @@ public sealed class SpeechTap
 
     private readonly float[] _buffer = new float[Capacity];
     private readonly object _lock = new();
+    private readonly List<float> _monoInput = new(8192);
+    private readonly List<float> _converted = new(8192);
+    private FormatConverter? _converter;
+    private int _converterRate;
     private int _read;
     private int _write;
     private int _count;
@@ -56,6 +64,51 @@ public sealed class SpeechTap
         {
             long now = Environment.TickCount64;
             Volatile.Write(ref _lastWriteTick, now);
+            int inputRate = AudioEngineConfig.SampleRate;
+            if (inputRate == 48000)
+            {
+                for (int frame = 0; frame < frames; frame++)
+                {
+                    int index = frame * channels;
+                    float mono = samples[index];
+                    for (int channel = 1; channel < channels; channel++)
+                    {
+                        mono += samples[index + channel];
+                    }
+
+                    mono /= channels;
+                    mono = AntiAliasB.Process(AntiAliasA.Process(mono, ref _z1A, ref _z2A), ref _z1B, ref _z2B);
+
+                    float magnitude = MathF.Abs(mono);
+                    float level = Volatile.Read(ref _level);
+                    Volatile.Write(ref _level, MathF.Max(magnitude, level * 0.985f));
+                    if (magnitude > SilenceFloor)
+                    {
+                        Volatile.Write(ref _lastAudioTick, now);
+                    }
+
+                    if (_phase != 0)
+                    {
+                        _phase++;
+                        if (_phase == Decimation) _phase = 0;
+                        continue;
+                    }
+
+                    Push(mono);
+                    _phase = 1;
+                }
+
+                _z1A = DenormalMath.Flush(_z1A);
+                _z2A = DenormalMath.Flush(_z2A);
+                _z1B = DenormalMath.Flush(_z1B);
+                _z2B = DenormalMath.Flush(_z2B);
+                Volatile.Write(ref _level, DenormalMath.Flush(Volatile.Read(ref _level)));
+                return;
+            }
+
+            EnsureConverterLocked(inputRate);
+            _monoInput.Clear();
+            _monoInput.EnsureCapacity(frames);
             for (int frame = 0; frame < frames; frame++)
             {
                 int index = frame * channels;
@@ -66,8 +119,7 @@ public sealed class SpeechTap
                 }
 
                 mono /= channels;
-                mono = AntiAliasB.Process(AntiAliasA.Process(mono, ref _z1A, ref _z2A), ref _z1B, ref _z2B);
-
+                _monoInput.Add(mono);
                 float magnitude = MathF.Abs(mono);
                 float level = Volatile.Read(ref _level);
                 Volatile.Write(ref _level, MathF.Max(magnitude, level * 0.985f));
@@ -75,28 +127,36 @@ public sealed class SpeechTap
                 {
                     Volatile.Write(ref _lastAudioTick, now);
                 }
-
-                if (_phase != 0)
-                {
-                    _phase++;
-                    if (_phase == Decimation) _phase = 0;
-                    continue;
-                }
-
-                Push(mono);
-                _phase = 1;
             }
 
-            _z1A = DenormalMath.Flush(_z1A);
-            _z2A = DenormalMath.Flush(_z2A);
-            _z1B = DenormalMath.Flush(_z1B);
-            _z2B = DenormalMath.Flush(_z2B);
+            _converted.Clear();
+            _converter!.Convert(CollectionsMarshal.AsSpan(_monoInput), _converted);
+            for (int index = 0; index + 1 < _converted.Count; index += 2)
+            {
+                Push(_converted[index]);
+            }
+
             Volatile.Write(ref _level, DenormalMath.Flush(Volatile.Read(ref _level)));
         }
         finally
         {
             Monitor.Exit(_lock);
         }
+    }
+
+    private void EnsureConverterLocked(int inputRate)
+    {
+        if (_converter != null && _converterRate == inputRate)
+        {
+            return;
+        }
+
+        _converterRate = inputRate;
+        _converter = new FormatConverter(
+            1, inputRate, SampleRate, FormatConverterQuality.Balanced);
+        _converter.PrepareResampler();
+        _monoInput.Clear();
+        _converted.Clear();
     }
 
     private void Push(float sample)
@@ -159,6 +219,10 @@ public sealed class SpeechTap
             _read = _write = _count = 0;
             _phase = 0;
             _z1A = _z2A = _z1B = _z2B = 0;
+            _converter = null;
+            _converterRate = 0;
+            _monoInput.Clear();
+            _converted.Clear();
             _totalSamples = 0;
             _droppedSamples = 0;
             _generation++;

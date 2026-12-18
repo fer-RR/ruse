@@ -20,7 +20,10 @@ public sealed class DeepFilterNetProcessor : IAudioProcessor, IParameterizedProc
     private readonly AudioParameter[] _parameters;
     private IntPtr _leftState;
     private IntPtr _rightState;
+    private const int ModelSampleRate = 48000;
     private readonly int _frameSize;
+    private readonly int _latency48k;
+    private readonly FixedRate48kBridge _bridge;
     private readonly int _latency;
     private readonly float[] _inputLeft;
     private readonly float[] _inputRight;
@@ -28,6 +31,11 @@ public sealed class DeepFilterNetProcessor : IAudioProcessor, IParameterizedProc
     private readonly float[] _outputRight;
     private readonly float[] _dryLeft;
     private readonly float[] _dryRight;
+    private readonly float[] _graphDryLeft;
+    private readonly float[] _graphDryRight;
+    private float[] _output48;
+    private float[] _graphWet;
+    private int _graphDryPosition;
     private volatile float _attenuationLimitDb = 100f;
     private volatile float _postFilter;
     private volatile float _mix = 1f;
@@ -40,6 +48,8 @@ public sealed class DeepFilterNetProcessor : IAudioProcessor, IParameterizedProc
 
     public DeepFilterNetProcessor()
     {
+        int graphRate = AudioEngineConfig.SampleRate;
+        _bridge = new FixedRate48kBridge(graphRate);
         var api = EnsureNative();
         int frameSize = 480;
         int latency = 1920;
@@ -72,13 +82,34 @@ public sealed class DeepFilterNetProcessor : IAudioProcessor, IParameterizedProc
 
         _api = _available ? api : null;
         _frameSize = frameSize;
-        _latency = _available ? latency : 0;
+        _latency48k = _available ? latency : 0;
+        _latency = !_available
+            ? 0
+            : _bridge.IsNative
+                ? _latency48k
+                : _bridge.ConversionLatencyFrames +
+                  (int)Math.Round(_latency48k * (double)graphRate / ModelSampleRate);
         _inputLeft = new float[frameSize];
         _inputRight = new float[frameSize];
         _outputLeft = new float[frameSize];
         _outputRight = new float[frameSize];
-        _dryLeft = new float[Math.Max(2, _latency + 2)];
-        _dryRight = new float[Math.Max(2, _latency + 2)];
+        _dryLeft = new float[Math.Max(2, _latency48k + 2)];
+        _dryRight = new float[Math.Max(2, _latency48k + 2)];
+        if (!_bridge.IsNative && _available)
+        {
+            int delayLength = Math.Max(2, _latency + 2);
+            _graphDryLeft = new float[delayLength];
+            _graphDryRight = new float[delayLength];
+            _output48 = new float[8192 * 2];
+            _graphWet = new float[8192 * 2];
+        }
+        else
+        {
+            _graphDryLeft = Array.Empty<float>();
+            _graphDryRight = Array.Empty<float>();
+            _output48 = Array.Empty<float>();
+            _graphWet = Array.Empty<float>();
+        }
 
         _parameters =
         [
@@ -138,22 +169,77 @@ public sealed class DeepFilterNetProcessor : IAudioProcessor, IParameterizedProc
 
     public void Process(Span<float> samples, int frames)
     {
-        if (!_available || Volatile.Read(ref _disposed) != 0)
+        if (!_available || Volatile.Read(ref _disposed) != 0 || frames <= 0)
         {
+            return;
+        }
+
+        if (_bridge.IsNative)
+        {
+            ProcessCore(samples, samples, frames, _mix);
             return;
         }
 
         float mix = _mix;
         float dryGain = 1f - mix;
+        var input48 = _bridge.ConvertTo48(samples, frames);
+        int frames48 = input48.Length / 2;
+        EnsureNonNativeBuffers(frames, frames48);
+        if (frames48 > 0)
+        {
+            ProcessCore(
+                input48,
+                _output48.AsSpan(0, frames48 * 2),
+                frames48,
+                1f);
+        }
+
+        _bridge.ConvertFrom48AndDrain(
+            _output48.AsSpan(0, frames48 * 2),
+            frames48,
+            _graphWet.AsSpan(0, frames * 2),
+            frames);
+
+        int delayLength = _graphDryLeft.Length;
         for (int frame = 0; frame < frames; frame++)
         {
             int index = frame * 2;
-            float left = samples[index];
-            float right = samples[index + 1];
+            _graphDryLeft[_graphDryPosition] = samples[index];
+            _graphDryRight[_graphDryPosition] = samples[index + 1];
+            int readPosition = _graphDryPosition - _latency;
+            if (readPosition < 0)
+            {
+                readPosition += delayLength;
+            }
+
+            samples[index] =
+                (_graphDryLeft[readPosition] * dryGain) + (_graphWet[index] * mix);
+            samples[index + 1] =
+                (_graphDryRight[readPosition] * dryGain) + (_graphWet[index + 1] * mix);
+            _graphDryPosition++;
+            if (_graphDryPosition >= delayLength)
+            {
+                _graphDryPosition = 0;
+            }
+        }
+    }
+
+    private void ProcessCore(
+        ReadOnlySpan<float> input,
+        Span<float> output,
+        int frames,
+        float mix)
+    {
+        float dryGain = 1f - mix;
+        for (int frame = 0; frame < frames; frame++)
+        {
+            int index = frame * 2;
+            float left = input[index];
+            float right = input[index + 1];
             _dryLeft[_dryPosition] = left;
             _dryRight[_dryPosition] = right;
 
-            int dryPosition = _dryPosition - _latency;
+            int dryPosition = _dryPosition - _latency48k;
             if (dryPosition < 0)
             {
                 dryPosition += _dryLeft.Length;
@@ -167,8 +253,8 @@ public sealed class DeepFilterNetProcessor : IAudioProcessor, IParameterizedProc
                 wetRight = _outputRight[_outputPosition];
             }
 
-            samples[index] = _dryLeft[dryPosition] * dryGain + wetLeft * mix;
-            samples[index + 1] = _dryRight[dryPosition] * dryGain + wetRight * mix;
+            output[index] = _dryLeft[dryPosition] * dryGain + wetLeft * mix;
+            output[index + 1] = _dryRight[dryPosition] * dryGain + wetRight * mix;
 
             _dryPosition++;
             if (_dryPosition >= _dryLeft.Length)
@@ -201,6 +287,21 @@ public sealed class DeepFilterNetProcessor : IAudioProcessor, IParameterizedProc
         }
     }
 
+    private void EnsureNonNativeBuffers(int graphFrames, int frames48)
+    {
+        int graphFloats = Math.Max(1, graphFrames) * 2;
+        if (_graphWet.Length < graphFloats)
+        {
+            _graphWet = new float[Math.Max(graphFloats, _graphWet.Length * 2)];
+        }
+
+        int floats48 = Math.Max(1, frames48) * 2;
+        if (_output48.Length < floats48)
+        {
+            _output48 = new float[Math.Max(floats48, _output48.Length * 2)];
+        }
+    }
+
     public void Reset()
     {
         Array.Clear(_inputLeft);
@@ -209,10 +310,14 @@ public sealed class DeepFilterNetProcessor : IAudioProcessor, IParameterizedProc
         Array.Clear(_outputRight);
         Array.Clear(_dryLeft);
         Array.Clear(_dryRight);
+        Array.Clear(_graphDryLeft);
+        Array.Clear(_graphDryRight);
         _fill = 0;
         _outputPosition = 0;
         _dryPosition = 0;
+        _graphDryPosition = 0;
         _hasOutput = false;
+        _bridge.Reset();
     }
 
     public void Dispose()

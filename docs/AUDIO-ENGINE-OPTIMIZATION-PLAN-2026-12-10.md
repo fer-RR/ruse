@@ -1,5 +1,9 @@
 # Audio engine optimization plan — 2026-12-10
 
+Status (2026-12-17): historical plan and implementation record. The P0/P1 items
+below are implemented except non-48 kHz ASIO and later graph-rate phase-2 work.
+Current status lives in `docs/STATE.md`; open items are in `docs/BACKLOG.md`.
+
 Scope: the 0.9.40 audio engine, routing path, capture/clock handling, resampling,
 packaging latency defaults, and the WebView2 canvas. This plan ranks the
 highest-value changes by audio impact and effort. It is not a rewrite proposal.
@@ -17,7 +21,10 @@ recording, and network features.
 
 ## Evidence
 
-Current Focusrite 2i2 4th Gen ASIO setup:
+Evidence recorded at the time of the plan (2026-12-10); some defaults have
+changed since, as noted in the statuses below.
+
+Focusrite 2i2 4th Gen ASIO setup at plan time:
 
 - 48 kHz, 128-frame ASIO buffer (2.67 ms)
 - Reported endpoint latency ~7.3 ms
@@ -66,7 +73,7 @@ Release benchmark (unpaced, 24 logical CPUs):
 | P1 | Exclusive WASAPI direct candidate | Cuts shared-mode latency on interfaces with small exclusive periods | Medium | Medium | Implemented 2026-12-11 |
 | P1 | Optimizer endpoint clock-rate check | Rejects exclusive endpoints that silently run slower than real time | Low | Low | Implemented 2026-12-12 |
 | P1 | Measured adaptive output headroom | Fewer starves without giving every route latency | Medium | Medium | Implemented 2026-12-12 |
-| P1 | Configurable graph rate / non-48k ASIO | High-res playback and ASIO compatibility | High | High | Phase 1 implemented 2026-12-13 |
+| P1 | Configurable graph rate (non-48k ASIO open) | High-res playback and ASIO compatibility | High | High | Graph rate phase 1 implemented 2026-12-13; phase 2 open |
 | P1 | Optional TPDF dither at 16-bit output | Better low-level linearity | Low | Low | Implemented 2026-12-13 |
 | P1 | Capture-ring servo | Holds live capture rings at target without audible wander | Low | Low | Implemented 2026-12-14 |
 | P1 | Pre-audio full GC and deferred anomaly logs | Removes the ~11 ms gen1 pause and exposes real stalls | Low | Low | Implemented 2026-12-14 |
@@ -488,11 +495,12 @@ Acceptance status:
 - No underruns in a 10-minute mixed graph soak: 60 s stress soak clean; a
   longer mixed VST soak is still a release check.
 
-### 7. Configurable graph rate / non-48k ASIO (implemented 2026-12-13, phase 1)
+### 7. Configurable graph rate (phase 1 implemented 2026-12-13; non-48k ASIO open)
 
 The graph was fixed at 48 kHz and the ASIO graph path rejected other rates.
 The engine now carries a runtime graph rate through sources, the graph and the
-built-in processor chain.
+built-in processor chain. ASIO output and input still open only at 48 kHz;
+non-48 kHz ASIO remains open in `docs/BACKLOG.md`.
 
 Implementation:
 
@@ -523,8 +531,9 @@ Implementation:
   non-48k graph combined with a 48k network output fall back to a usable rate
   with a note; routing stays blocked until every active output accepts it.
   Phase 1 does not insert a per-output arbitrary-rate converter.
-- ASIO accepts a non-48k driver rate when it matches the graph rate. The
-  previous hard 48 kHz rejection and latency messages now use the active rate.
+- ASIO output and input still request 48 kHz. If the graph runs at another
+  rate, the graph-routing guard rejects the ASIO output with a clear message
+  instead of silently resampling; non-48 kHz ASIO is phase-2 work.
 - The rate is selected before the session/preset creates processors, so
   rate-sized buffers are allocated correctly. Changing the setting while Ruse
   is running stops routing, rebuilds the graph at the new rate, restores
@@ -540,14 +549,16 @@ Implementation:
 
 Acceptance status:
 
-- A 96 kHz ASIO interface can use effects at 96 kHz: supported when the driver
-  and graph rate match; otherwise the UI reports the fallback rate at startup.
+- Non-48 kHz ASIO is not yet supported: ASIO still opens at 48 kHz, and a
+  non-48 kHz graph blocks ASIO routing with a clear message. WASAPI/exclusive
+  and file outputs support the configurable graph rate.
 - No silent Windows shared-mode resampling when native/exclusive can be used:
   phase 1 falls back to the primary rate instead of allowing a mismatched
   device path.
-- Remaining phase 2: per-output arbitrary-rate SRC and mixed-rate device
-  graphs; timeline rate conversion when moving a project between rates; a
-  live 44.1 kHz hardware check (the engine self-test covers it).
+- Remaining phase 2: non-48 kHz ASIO; per-output arbitrary-rate SRC and
+  mixed-rate device graphs; timeline rate conversion when moving a project
+  between rates; a live 44.1 kHz hardware check (the engine self-test covers
+  it).
 
 ### 8. Optional TPDF dither (implemented 2026-12-13)
 
@@ -575,8 +586,9 @@ Acceptance status:
 - 16-bit output has optional dither off by default: yes.
 - No measurable effect on 24-bit/float paths: yes, eligibility excludes them
   and the disabled path is bit-exact.
-- A live 16-bit hardware-endpoint capture is still pending; the current
-  workspace uses Focusrite ASIO (float/int driver path).
+- A live 16-bit hardware-endpoint capture is still pending (tracked in
+  `docs/BACKLOG.md`); the current workspace uses Focusrite ASIO (float/int
+  driver path).
 
 ### 9. Multichannel sources, phase 0 (implemented 2026-12-13)
 
@@ -749,23 +761,19 @@ Separate from audio, two WebView2 GPU issues were found and addressed:
   `.react-flow__background` reduced the pan spike from ~35% to ~7% in the
   DevTools/GPU-counter test.
 
-## Validation checklist for the next session
+## Validation status (updated 2026-12-17)
 
-1. Focusrite USB ASIO at 128 and 256 frames, 10-minute playback soak.
-   Done 2026-12-13: 128 frames 600.7 s, 256 frames 600.7 s, looped file
-   playback, 0 underruns/0 short reads/0 endpoint starves/0 direct trims/0
-   skipped frames; ~25.2 ms vs ~36.2 ms measured latency.
-2. Confirm no `starved` or ASIO reset logs. Done: 0 warnings, 0 resets, 0
-   ASIO starts during either soak.
-3. Measure true round-trip with a loopback cable or the existing live alignment
-   harness before claiming a latency number.
-4. Run `--web-test`, `--selftest`, `--transparency-test`, and the full
-   `scripts/regress-ruse.ps1` suite.
-5. Re-run the 8→4 and 32→8 Release benchmarks after any hot-path change.
-6. Check WebView2 GPU idle and panning with Diagnostics open and closed.
-7. Re-test direct/ASIO monitoring with a file recorder: 0 direct trims, 0
-   underruns, and a full-length clean WAV. Use shared WASAPI or ASIO if the
-   Focusrite exclusive endpoint shows a clock/rate mismatch.
+- Focusrite USB ASIO at 128 and 256 frames, 10-minute playback soak: done
+  2026-12-13 (128 frames 600.7 s, 256 frames 600.7 s; 0 underruns/0 short
+  reads/0 endpoint starves/0 direct trims/0 skipped frames; ~25.2 ms vs
+  ~36.2 ms measured latency; 0 warnings, 0 resets, 0 restarts).
+- Direct/ASIO monitoring with a file recorder: validated 2026-12-12 (0 direct
+  trims, 0 underruns, clean full-length WAV). Use shared WASAPI or ASIO if the
+  Focusrite exclusive endpoint shows its clock/rate mismatch.
+- Latest build/web/regression results are recorded in `docs/STATE.md`. Open
+  validation items (cold-logon startup, software-rendered WebView2 baseline,
+  dither on a real 16-bit endpoint, subjective direct-output listen pass) are
+  tracked in `docs/BACKLOG.md`.
 
 ## References
 

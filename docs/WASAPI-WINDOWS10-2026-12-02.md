@@ -1,7 +1,10 @@
 # WASAPI options on Windows 10 — 2026-12-02
 
-This is an audit of the Core Audio paths Ruse uses on Windows 10, including
-which API features require a particular Windows 10 build.
+This is a historical audit (0.9.35, 2026-12-02) of the Core Audio paths Ruse
+uses on Windows 10, including which API features require a particular Windows
+10 build. The graph sample rate is now configurable (44.1/48/96 kHz) as of
+0.9.41; shared low-latency still requires the endpoint mix rate to match the
+graph rate.
 
 ## Output path
 
@@ -17,9 +20,11 @@ which API features require a particular Windows 10 build.
 | Buffer sizing | Shared engine minimum period, manual periods, or exclusive safety margin | `IAudioClient3` only for the shared engine period query |
 
 Shared low-latency only engages when the source can be adapted to the device
-mix format **without changing the sample rate**. Ruse runs the engine at
-48 kHz, so a Windows endpoint configured for 44.1 kHz will normally fall back
-to standard shared mode. The output logs the NAudio reason and
+mix format **without changing the sample rate**. At audit time the engine ran
+at a fixed 48 kHz, so a Windows endpoint configured for 44.1 kHz fell back to
+standard shared mode. The graph can now follow the primary output rate
+(44.1/48/96 kHz), but a manual graph rate that differs from the endpoint still
+falls back to standard shared mode. The output logs the NAudio reason and
 `LowLatencyActive` reports what was actually granted.
 
 ## Capture path

@@ -34,7 +34,7 @@ public static class ScoreReferenceAnalyzer
         var input = new float[BlockFrames * channels];
         var stereo = new float[BlockFrames * 2];
         var frames = new List<Frame>(Math.Max(1, (int)(decoder.TotalSeconds * 50)));
-        var tracker = new NotePitchTracker(highResolution: true);
+        var tracker = new NotePitchTracker(highResolution: true, SampleRate);
 
         double totalSeconds = Math.Max(0, decoder.TotalSeconds);
         long totalFrames = Math.Max(1, (long)Math.Round(totalSeconds * SampleRate));

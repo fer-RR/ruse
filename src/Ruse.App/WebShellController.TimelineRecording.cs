@@ -165,8 +165,8 @@ internal sealed partial class WebShellController
             return;
         }
 
-        // OutputNode mixes 48 kHz stereo and the recorder is created at the
-        // same rate, so the audio thread can write the ring directly. No
+        // OutputNode mixes stereo at the graph rate and the recorder is created
+        // at the same rate, so the audio thread can write the ring directly. No
         // converter or list growth belongs in this callback.
         try
         {

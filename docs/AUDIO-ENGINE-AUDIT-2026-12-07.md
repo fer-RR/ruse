@@ -1,5 +1,8 @@
 # Audio engine audit — 2026-12-07
 
+Historical audit. The fixes landed in 0.9.38-0.9.43; open follow-ups are in
+`docs/BACKLOG.md`.
+
 Scope: output pump, graph render queue, native passthrough, live-capture jitter
 buffer, WASAPI exclusive/shared setup, underrun response, the audio optimizer
 and the Audio settings UI. This pass was triggered by intermittent pops after a
@@ -202,7 +205,7 @@ activity.
 - Frontend: typecheck, locale check, 111/111 tests, build.
 - Full regression: 20/20 PASS.
 
-## Remaining
+## Remaining at time of audit
 
 - Add per-output engine/endpoint/source underrun breakdown to diagnostics.
 - Show the actual WASAPI mode and fallback reason per output in the UI.
